@@ -34,6 +34,10 @@ const EXPECTED_ANNOTATIONS = Object.freeze({
 	save_project: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 	studio_commands: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	studio_run: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+	motion_manual: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	motion_scene: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	motion_compile: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+	motion_install: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 });
 const SIBLING_PAIRS = [
 	["place_character", "add_character"],
