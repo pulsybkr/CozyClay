@@ -9,6 +9,9 @@ artifacts/
 
 .DS_Store
 *.log
+.env
+.env.local
+.env.*.local
 __pycache__/
 *.pyc
 

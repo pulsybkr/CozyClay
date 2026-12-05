@@ -28,6 +28,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { z } from "zod";
 import { lowvisMotionTools, LOWVIS_TOOL_ANNOTATIONS, LOWVIS_LIVE_TOOLS } from "./lowvis-motion.mjs";
+import { assetLibraryTools, ASSET_LIBRARY_TOOL_ANNOTATIONS, ASSET_LIBRARY_LIVE_TOOLS } from "./asset-library.mjs";
 
 import { MAX_COMMAND_TIMEOUT_MS } from "./live-hub.mjs";
 import { readMeshFromPath } from "./mesh-file.mjs";
@@ -109,7 +110,7 @@ const liveWorkspaceTools = new Set([
 	"set_camera", "frame_shot", "add_character", "place_character", "remove_character",
 	"focus_character", "place_object", "import_mesh", "sculpt_object", "compare_sculpt", "group_objects", "update_object",
 	"remove_object", "apply_batch", "add_scene", "switch_scene", "open_project", "capture_frame",
-	"studio_commands", "studio_run", ...LOWVIS_LIVE_TOOLS,
+	"studio_commands", "studio_run", ...LOWVIS_LIVE_TOOLS, ...ASSET_LIBRARY_LIVE_TOOLS,
 ]);
 const MAX_CAPTURE_BYTES = 1_000_000;
 const CAPTURE_ARTIFACT_TTL_MS = 10 * 60_000;
@@ -180,6 +181,7 @@ const TOOL_ANNOTATIONS = Object.freeze({
 	// paid generation, and those answer CONFIRMATION_REQUIRED instead of running.
 	studio_run: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 	...LOWVIS_TOOL_ANNOTATIONS,
+	...ASSET_LIBRARY_TOOL_ANNOTATIONS,
 });
 
 /** The document identity a Studio command is admitted in. */
@@ -1834,5 +1836,6 @@ export const createToolHandlers = ({ projectRootPromise } = {}) => {
 			},
 			noLiveEditor,
 		}),
+		...assetLibraryTools({ tool, text, hub: () => liveHub, runStudioCommand, noLiveEditor, liveError }),
 	];
 };
