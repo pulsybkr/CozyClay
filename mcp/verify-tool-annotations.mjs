@@ -45,6 +45,9 @@ const EXPECTED_ANNOTATIONS = Object.freeze({
 	video_create_episode: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 	video_voice: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 	video_plan: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	video_sync_scene: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	video_stills: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+	video_storyboard: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
 const SIBLING_PAIRS = [
 	["place_character", "add_character"],

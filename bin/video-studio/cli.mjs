@@ -4,6 +4,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { createEpisode, episodePaths, listEpisodes, readEpisode } from "./episode.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "./nouveau-voice.mjs";
 import { planEpisode } from "./plan.mjs";
+import { syncEpisodeScene } from "./sync-scene.mjs";
+import { renderEpisodeStills } from "./stills.mjs";
+import { buildEpisodeStoryboard } from "./board.mjs";
 
 function parseFlags(argv) {
 	const positional = [];
@@ -88,6 +91,41 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 		};
 	}
 
+	if (cmd === "sync") {
+		const slug = positional[1] || flags.slug;
+		return syncEpisodeScene({
+			slug,
+			rootDir,
+			resetCameras: flags["reset-cameras"] === true,
+			seedCast: flags["no-cast"] !== true,
+		});
+	}
+
+	if (cmd === "stills") {
+		const slug = positional[1] || flags.slug;
+		const shots = flags.shots ? String(flags.shots).split(",").map((s) => s.trim()).filter(Boolean) : null;
+		return renderEpisodeStills({
+			slug,
+			rootDir,
+			shots,
+			scale: flags.scale ? Number(flags.scale) : 0.5,
+			sample: flags.sample ? Number(flags.sample) : 0.35,
+			force: flags.force === true,
+			mock: flags.mock === true,
+			studioUrl: flags["studio-url"] || null,
+		});
+	}
+
+	if (cmd === "board") {
+		const slug = positional[1] || flags.slug;
+		return buildEpisodeStoryboard({
+			slug,
+			rootDir,
+			mode: flags.mode === "shots" ? "shots" : "segments",
+			cols: flags.cols ? Number(flags.cols) : null,
+		});
+	}
+
 	if (cmd === "status") {
 		const slug = positional[1] || flags.slug;
 		const { episode, paths } = readEpisode(slug, { rootDir });
@@ -122,6 +160,9 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--video-id <id>] [--script ...|--script-file ...]",
 			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea] [--tempo 1.3] [--mock] [--force]",
 			"node bin/video-studio/cli.mjs plan <slug>",
+			"node bin/video-studio/cli.mjs sync <slug> [--reset-cameras] [--no-cast]",
+			"node bin/video-studio/cli.mjs stills <slug> [--shots S1,S2] [--scale 0.5] [--mock] [--force] [--studio-url ...]",
+			"node bin/video-studio/cli.mjs board <slug> [--mode segments|shots] [--cols 5]",
 			"node bin/video-studio/cli.mjs status <slug>",
 			"node bin/video-studio/cli.mjs list",
 		],
