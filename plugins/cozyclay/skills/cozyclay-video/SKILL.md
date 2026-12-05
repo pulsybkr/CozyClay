@@ -32,11 +32,10 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
   - Target **≥ 24 cuts/min** in the opening 15 s (shots **1.5–3.5 s**).
   - Never place two consecutive segments with the exact same `set + size + view`.
 
-### 4. Sync 3D Sets & Build Scenery (`video_sync_scene`)
+### 4. Sync 3D Sets & Build Scenery (`video_sync_scene` → `video_dress_set`)
 - Syncs `timeline.json` into `episodes/<slug>/project.cclayproject` (sets `shotAspect` to `9:16` or `16:9` and generates per-shot `cameraKeys` non-destructively).
-- In the WebUI Studio Agent, pass `loadIntoEditor: true` to load the scenes directly into the live viewport.
-- Dress each set using `asset_library_search` / `asset_library_kit` / `asset_library_import` (Polyfork first, Poly Pizza fallback, `clay: false`) + `stage.applyLighting`.
-- If the user edited the 3D scene in the WebUI viewport, save it back to `episodes/<slug>/project.cclayproject` via the **Video Studio → Sauver Studio → Ep** button before rendering.
+- Dress every set directly inside `project.cclayproject` (works across multiple sets in one turn without switching documents): search 3D models with `asset_library_search` / `asset_library_kit` (Polyfork first, Poly Pizza fallback, `clay: false`), then call `video_dress_set { slug, set, lighting, characters, primitives, libraryAssets }`.
+- Anytime the user wants to visually inspect or tweak a set in the interactive WebUI viewport, they can click **Video Studio → Ouvrir Studio** and **Sauver Studio → Ep**.
 
 ### 5. Storyboard Review Gate (`video_stills` → `video_storyboard`)
 - Render per-shot 3D keyframes (`out/stills/<shotId>.png`, hash-cached) and compose `out/storyboard.jpg`.

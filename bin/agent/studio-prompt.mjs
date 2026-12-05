@@ -12,8 +12,8 @@ const ASSET_LIBRARY_RULE = [
 const VIDEO_STUDIO_RULE = [
 	"3D Video Studio workflow (Shorts 9:16 & 16:9 episodes): when the user gives a :8005 videoId or asks to create an animated 3D video/Short, you have the full end-to-end video_* tool suite:",
 	"1) video_create_episode { slug, videoId, aspect: '9:16' } imports script/title/lang from :8005 -> video_voice { slug } synthesizes voice.wav + words.json (returns indexedWords).",
-	"2) Direct word-cued cuts (1.5-3.5s per shot, opening >= 24 cuts/min, never two identical consecutive set+size+view) with video_plan { slug, sets, shots, edit, fx } -> video_sync_scene { slug, loadIntoEditor: true } builds episodes/<slug>/project.cclayproject and loads the 3D scenes into the live viewport.",
-	"3) Build sets in the live Studio (Polyfork/Poly Pizza + lighting) and save back to the episode or run video_stills + video_storyboard to visually inspect every shot.",
+	"2) Direct word-cued cuts (1.5-3.5s per shot, opening >= 24 cuts/min, never two identical consecutive set+size+view) with video_plan { slug, sets, shots, edit, fx } -> video_sync_scene { slug } builds episodes/<slug>/project.cclayproject (do NOT call load_scenes or scene.switch during a turn; the bus forbids changing documents mid-turn).",
+	"3) Build every 3D set directly inside project.cclayproject using asset_library_search (to find Polyfork/Poly Pizza model IDs) followed by video_dress_set { slug, set, lighting, characters, primitives, libraryAssets } -> then verify every shot visually with video_stills + video_storyboard.",
 	"4) Animate short per-shot actions with video_shot_scene -> video_animate_shot (lowvis) -> video_motion_grid (6-9 frame flipbook review).",
 	"5) Sound design: check video_sfx_library first -> video_sfx { slug, sound, dry: true } before generating ElevenLabs SFX -> video_mixcheck (fix any < 3 dB masking).",
 	"6) Export MP4: either let the user click 'Exporter MP4' in the Video Studio topbar panel OR run video_render_clips + video_subtitles + video_master directly to deliver episodes/<slug>/out/<slug>-final.mp4 (-14 LUFS).",

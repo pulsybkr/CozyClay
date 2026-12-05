@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { animateEpisodeShot, lowvisSceneForShot } from "../bin/video-studio/motion-shots.mjs";
 import { renderMotionGrid } from "../bin/video-studio/motiongrid.mjs";
+import { dressEpisodeSet } from "../bin/video-studio/dress-set.mjs";
 
 export const VIDEO_MOTION_TOOL_ANNOTATIONS = Object.freeze({
+	video_dress_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 	video_shot_scene: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_animate_shot: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_motion_grid: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -14,6 +16,31 @@ const errResult = (name, error) => ({ content: [{ type: "text", text: `${name} f
 
 export function videoMotionTools({ tool, text }) {
 	return [
+		tool(
+			"video_dress_set",
+			{
+				title: "Dress a 3D set inside an episode project",
+				description:
+					"Directly update one set inside episodes/<slug>/project.cclayproject with a lighting preset, cast characters, floor/wall primitives, and downloaded/embedded Polyfork or Poly Pizza 3D GLB models (search IDs with asset_library_search first).",
+				inputSchema: {
+					slug: z.string().min(1).max(64),
+					set: z.string().min(1).max(64),
+					lighting: z.enum(["studio", "day", "overcast", "golden", "dusk", "night", "interior", "stage"]).optional(),
+					characters: z.array(z.record(z.string(), z.unknown())).optional(),
+					primitives: z.array(z.record(z.string(), z.unknown())).optional(),
+					libraryAssets: z.array(z.record(z.string(), z.unknown())).optional(),
+					removeIds: z.array(z.string()).optional(),
+					clearObjects: z.boolean().optional(),
+					rootDir: z.string().optional(),
+				},
+			},
+			async ({ slug, set, lighting, characters, primitives, libraryAssets, removeIds, clearObjects, rootDir }) => {
+				try {
+					return text(JSON.stringify(await dressEpisodeSet({ slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null, clearObjects: clearObjects === true, rootDir }), null, 2));
+				} catch (error) { return errResult("video_dress_set", error); }
+			},
+		),
+
 		tool(
 			"video_shot_scene",
 			{

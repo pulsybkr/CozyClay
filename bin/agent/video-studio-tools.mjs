@@ -1,10 +1,10 @@
 // Studio WebUI Agent tools for the full CozyClay 3D Video Studio workflow (videoId -> voice -> plan -> 3D sets -> animate -> SFX -> MP4).
 import { existsSync, readFileSync } from "node:fs";
-import { readProjectDocument } from "../../src/project.js";
 import { createEpisode, readEpisode, writeEpisode } from "../video-studio/episode.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../video-studio/plan.mjs";
 import { syncEpisodeScene } from "../video-studio/sync-scene.mjs";
+import { dressEpisodeSet } from "../video-studio/dress-set.mjs";
 import { renderEpisodeStills } from "../video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../video-studio/board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../video-studio/motion-shots.mjs";
@@ -23,7 +23,7 @@ const fn = (name, description, properties, required, handler) => ({
 	handler,
 });
 
-export function createVideoStudioAgentTools({ runAction = null, rootDir } = {}) {
+export function createVideoStudioAgentTools({ rootDir } = {}) {
 	return [
 		fn(
 			"video_create_episode",
@@ -102,25 +102,36 @@ export function createVideoStudioAgentTools({ runAction = null, rootDir } = {}) 
 
 		fn(
 			"video_sync_scene",
-			"Sync timeline sets & shots into episodes/<slug>/project.cclayproject (9:16 or 16:9). Pass loadIntoEditor: true to immediately load the synced 3D scenes into the live WebUI viewport.",
+			"Sync timeline sets & shots into episodes/<slug>/project.cclayproject (9:16 or 16:9). Does not switch the active editor document during an agent turn; dress each set directly with video_dress_set.",
 			{
 				slug: { type: "string" },
 				resetCameras: { type: "boolean" },
-				loadIntoEditor: { type: "boolean", description: "true loads the synced project scenes into the live CozyClay viewport" },
 			},
 			["slug"],
-			async ({ slug, resetCameras, loadIntoEditor }) => {
-				const res = syncEpisodeScene({ slug, rootDir, resetCameras: resetCameras === true });
-				let loaded = false;
-				if (loadIntoEditor === true && runAction && existsSync(res.projectFile)) {
-					const parsed = readProjectDocument(readFileSync(res.projectFile, "utf8"));
-					if (parsed.ok) {
-						await runAction("load_scenes", { document: parsed.project.scenesDocument });
-						loaded = true;
-					}
-				}
-				return { ...res, loadedIntoEditor: loaded };
+			async ({ slug, resetCameras }) => ({
+				...syncEpisodeScene({ slug, rootDir, resetCameras: resetCameras === true }),
+				nextStep: "Dress each set directly inside project.cclayproject using video_dress_set (lighting, cast, primitives, and Polyfork/Poly Pizza libraryAssets), then render stills & storyboard.",
+			}),
+		),
+
+		fn(
+			"video_dress_set",
+			"Dress a 3D set directly inside episodes/<slug>/project.cclayproject without changing the active editor document: apply lighting preset, add/update cast characters, place floor/wall primitives, and download+embed Polyfork/Poly Pizza 3D GLB models (use asset_library_search first to get ids). Can also removeIds or clearObjects.",
+			{
+				slug: { type: "string" },
+				set: { type: "string", description: "Set id or name from timeline (e.g. 'salon', 'cuisine', 'entree')" },
+				lighting: { type: "string", enum: ["studio", "day", "overcast", "golden", "dusk", "night", "interior", "stage"] },
+				characters: { type: "array", items: { type: "object" }, description: "[{ id, x, y, z, rot, scale, tint, model }]" },
+				primitives: { type: "array", items: { type: "object" }, description: "[{ kind, name, x, y, z, rot, scaleX, scaleY, scaleZ, color, material, finish }]" },
+				libraryAssets: { type: "array", items: { type: "object" }, description: "[{ source: 'polyfork'|'polypizza', id, glbUrl?, params?, want?, name?, x, y, z, rot, height?, clay? }]" },
+				removeIds: { type: "array", items: { type: "string" } },
+				clearObjects: { type: "boolean" },
 			},
+			["slug", "set"],
+			async ({ slug, set, lighting, characters, primitives, libraryAssets, removeIds, clearObjects }) => dressEpisodeSet({
+				slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null,
+				libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null, clearObjects: clearObjects === true, rootDir,
+			}),
 		),
 
 		fn(

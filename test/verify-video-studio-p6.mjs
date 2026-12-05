@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createVideoStudioAgentTools } from "../bin/agent/video-studio-tools.mjs";
 import { handleVideoStudioRoute } from "../bin/agent/video-studio-routes.mjs";
+import { dressEpisodeSet } from "../bin/video-studio/dress-set.mjs";
+import { readProjectDocument } from "../src/project.js";
 import { agentToolCategory } from "../bin/agent/turn-telemetry.mjs";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "cozyclay-video-p6-"));
@@ -20,16 +22,9 @@ try {
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
 	const base = `http://127.0.0.1:${server.address().port}`;
 
-	// 1. WebUI Studio Agent tools (15 tools) + telemetry family check
-	let loadedScenesDoc = null;
-	const agentTools = createVideoStudioAgentTools({
-		rootDir: tmpRoot,
-		runAction: async (action, args) => {
-			if (action === "load_scenes") loadedScenesDoc = args.document;
-			return { ok: true };
-		},
-	});
-	assert.equal(agentTools.length, 15);
+	// 1. WebUI Studio Agent tools (16 tools) + telemetry family check
+	const agentTools = createVideoStudioAgentTools({ rootDir: tmpRoot });
+	assert.equal(agentTools.length, 16);
 	for (const t of agentTools) {
 		assert.equal(typeof t.handler, "function", `tool ${t.name} must expose handler()`);
 		assert.notEqual(agentToolCategory(t.name), "other", `tool ${t.name} must map to a known telemetry family`);
@@ -52,10 +47,36 @@ try {
 		edit: [{ at: "start", shot: "S1" }, { at: "décolle", shot: "S2" }],
 	});
 	assert.equal(planned.ok, true);
-	const synced = await byName.get("video_sync_scene").handler({ slug: "webui-agent-ep", loadIntoEditor: true });
+	const synced = await byName.get("video_sync_scene").handler({ slug: "webui-agent-ep" });
 	assert.equal(synced.ok, true);
-	assert.equal(synced.loadedIntoEditor, true);
-	assert.ok(loadedScenesDoc?.scenes?.length === 1);
+
+	// Dress set directly inside project.cclayproject (lighting + cast + primitives + mocked Polyfork GLB)
+	const fakeGlb = Buffer.concat([Buffer.from("glTF"), Buffer.alloc(60, 1)]);
+	const fakeClient = {
+		async downloadGlb({ source, id }) {
+			return {
+				source, id, fileName: `${id}.glb`, mimeType: "model/gltf-binary",
+				dataUrl: `data:model/gltf-binary;base64,${fakeGlb.toString("base64")}`,
+				meta: { title: "Cozy Sofa", sizeM: { x: 2.1, y: 0.9, z: 0.95 } },
+			};
+		},
+	};
+	const dressed = await dressEpisodeSet({
+		slug: "webui-agent-ep", set: "salon", lighting: "interior",
+		characters: [{ id: "char-a", x: 0, z: 0.4, rot: 0, tint: "#4a90d9" }, { id: "char-b", x: -0.9, z: 0, rot: 45, tint: "#d97a4a" }],
+		primitives: [{ kind: "cube", name: "Back Wall", x: 0, y: 0, z: -3, scaleX: 6, scaleY: 3, scaleZ: 0.2, color: "#e8dfd5" }],
+		libraryAssets: [{ source: "polyfork", id: "sofa-1", x: 0, z: -1.8, rot: 0 }],
+		rootDir: tmpRoot, client: fakeClient,
+	});
+	assert.equal(dressed.ok, true);
+	assert.equal(dressed.lighting, "interior");
+	assert.equal(dressed.characterCount, 2);
+	assert.equal(dressed.objectCount, 2);
+	assert.equal(dressed.addedLibrary.length, 1);
+	const projDoc = readProjectDocument(readFileSync(synced.projectFile, "utf8"));
+	assert.equal(projDoc.ok, true);
+	assert.equal(projDoc.project.assets.length, 1, "embedded GLB must be stored in project resources.assets");
+
 	const stills = await byName.get("video_stills").handler({ slug: "webui-agent-ep", mock: true });
 	assert.equal(stills.ok, true);
 	const board = await byName.get("video_storyboard").handler({ slug: "webui-agent-ep" });
