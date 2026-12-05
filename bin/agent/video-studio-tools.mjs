@@ -15,12 +15,12 @@ import { renderEpisodeClips } from "../video-studio/render-clips.mjs";
 import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
 import { masterEpisode } from "../video-studio/master.mjs";
 
-const fn = (name, description, properties, required, execute) => ({
+const fn = (name, description, properties, required, handler) => ({
 	type: "function",
 	name,
 	description,
-	parameters: { type: "object", properties, ...(required?.length ? { required } : {}), additionalProperties: false },
-	execute,
+	parameters: { type: "object", properties, ...(required?.length ? { required } : { required: [] }), additionalProperties: false },
+	handler,
 });
 
 export function createVideoStudioAgentTools({ runAction = null, rootDir } = {}) {
@@ -37,18 +37,19 @@ export function createVideoStudioAgentTools({ runAction = null, rootDir } = {}) 
 				voice: { type: "string", description: "'hugo' (default) or 'lea' or ElevenLabs voiceId" },
 				script: { type: "array", items: { type: "string" }, description: "Narration beat lines (optional when videoId is given)" },
 			},
-			["slug"],
+			[],
 			async ({ slug, videoId, title, lang, aspect, voice, script }) => {
 				let t = title || "", l = lang || "fr", s = script ?? [];
 				if (videoId && (!Array.isArray(s) || !s.length)) {
 					const imp = await importProposalFromNouveau({ videoId });
 					t = t || imp.title; l = lang || imp.lang; s = imp.script;
 				}
+				const resolvedSlug = slug || (videoId ? String(videoId).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-") : "");
 				const { episode, paths } = createEpisode({
-					rootDir, slug, title: t, topic: t, lang: l, aspect: aspect || "9:16",
+					rootDir, slug: resolvedSlug, title: t, topic: t, lang: l, aspect: aspect || "9:16",
 					videoId: videoId ?? null, voice: voice ? { voiceId: voice } : null, script: s,
 				});
-				return { ok: true, slug: episode.slug, title: episode.title, lang: episode.lang, aspect: episode.aspect, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length, episodeFile: paths.episodeFile };
+				return { ok: true, slug: episode.slug, title: episode.title, lang: episode.lang, aspect: episode.aspect, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length, script: episode.script, episodeFile: paths.episodeFile };
 			},
 		),
 

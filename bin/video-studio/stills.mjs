@@ -95,7 +95,7 @@ export async function renderEpisodeStills({
 	const fullDims = aspectDimensions(timeline.aspect || "9:16");
 	const clampScale = Math.max(0.25, Math.min(1, Number(scale) || 0.5));
 	const output = { width: Math.round(fullDims.width * clampScale), height: Math.round(fullDims.height * clampScale) };
-	const sampleT = Math.max(0, Math.min(1, Number.isFinite(Number(sample)) ? Number(sample) : 0.35));
+	const sampleT = Math.max(0, Math.min(1, sample != null && Number.isFinite(Number(sample)) ? Number(sample) : 0.35));
 
 	const manifestPath = join(paths.stillsDir, "manifest.json");
 	const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : { shots: {} };

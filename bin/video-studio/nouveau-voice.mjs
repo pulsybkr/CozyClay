@@ -131,14 +131,16 @@ export async function importProposalFromNouveau({ videoId, env = process.env, fe
 async function synthesizeViaNouveau({ baseUrl, videoId, text, voiceId, modelId, speed, lang, force, fetchImpl }) {
 	let audioPath = null;
 	let reused = false;
+	let cachedTranscript = null;
 	if (!force) {
 		try {
 			const chk = await fetchJson(`${baseUrl}/api/videos/${encodeURIComponent(videoId)}/tts/check`, { signal: AbortSignal.timeout(15_000) }, fetchImpl);
 			const existingPath = chk?.audioPath ?? chk?.audio_path ?? chk?.path;
-			const existingVoice = chk?.voiceId ?? chk?.voice_id ?? "";
-			if (existingPath && (chk?.source === "upload" || !existingVoice || existingVoice === voiceId)) {
+			const rawVoice = String(chk?.voiceId ?? chk?.voice_id ?? chk?.voice ?? "").replace(/^elevenlabs:/i, "");
+			if (existingPath && chk?.file_exists !== false && (chk?.source === "upload" || !rawVoice || rawVoice === voiceId)) {
 				audioPath = existingPath;
 				reused = true;
+				if (chk?.has_transcript && Array.isArray(chk?.transcript)) cachedTranscript = chk.transcript;
 			}
 		} catch { /* fall through to generate */ }
 	}
@@ -156,6 +158,11 @@ async function synthesizeViaNouveau({ baseUrl, videoId, text, voiceId, modelId, 
 	const audioRes = await fetchImpl(dlUrl, { signal: AbortSignal.timeout(60_000) });
 	if (!audioRes.ok) throw new Error(`:8005 audio download HTTP ${audioRes.status}`);
 	const mp3Bytes = Buffer.from(await audioRes.arrayBuffer());
+
+	if (cachedTranscript) {
+		const asrWords = cachedTranscript.flatMap((seg) => Array.isArray(seg?.words) ? seg.words : []);
+		if (asrWords.length) return { mp3Bytes, asrWords, reused, audioPath };
+	}
 
 	const form = new FormData();
 	form.append("file", new Blob([mp3Bytes], { type: "audio/mpeg" }), "audio.mp3");
@@ -190,8 +197,9 @@ export async function generateEpisodeVoice({
 	const resolvedVideoId = videoId || episode.source?.videoId || null;
 	const voiceId = resolveVoiceId(voice ?? episode.voice?.voiceId ?? "hugo");
 	const modelId = episode.voice?.modelId || "eleven_v4";
-	const speed = Number.isFinite(Number(episode.voice?.speed)) ? Number(episode.voice.speed) : 1.15;
-	const effTempo = Number.isFinite(Number(tempo)) ? Number(tempo) : Number(episode.voice?.tempo ?? 1.3);
+	const numOr = (v, fb) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : fb);
+	const speed = numOr(episode.voice?.speed, 1.15);
+	const effTempo = Math.max(0.5, Math.min(2.0, numOr(tempo, numOr(episode.voice?.tempo, 1.3))));
 	const fps = Number(episode.fps || 24);
 	const sig = createHash("sha256").update(JSON.stringify({ text, voiceId, modelId, speed, effTempo, resolvedVideoId, lang: episode.lang, mock })).digest("hex").slice(0, 16);
 

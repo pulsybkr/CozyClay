@@ -31,33 +31,34 @@ try {
 	});
 	assert.equal(agentTools.length, 15);
 	for (const t of agentTools) {
+		assert.equal(typeof t.handler, "function", `tool ${t.name} must expose handler()`);
 		assert.notEqual(agentToolCategory(t.name), "other", `tool ${t.name} must map to a known telemetry family`);
 	}
 	const byName = new Map(agentTools.map((t) => [t.name, t]));
 
-	const created = await byName.get("video_create_episode").execute({
+	const created = await byName.get("video_create_episode").handler({
 		slug: "webui-agent-ep",
 		title: "Test Agent WebUI",
 		aspect: "9:16",
 		script: ["Et si la gravité coupait ?", "Tout décolle !"],
 	});
 	assert.equal(created.ok, true);
-	const voiced = await byName.get("video_voice").execute({ slug: "webui-agent-ep", mock: true });
+	const voiced = await byName.get("video_voice").handler({ slug: "webui-agent-ep", mock: true });
 	assert.equal(voiced.ok, true);
-	const planned = await byName.get("video_plan").execute({
+	const planned = await byName.get("video_plan").handler({
 		slug: "webui-agent-ep",
 		sets: { salon: { name: "Salon" } },
 		shots: [{ id: "S1", set: "salon", size: "WS", view: "front" }, { id: "S2", set: "salon", size: "CU", view: "low" }],
 		edit: [{ at: "start", shot: "S1" }, { at: "décolle", shot: "S2" }],
 	});
 	assert.equal(planned.ok, true);
-	const synced = await byName.get("video_sync_scene").execute({ slug: "webui-agent-ep", loadIntoEditor: true });
+	const synced = await byName.get("video_sync_scene").handler({ slug: "webui-agent-ep", loadIntoEditor: true });
 	assert.equal(synced.ok, true);
 	assert.equal(synced.loadedIntoEditor, true);
 	assert.ok(loadedScenesDoc?.scenes?.length === 1);
-	const stills = await byName.get("video_stills").execute({ slug: "webui-agent-ep", mock: true });
+	const stills = await byName.get("video_stills").handler({ slug: "webui-agent-ep", mock: true });
 	assert.equal(stills.ok, true);
-	const board = await byName.get("video_storyboard").execute({ slug: "webui-agent-ep" });
+	const board = await byName.get("video_storyboard").handler({ slug: "webui-agent-ep" });
 	assert.equal(board.ok, true);
 	assert.ok(board.dataUrls?.[0]?.startsWith("data:image/jpeg;base64,"));
 
