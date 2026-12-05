@@ -89,8 +89,9 @@ const server = new McpServer(
 			"degrees of yaw. Save with save_project to a .cclayproject file the CozyClay studio opens. " +
 			"With an editor connected, studio_commands lists every command it registers and studio_run runs one " +
 			"through the editor's own command bus, answering its receipt. " +
-			"For sets and recognizable props, prefer asset_library_search, asset_library_kit and asset_library_import " +
-			"(Polyfork first with themed kits and matching assets, automatic Poly Pizza fallback, clay: false by default) " +
+			"For sets and recognizable props, prefer asset_library_search (with preview: true to inspect thumbnails), " +
+			"asset_library_kit (kits, matching, paramsAssetId, layout), asset_library_import (supports Polyfork parametric params/want), " +
+			"and asset_library_import_composition (Polyfork first, automatic Poly Pizza fallback, clay: false by default) " +
 			"over sculpting from scratch, while keeping primitives for ground/walls/ramps and sculpt_object for bespoke props.",
 	},
 );

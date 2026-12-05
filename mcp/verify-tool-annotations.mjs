@@ -41,6 +41,7 @@ const EXPECTED_ANNOTATIONS = Object.freeze({
 	asset_library_search: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 	asset_library_kit: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 	asset_library_import: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+	asset_library_import_composition: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 });
 const SIBLING_PAIRS = [
 	["place_character", "add_character"],

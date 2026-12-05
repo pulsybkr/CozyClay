@@ -7,6 +7,9 @@ import { loadAssetLibraryEnv, parseDotEnv } from "../bin/agent/asset-library/env
 import { createAssetLibraryClient } from "../bin/agent/asset-library/client.mjs";
 import { createAssetLibraryStudioTools } from "../bin/agent/asset-library/studio-tools.mjs";
 import { assetLibraryTools } from "../mcp/asset-library.mjs";
+import { bakePolyforkMjsToGlb, canonicalParamsHash } from "../bin/agent/asset-library/bake-mjs.mjs";
+import { importCompositionIntoStudio, selectCompositionSubset } from "../bin/agent/asset-library/composition.mjs";
+import { fetchAssetThumbnails } from "../bin/agent/asset-library/thumbnails.mjs";
 
 const FAKE_GLB = Buffer.concat([Buffer.from("glTF", "ascii"), Buffer.alloc(24, 1)]);
 
@@ -233,7 +236,7 @@ function binaryResponse(bytes, status = 200) {
 			return { ok: true, status: "completed", affectedIds: ["mesh-1"] };
 		},
 	});
-	assert.deepEqual(studioTools.map((t) => t.name), ["asset_library_search", "asset_library_kit", "asset_library_import"]);
+	assert.deepEqual(studioTools.map((t) => t.name), ["asset_library_search", "asset_library_kit", "asset_library_import", "asset_library_import_composition"]);
 	const [sSearch, sKit, sImport] = studioTools;
 	assert.equal((await sSearch.handler({ query: "lamp" })).items[0].id, "lamp-1");
 	assert.equal((await sKit.handler({ matchAssetId: "lamp-1" })).items[0].id, "desk-1");
@@ -291,6 +294,142 @@ function binaryResponse(bytes, status = 200) {
 	for (const text of [MAIN_SYSTEM_PROMPT, mainSystemPrompt({ engine: "lowvis" })]) {
 		assert.match(text, /External 3D assets:.*asset_library_search.*asset_library_import/s);
 	}
+}
+
+// 6. Feature #1: Thumbnail previews (host allowlist, auth header, Studio dataUrls & MCP image blocks)
+{
+	const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+	const seenAuth = [];
+	const mockThumbFetch = async (url, init = {}) => {
+		seenAuth.push({ url: String(url), headers: init.headers ?? {} });
+		return new Response(PNG_BYTES, { status: 200, headers: { "content-type": "image/png" } });
+	};
+	const thumbs = await fetchAssetThumbnails([
+		{ source: "polyfork", id: "pf-1", title: "House", thumbnail: "https://polyfork.dev/files/pf-1/hero.png" },
+		{ source: "polypizza", id: "pp-1", title: "Bed", thumbnail: "https://static.poly.pizza/pp-1.png" },
+		{ source: "polyfork", id: "evil", title: "Evil", thumbnail: "https://evil.example/a.png" },
+	], { polypizzaApiKey: "pp-key", fetchImpl: mockThumbFetch });
+	assert.equal(thumbs.images.length, 2);
+	assert.equal(thumbs.skipped, 1);
+	assert.equal(seenAuth.find((r) => r.url.includes("poly.pizza")).headers["x-auth-token"], "pp-key");
+	assert.equal(thumbs.thumbnailOrder.length, 2);
+}
+
+// 7. Feature #2: Sandboxed Polyfork .mjs -> .glb parametric baking + security refusal + variant caching
+{
+	assert.equal(canonicalParamsHash({ b: 2, a: 1 }), canonicalParamsHash({ a: 1, b: 2 }));
+	const sampleMjs = `
+		import * as THREE from 'three';
+		import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+		export function createAsset(o = {}) {
+			const g = new THREE.Group();
+			const h = Number(o.height ?? 2);
+			const color = o.colorway === 'mint' ? 0x55aa88 : 0xcc9966;
+			const geo = mergeGeometries([new THREE.BoxGeometry(1, h, 1)]);
+			const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color }));
+			mesh.position.y = h / 2;
+			g.add(mesh);
+			return g;
+		}
+		export default createAsset;
+	`;
+	const baked = await bakePolyforkMjsToGlb({ id: "test-house", mjsSource: sampleMjs, params: { colorway: "mint", height: 3.5 } });
+	assert.equal(baked.bytes.subarray(0, 4).toString("ascii"), "glTF");
+	assert.equal(baked.sizeM.y, 3.5);
+
+	// Refuse unauthorized imports (sandbox defense)
+	await assert.rejects(
+		() => bakePolyforkMjsToGlb({ id: "bad", mjsSource: "import fs from 'node:fs'; export function createAsset() { return null; }" }),
+		/Unsupported import/,
+	);
+
+	// Client bakes + caches distinct variants without re-fetching .mjs
+	const cacheDir = mkdtempSync(join(tmpdir(), "cozyclay-bake-"));
+	let mjsFetches = 0;
+	try {
+		const client = createAssetLibraryClient({
+			env: {},
+			files: [],
+			cacheDir,
+			fetchImpl: async (url) => {
+				const href = String(url);
+				if (href.endsWith("/api/assets/house-1")) return jsonResponse({ id: "house-1", title: "House", size_m: { x: 1, y: 2, z: 1 } });
+				if (href.endsWith("/cdn/house-1.mjs")) { mjsFetches += 1; return new Response(sampleMjs, { status: 200 }); }
+				if (href.endsWith("/cdn/house-1-params.json")) return jsonResponse({ params: { colorway: { type: "choice", options: ["sand", "mint"], default: "sand" } } });
+				if (href.includes("/variant?")) return jsonResponse({ params: { colorway: "mint" }, matched: ["colorway = mint"], confidence: "high" });
+				throw new Error(`Unexpected URL: ${href}`);
+			},
+		});
+		const pInfo = await client.params({ id: "house-1" });
+		assert.equal(pInfo.hasParams, true);
+		assert.deepEqual(pInfo.knobs[0].options, ["sand", "mint"]);
+
+		const v1 = await client.downloadGlb({ source: "polyfork", id: "house-1", want: "mint" });
+		assert.equal(v1.baked, true);
+		assert.equal(v1.cached, false);
+		assert.equal(v1.params.colorway, "mint");
+		assert.equal(mjsFetches, 1);
+
+		const v2 = await client.downloadGlb({ source: "polyfork", id: "house-1", params: { colorway: "mint" } });
+		assert.equal(v2.cached, true);
+		assert.equal(mjsFetches, 1);
+	} finally {
+		rmSync(cacheDir, { recursive: true, force: true });
+	}
+}
+
+// 8. Feature #4: Polyfork kit composition cropping, deduplication, batch duplication & grouping
+{
+	const placements = [
+		{ part: "house-a", x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1 },
+		{ part: "house-a", x: 10, y: 0, z: 0, rx: 0, ry: 90, rz: 0, scale: 1 },
+		{ part: "house-a", x: 20, y: 0, z: 0, rx: 0, ry: 180, rz: 0, scale: 1, params: { colorway: "mint" } },
+		{ part: "far-tree", x: 100, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1 },
+	];
+	const subset = selectCompositionSubset(placements, { center: { x: 10, z: 0 }, radius: 15, maxParts: 10, offset: { x: 5, y: 0, z: 2 } });
+	assert.equal(subset.selected.length, 3);
+	assert.equal(subset.selected[0].x, 5); // closest to center (10, 0) shifted to offset (5, 2)
+	assert.equal(subset.selected[0].z, 2);
+
+	const actions = [];
+	let seq = 0;
+	const comp = await importCompositionIntoStudio({
+		kitId: "village-kit",
+		center: { x: 10, z: 0 },
+		radius: 15,
+		client: {
+			async layout() { return { ok: true, kitId: "village-kit", title: "Village", totalPlacements: placements.length, placements }; },
+			async downloadGlb({ id, params }) {
+				return {
+					source: "polyfork", id, fileName: `${id}.glb`, mimeType: "model/gltf-binary",
+					bytes: FAKE_GLB, byteLength: FAKE_GLB.byteLength,
+					dataUrl: `data:model/gltf-binary;base64,${FAKE_GLB.toString("base64")}`,
+					cached: false, baked: Boolean(params), meta: { title: id, sizeM: { x: 4, y: 5, z: 4 } },
+				};
+			},
+		},
+		runAction: async (action, args) => {
+			actions.push({ action, args });
+			if (action === "asset.import") return { ok: true, affectedIds: [`mesh-${++seq}`] };
+			if (action === "object.duplicate") return { ok: true, affectedIds: args.copies.map(() => `mesh-${++seq}`) };
+			if (action === "object.add") return { ok: true, affectedIds: ["empty-group"] };
+			return { ok: true };
+		},
+	});
+	assert.equal(comp.ok, true);
+	assert.equal(comp.distinctVariants, 2); // default house-a (2 instances) + mint house-a (1 instance)
+	assert.equal(comp.importedCount, 3);
+	assert.equal(comp.groupId, "empty-group");
+	assert.equal(actions.filter((a) => a.action === "asset.import").length, 2);
+	assert.equal(actions.filter((a) => a.action === "object.duplicate").length, 1);
+	assert.equal(actions.filter((a) => a.action === "object.group").length, 1);
+
+	// Missing Polyfork key returns a clean note without throwing
+	const noKeyClient = createAssetLibraryClient({ env: {}, files: [] });
+	const noKeyLayout = await noKeyClient.layout({ kitId: "medieval-village-kit-ca0b43" });
+	assert.equal(noKeyLayout.ok, false);
+	assert.equal(noKeyLayout.missingKey, true);
+	assert.match(noKeyLayout.note, /POLYFORK_API_KEY/);
 }
 
 console.log("verify-asset-library: ok");
