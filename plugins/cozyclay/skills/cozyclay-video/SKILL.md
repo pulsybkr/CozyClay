@@ -32,22 +32,20 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
   - Target **≥ 24 cuts/min** in the opening 15 s (shots **1.5–3.5 s**).
   - Never place two consecutive segments with the exact same `set + size + view`.
 
-### 4. Sync 3D Sets & Build Full, Zero-Void Scenery (`video_sync_scene` → `video_dress_set`)
-- Syncs `timeline.json` into `episodes/<slug>/project.cclayproject` (`9:16` or `16:9`) and streams live updates straight into the WebUI Studio viewport (switching automatically to whichever set you are building).
-- Dress every set organically for the story (interior **or** exterior) using `asset_library_search` / `asset_library_kit` (Polyfork first, Poly Pizza fallback, `clay: false`) + `video_dress_set { slug, set, lighting, lights, characters, primitives, libraryAssets }`:
-  - **Zero empty void**: enclose interiors with textured floors, back + side walls, **ceilings** whenever a shot angles upward, and backed doors/windows; fill exteriors with sky/horizon lighting (`day`/`golden`/`dusk`/`night`, never white `"studio"`), textured roads/ground, and background buildings, trees, fences, or streetlamps across the full horizon.
-  - **Textures, practical lights & rich set dressing**: assign real materials (`wood`, `brick`, `stone`, `concrete`, `fabric`, `metal`, `glass`, `ceramic`, `foliage`, `paper`) + `finish`, add mood lighting + practical `lights` (`point-light`/`spot-light`) and `glow` on lamps/windows, and populate **6–10 cohesive props/accessories per set** so rooms and streets feel lived-in rather than sparse.
-  - **Story-specific cast staging**: place characters differently in each set to match the action (never copy-paste the same coordinates into every room).
+### 4. Sync Multi-Scene Project & Author Live in Studio (`video_sync_scene` → Native Studio Tools)
+- `video_sync_scene { slug }` builds `episodes/<slug>/project.cclayproject` (`9:16` or `16:9`) with one CozyClay scene per set (`set-<id>`) AND opens the multi-scene project directly in the live WebUI Studio viewport.
+- Build **2–4 distinct sets** whenever the story visits multiple rooms/locations, switching between them live with `run_action { action: "scene.switch", args: { sceneId: "set-<id>" } }`:
+  - **Dress & texture live**: use `asset_library_search({ preview: true })` (always inspect thumbnails before importing!), `asset_library_import`, `arrange_objects`, `patch_elements`. Ensure **zero empty void** (closed shells + ceiling on upward angles + backed doors/windows indoors; sky/fog + horizon buildings/trees/lamps outdoors), **6–10 cohesive props/accessories per set**, and mixed materials (`wood`, `brick`, `stone`, `concrete`, `fabric`, `metal`, `glass`, `ceramic`, `foliage`, `plastic/gloss` — never all-flat `clay`).
+  - **Cinematic lighting (never flat)**: use `stage.applyLighting` + `stage.set`. In interiors/night sets, lower `ambient` (`0.3–0.5`) and `exposure` (`0.65–0.9`) so **2–3 practical lights** (`point-light`/`spot-light` with `shadow: true`, `intensity: 3–6`, warm/cool contrast) + `glow` surfaces sculpt real light and shadows.
+  - **Mandatory 2D plan + frame self-check**: run `verify_result({ targets, checks: ["placement"], visual: "plan" })` (2D top-down map!) AND `verify_result({ targets, checks: ["framing", "lighting"], visual: "frame" })` and fix any out-of-frame furniture, floating prop, void, or flat lighting immediately.
+  - **Natural staging & native `motion`**: never line characters up statically in the center of the room! Place them naturally in the set and call CozyClay's native **`motion`** tool (`motion` + `motion_result`) for that set's sequence duration (`frameCount / 24` s) so the Motion Writer sub-model runs automatic contact/collision QA and contact-sheet review.
+  - **Real shot variety**: refine each shot camera (`frame_shot` / `shot.set` + `verify_result visual: "frame"`) so cuts vary angle, focal length, and subject focus.
 
-### 5. Storyboard Review Gate (`video_stills` → `video_storyboard`)
+### 5. Save & Storyboard Review Gate (`video_save_project` → `video_stills` → `video_storyboard`)
+- Call `video_save_project { slug }` to save the live multi-scene Studio project to `episodes/<slug>/project.cclayproject` (also auto-saved by `video_stills`, `video_motion_grid`, and `video_render_clips`).
 - Render per-shot 3D keyframes (`out/stills/<shotId>.png`, hash-cached) and compose `out/storyboard.jpg`.
-- Call `video_storyboard { slug, attachImage: true }` and **inspect the image**: check framing, headroom on `CU`/`ECU`, prop collisions, lighting, and caption timing before animating.
-
-### 6. Per-Shot 3D Animation & Flipbook QC (`video_shot_scene` → `video_animate_shot` → `video_motion_grid`)
-- **Rule**: Keep each `lowvis` clip short (1 shot = 1.5–3.5 s). Never try to solve a 20-second multi-shot sequence in one compile.
-- Read exact character/prop IDs and frame budget with `video_shot_scene { slug, shotId }`.
-- Compile and stitch into `project.cclayproject` with `video_animate_shot { slug, shotId, spec }`.
-- Visually verify movement with `video_motion_grid { slug, shots: [shotId], count: 6, attachImage: true }`.
+- Inspect `storyboard.jpg` across all cuts: check framing, headroom on `CU`/`ECU`, prop collisions, lighting contrast, and caption timing before rendering clips.
+*(Offline/MCP fallback when no live Studio is connected: use `video_dress_set`, `video_shot_scene`, `video_animate_shot`, and `video_motion_grid`.)*
 
 ### 7. Sound Design & Mixcheck (`video_sfx_library` → `video_sfx` → `video_mixcheck`)
 - Check `video_sfx_library` first to reuse cached/local SFX (`~/.cache/cozyclay/sfx` and `COZYCLAY_SFX_DIR`).

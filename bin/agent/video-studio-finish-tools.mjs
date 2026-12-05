@@ -1,0 +1,71 @@
+import { readEpisode, writeEpisode } from "../video-studio/episode.mjs";
+import { buildEpisodeSfx, listSfxLibrary } from "../video-studio/sfx.mjs";
+import { runEpisodeMixcheck } from "../video-studio/mixcheck.mjs";
+import { renderEpisodeClips } from "../video-studio/render-clips.mjs";
+import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
+import { masterEpisode } from "../video-studio/master.mjs";
+
+export function createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }) {
+	return [
+		fn(
+			"video_sfx_library",
+			"List cached/local SFX clips before generating new ElevenLabs sound effects.",
+			{ query: { type: "string" } },
+			[],
+			async ({ query }) => {
+				const items = listSfxLibrary({ query: query ?? "", rootDir: rootDir ?? null });
+				return { ok: true, count: items.length, items: items.slice(0, 60) };
+			},
+		),
+
+		fn(
+			"video_sfx",
+			"Update episode.json sound (clips/events/ambiences/music), generate missing SFX via ElevenLabs (dry: true to check cost first), and mix audio/sfx.wav.",
+			{ slug: { type: "string" }, sound: { type: "object" }, dry: { type: "boolean" }, mock: { type: "boolean" } },
+			["slug"],
+			async ({ slug, sound, dry, mock }) => {
+				if (sound) {
+					const { episode } = readEpisode(slug, { rootDir });
+					episode.sound = sound;
+					writeEpisode(slug, episode, { rootDir });
+				}
+				return buildEpisodeSfx({ slug, rootDir, dry: dry === true, mock: mock === true });
+			},
+		),
+
+		fn(
+			"video_mixcheck",
+			"Check voice-vs-SFX/music masking margin (default 3 dB in 0.4s windows) before mastering.",
+			{ slug: { type: "string" }, marginDb: { type: "number" } },
+			["slug"],
+			async ({ slug, marginDb }) => runEpisodeMixcheck({ slug, marginDb: marginDb ?? 3.0, rootDir }),
+		),
+
+		fn(
+			"video_render_clips",
+			"Auto-save the live Studio project and render per-shot 3D Toon MP4 clips (out/clips/<shotId>.mp4) with content-hash caching.",
+			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, force: { type: "boolean" }, mock: { type: "boolean" } },
+			["slug"],
+			async ({ slug, shots, scale, force, mock }) => {
+				await syncFromStudio(slug, mock === true);
+				return renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true });
+			},
+		),
+
+		fn(
+			"video_subtitles",
+			"Generate word-synced ASS subtitles (out/subtitles.ass) with active-word highlight.",
+			{ slug: { type: "string" }, maxWords: { type: "integer" } },
+			["slug"],
+			async ({ slug, maxWords }) => buildEpisodeSubtitles({ slug, rootDir, maxWords: maxWords ?? null }),
+		),
+
+		fn(
+			"video_master",
+			"Assemble final MP4 with cuts, FX, burned ASS captions, and two-pass EBU R128 -14 LUFS mastering into out/<slug>-final.mp4.",
+			{ slug: { type: "string" }, subtitles: { type: "boolean" }, targetLufs: { type: "number" } },
+			["slug"],
+			async ({ slug, subtitles, targetLufs }) => masterEpisode({ slug, rootDir, subtitles: subtitles !== false, targetLufs: targetLufs ?? -14 }),
+		),
+	];
+}

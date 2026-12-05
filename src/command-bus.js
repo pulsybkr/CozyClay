@@ -2,7 +2,7 @@
 // the editor ports own native state/history, and the existing journal owns
 // idempotency. Synchronous UI actions stay synchronous (including user gestures).
 import { StudioProtocolError, StudioSchemas, validateStudioSchema, validateReceipt, validateStudioIdentity, refusalCode } from './studio-agent-protocol.js';
-import { agentTurnControls, markAgentTurn, turnEditPoint, recordTurnEdit, undoTurnEdit } from './agent-turn-mark.js';
+import { agentTurnControls, flushTurnForSceneAction, markAgentTurn, turnEditPoint, recordTurnEdit, undoTurnEdit } from './agent-turn-mark.js';
 import { createBusTasks, GESTURE_FREE_TASK_CONTROLS } from './bus-tasks.js'; import { uiTransactionOpen } from './studio-busy.js'; import { holdRefusal } from './agent-turn-hold.js';
 import { createHistoryReceipts, noteRefusal, noteUndone } from './command-bus-telemetry.js'; import { checkNoteRange } from './note-range-guard.js';
 import { fitSized, receiptSizes } from './receipt-sizes.js'; import { uiOnlyRefusal } from './ui-only-hints.js';
@@ -76,7 +76,7 @@ export function createCommandBus({ registry, ports }) {
       try { turn.historyEntryId = turn.session?.commit().historyEntryId; }
       catch (error) { turn.session?.cancel(); throw error; }
       finally { agentTurn = null; turnClosed(turn); }
-      return transactionReceipt(id, turn, request, turn.before);
+      return transactionReceipt(id, turn, request, same(turn.before.host, before.host) ? turn.before : before);
     }
     // Every Studio turn opens a turn transaction (#715), so "undo the last thing" arrives inside one. Until the
     // turn has authored (no session yet) history traversal and the user's own edits are safe: each lands as its own entry (#735).
@@ -276,7 +276,7 @@ export function createCommandBus({ registry, ports }) {
       }
       if (controls[id]) return mapResult(control(id, validated, request, before), remember, rejected);
       if (transactions.size) fail('TARGET_BUSY', turn && uiTransactionOpen(transactions) ? 'Finish the current editor gesture first.' : 'Finish or cancel the open command transaction first.'); // a user's drag before the turn authored: the sidecar waits it out
-      if (turn && entry.kind === 'document') fail('TARGET_BUSY', 'Finish the agent turn before changing documents.');
+      if (turn && entry.kind === 'document') { if (request.origin === 'agent' && request.turnId === turn.txId && /^(scene\.|load_scenes$)/.test(entry.id)) flushTurnForSceneAction(turn); else fail('TARGET_BUSY', 'Finish the agent turn before changing documents.'); }
       exposure(entry, validated, request); checkNoteRange(entry.id, validated, request); if (entry.kind === 'document') tasks.leavingScene(); // #1058: task.undo across scene switches; the note range guard (note-range-guard.js)
       const scoped = tasks.admit(task, entry, validated, request, before);
       releaseToasts = ports.captureToasts?.(toast => toasts.push(typeof toast === 'string' ? { message: toast } : toast));
@@ -343,7 +343,7 @@ export function createCommandBus({ registry, ports }) {
         clearTimer();
         releaseToasts?.(); releaseToasts = null;
         const refused = output?.output === undefined ? toastRefusal() : null; // a job that answered was not refused by a toast that showed meanwhile
-        if (refused) throw refused; if (entry.kind === 'document') tasks.openedScene(entry.id);
+        if (refused) throw refused; if (entry.kind === 'document') { tasks.openedScene(entry.id); if (turn) turn.before = ports.read(); }
         return tasks.record(scoped, recordTurnEdit(turn, point, remember(receipt(entry, request, before, { ...output, affectedIds: [...new Set([...output.affectedIds, ...nestedIds])] }, historyEntryId ?? committedHistoryId, toasts, turn))));
       });
       const finished = value?.then ? value.then(finish) : finish(value);
@@ -375,6 +375,6 @@ export function createCommandBus({ registry, ports }) {
     // Trusted UI adapter only: wire callers can consume, never mint a token. runConfirmed is the user's yes on the Agent
     // panel's approval card (src/workflow/agent-confirm.js): that exact agent request, run now against the live scene.
     confirm(id, args = {}) { const prepared = registry.prepare(id, args), token = crypto.randomUUID(); confirmations.set(token, { id, args: prepared.args, host: ports.read().host, expires: (ports.now ?? Date.now)() + 300_000 }); return token; }, runConfirmed(id, args = {}) { const { host, revision } = ports.read(); return run(id, args, { origin: 'agent', host, expectedRevision: revision, confirmationToken: this.confirm(id, args) }); },
-    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, adoptHost() { if (agentTurn) { flushTurnForSceneAction(agentTurn); agentTurn.before = ports.read(); } },
     dispose() { agentTurn?.session?.cancel(); agentTurn = null; tasks.dispose(); for (const tx of transactions.values()) cancelTransaction(tx); for (const job of jobs.values()) if (!job.outcome) job.controller.abort(new StudioProtocolError('CANCELLED', 'Studio closed.')); listeners.clear(); } };
 }

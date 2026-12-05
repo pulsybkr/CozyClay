@@ -5,16 +5,12 @@ import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } f
 import { planEpisode } from "../video-studio/plan.mjs";
 import { syncEpisodeScene } from "../video-studio/sync-scene.mjs";
 import { dressEpisodeSet } from "../video-studio/dress-set.mjs";
-import { emitVideoStudioEvent } from "./video-studio-routes.mjs";
+import { openEpisodeInLiveStudio, saveEpisodeFromLiveStudio } from "./video-studio-live-bridge.mjs";
 import { renderEpisodeStills } from "../video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../video-studio/board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../video-studio/motion-shots.mjs";
 import { renderMotionGrid } from "../video-studio/motiongrid.mjs";
-import { buildEpisodeSfx, listSfxLibrary } from "../video-studio/sfx.mjs";
-import { runEpisodeMixcheck } from "../video-studio/mixcheck.mjs";
-import { renderEpisodeClips } from "../video-studio/render-clips.mjs";
-import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
-import { masterEpisode } from "../video-studio/master.mjs";
+import { createVideoStudioFinishTools } from "./video-studio-finish-tools.mjs";
 
 const fn = (name, description, properties, required, handler) => ({
 	type: "function",
@@ -24,7 +20,12 @@ const fn = (name, description, properties, required, handler) => ({
 	handler,
 });
 
-export function createVideoStudioAgentTools({ rootDir } = {}) {
+export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspaceHandle = null, admission = null, studioIdentity = null } = {}) {
+	const live = { liveHub, workspaceHandle, admission, studioIdentity };
+	const syncFromStudio = async (slug, mock) => {
+		if (mock || !liveHub?.command || !workspaceHandle) return null;
+		return saveEpisodeFromLiveStudio({ slug, rootDir, ...live });
+	};
 	return [
 		fn(
 			"video_create_episode",
@@ -103,7 +104,7 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 
 		fn(
 			"video_sync_scene",
-			"Sync timeline sets & shots into episodes/<slug>/project.cclayproject (9:16 or 16:9) and push a live preview update to the Studio viewport. Dress each set directly with video_dress_set.",
+			"Sync timeline sets & shots into episodes/<slug>/project.cclayproject (9:16 or 16:9) AND load the multi-scene project directly into the live Studio viewport so you can build, light, verify (2D plan + frame), switch scenes (run_action scene.switch), and animate with the native motion tool.",
 			{
 				slug: { type: "string" },
 				resetCameras: { type: "boolean" },
@@ -111,9 +112,24 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 			["slug"],
 			async ({ slug, resetCameras }) => {
 				const res = syncEpisodeScene({ slug, rootDir, resetCameras: resetCameras === true });
-				emitVideoStudioEvent({ type: "project.updated", slug, sceneId: res.sets?.[0]?.sceneId ?? null, step: "sync" });
-				return { ...res, nextStep: "Dress each set directly inside project.cclayproject using video_dress_set (lighting, lights, textures, cast, primitives, and Polyfork/Poly Pizza libraryAssets), then render stills & storyboard." };
+				const studio = await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sets?.[0]?.sceneId ?? null, ...live });
+				return {
+					...res,
+					openedInStudio: studio.openedInStudio,
+					activeSceneId: studio.activeSceneId ?? res.sets?.[0]?.sceneId ?? null,
+					nextStep: studio.openedInStudio
+						? "Project is now LIVE in Studio. Dress, light, verify (verify_result visual:'plan' + 'frame'), and animate (native motion tool) each set directly in Studio; switch sets with run_action scene.switch; then call video_save_project (or video_stills/video_render_clips which auto-save)."
+						: "Dress each set inside project.cclayproject using video_dress_set, then render stills & storyboard.",
+				};
 			},
+		),
+
+		fn(
+			"video_save_project",
+			"Save the live multi-scene Studio project (all dressed sets, lights, embedded assets, native motion takes, and refined shot cameras) directly into episodes/<slug>/project.cclayproject.",
+			{ slug: { type: "string" } },
+			["slug"],
+			async ({ slug }) => saveEpisodeFromLiveStudio({ slug, rootDir, ...live }),
 		),
 
 		fn(
@@ -138,7 +154,7 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 					lights: lights ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null,
 					clearObjects: clearObjects === true, refitCameras: refitCameras !== false, rootDir,
 				});
-				emitVideoStudioEvent({ type: "project.updated", slug, sceneId: res.sceneId, step: "dress" });
+				if (liveHub?.command && workspaceHandle) await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sceneId, ...live });
 				return res;
 			},
 		),
@@ -148,7 +164,10 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 			"Render per-shot PNG keyframes (episodes/<slug>/out/stills/<shotId>.png) via headless CozyClay 3D Toon with hash caching.",
 			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, force: { type: "boolean" }, mock: { type: "boolean" } },
 			["slug"],
-			async ({ slug, shots, scale, force, mock }) => renderEpisodeStills({ slug, rootDir, shots: shots ?? null, scale: scale ?? 0.5, force: force === true, mock: mock === true }),
+			async ({ slug, shots, scale, force, mock }) => {
+				await syncFromStudio(slug, mock === true);
+				return renderEpisodeStills({ slug, rootDir, shots: shots ?? null, scale: scale ?? 0.5, force: force === true, mock: mock === true });
+			},
 		),
 
 		fn(
@@ -178,7 +197,7 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 			["slug", "shotId", "spec"],
 			async ({ slug, shotId, spec, scene }) => {
 				const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, rootDir });
-				if (res.ok) emitVideoStudioEvent({ type: "project.updated", slug, sceneId: res.sceneId, step: "animate" });
+				if (res.ok && liveHub?.command && workspaceHandle) await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sceneId, ...live });
 				return res;
 			},
 		),
@@ -189,68 +208,12 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, count: { type: "integer" }, mock: { type: "boolean" } },
 			["slug"],
 			async ({ slug, shots, count, mock }) => {
+				await syncFromStudio(slug, mock === true);
 				const res = await renderMotionGrid({ slug, shots: shots ?? null, count: count ?? 6, mock: mock === true, rootDir });
 				const first = res.grids[0]?.gridFile;
 				return { ...res, ...(first && existsSync(first) ? { dataUrls: [`data:image/jpeg;base64,${readFileSync(first).toString("base64")}`] } : {}) };
 			},
 		),
-
-		fn(
-			"video_sfx_library",
-			"List cached/local SFX clips before generating new ElevenLabs sound effects.",
-			{ query: { type: "string" } },
-			[],
-			async ({ query }) => {
-				const items = listSfxLibrary({ query: query ?? "", rootDir: rootDir ?? null });
-				return { ok: true, count: items.length, items: items.slice(0, 60) };
-			},
-		),
-
-		fn(
-			"video_sfx",
-			"Update episode.json sound (clips/events/ambiences/music), generate missing SFX via ElevenLabs (dry: true to check cost first), and mix audio/sfx.wav.",
-			{ slug: { type: "string" }, sound: { type: "object" }, dry: { type: "boolean" }, mock: { type: "boolean" } },
-			["slug"],
-			async ({ slug, sound, dry, mock }) => {
-				if (sound) {
-					const { episode } = readEpisode(slug, { rootDir });
-					episode.sound = sound;
-					writeEpisode(slug, episode, { rootDir });
-				}
-				return buildEpisodeSfx({ slug, rootDir, dry: dry === true, mock: mock === true });
-			},
-		),
-
-		fn(
-			"video_mixcheck",
-			"Check voice-vs-SFX/music masking margin (default 3 dB in 0.4s windows) before mastering.",
-			{ slug: { type: "string" }, marginDb: { type: "number" } },
-			["slug"],
-			async ({ slug, marginDb }) => runEpisodeMixcheck({ slug, marginDb: marginDb ?? 3.0, rootDir }),
-		),
-
-		fn(
-			"video_render_clips",
-			"Render per-shot 3D Toon MP4 clips (out/clips/<shotId>.mp4) with content-hash caching.",
-			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, force: { type: "boolean" }, mock: { type: "boolean" } },
-			["slug"],
-			async ({ slug, shots, scale, force, mock }) => renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true }),
-		),
-
-		fn(
-			"video_subtitles",
-			"Generate word-synced ASS subtitles (out/subtitles.ass) with active-word highlight.",
-			{ slug: { type: "string" }, maxWords: { type: "integer" } },
-			["slug"],
-			async ({ slug, maxWords }) => buildEpisodeSubtitles({ slug, rootDir, maxWords: maxWords ?? null }),
-		),
-
-		fn(
-			"video_master",
-			"Assemble final MP4 with cuts, FX, burned ASS captions, and two-pass EBU R128 -14 LUFS mastering into out/<slug>-final.mp4.",
-			{ slug: { type: "string" }, subtitles: { type: "boolean" }, targetLufs: { type: "number" } },
-			["slug"],
-			async ({ slug, subtitles, targetLufs }) => masterEpisode({ slug, rootDir, subtitles: subtitles !== false, targetLufs: targetLufs ?? -14 }),
-		),
+		...createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }),
 	];
 }

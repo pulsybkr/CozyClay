@@ -498,7 +498,7 @@ export function createAgentHandler({ auth = defaultAuth, codex, models, codexBas
 		// A script that fails keeps the calls that went through, as separate tool calls do: its result names the failed
 		// call and the rows that stay (script-tool.mjs failedAt); the turn is still one undo step for the user.
 		const runStudioAction = (action, args, callId) => (modelTools.find(t => t.name === "run_action")?.handler({ action, args }, { callId }) ?? tools.internal.invoke("run_action", { action, args }, callId));
-		const plan = createPlanTool({ emit: send }), assetTools = [...createAssetLibraryStudioTools({ env, runAction: runStudioAction }), ...createVideoStudioAgentTools()], scriptTool = createScriptTool({ tools: motionDoor ? motionDoor.nested([...modelTools, ...assetTools, plan.nested]) : [...modelTools, ...assetTools, plan.nested], signal: controller.signal, emit: send });
+		const plan = createPlanTool({ emit: send }), assetTools = [...createAssetLibraryStudioTools({ env, runAction: runStudioAction }), ...createVideoStudioAgentTools({ liveHub: hub, workspaceHandle: value.context.host.workspaceHandle, admission, studioIdentity })], scriptTool = createScriptTool({ tools: motionDoor ? motionDoor.nested([...modelTools, ...assetTools, plan.nested]) : [...modelTools, ...assetTools, plan.nested], signal: controller.signal, emit: send });
 		let frameObservation;
 		if (value.attachFrame) {
 			const captured = await hub.command("capture_framing_png", {}, value.context.host.workspaceHandle);

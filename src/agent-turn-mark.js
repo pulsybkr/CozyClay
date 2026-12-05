@@ -35,6 +35,17 @@ export function markAgentTurn(id, turn) {
 /** Where the turn stands before a command runs: the savepoint, the ids so far, the open mark. */
 export const turnEditPoint = turn => turn && { point: turn.session?.savepoint() ?? null, affectedIds: new Set(turn.affectedIds), since: turn.mark && new Set(turn.mark.since), mark: turn.mark };
 
+/** Commit any open per-scene undo session before the owning turn switches or loads a scene. */
+export function flushTurnForSceneAction(turn) {
+  if (!turn) return;
+  if (turn.session) {
+    try { turn.session.commit(); } catch { turn.session.cancel(); }
+    turn.session = null;
+  }
+  turn.mark = null;
+  turn.edits = [];
+}
+
 /** Files an authored receipt of the turn with the point before it; answers the receipt. */
 export function recordTurnEdit(turn, at, recorded) {
   if (turn && at && recorded?.ok && recorded.authored) (turn.edits ??= []).push({ ...at, receiptId: recorded.receiptId, ids: recorded.affectedIds });

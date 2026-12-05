@@ -52,6 +52,7 @@ export default function VideoStudioPanel({ open, onClose }) {
 			try {
 				const ev = JSON.parse(m.data);
 				if (ev?.type === "project.updated") applyLive(ev);
+				else if (ev?.type === "episode.saved" && ev.slug && alive) { setSlug(ev.slug); setRev((r) => r + 1); }
 			} catch { /* ignore */ }
 		};
 		return () => { alive = false; es.close(); };

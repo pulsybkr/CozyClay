@@ -22,9 +22,9 @@ try {
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
 	const base = `http://127.0.0.1:${server.address().port}`;
 
-	// 1. WebUI Studio Agent tools (16 tools) + telemetry family check
+	// 1. WebUI Studio Agent tools (17 tools) + telemetry family check
 	const agentTools = createVideoStudioAgentTools({ rootDir: tmpRoot });
-	assert.equal(agentTools.length, 16);
+	assert.equal(agentTools.length, 17);
 	for (const t of agentTools) {
 		assert.equal(typeof t.handler, "function", `tool ${t.name} must expose handler()`);
 		assert.notEqual(agentToolCategory(t.name), "other", `tool ${t.name} must map to a known telemetry family`);
@@ -155,6 +155,31 @@ try {
 	assert.ok(mp4Res.headers.get("content-disposition")?.includes("webui-agent-ep-final.mp4"));
 	const mp4Buf = Buffer.from(await mp4Res.arrayBuffer());
 	assert.ok(mp4Buf.byteLength > 1000);
+
+	// 2b. Live Studio bridge (open_project_text + export_project_text + admission host adoption)
+	let openedText = null;
+	const newHost = { workspaceId: "ws-1", documentEpoch: "doc-2", sceneId: "set-room", sceneEpoch: "sc-2" };
+	const admission = {
+		host: { workspaceId: "ws-1", documentEpoch: "doc-1", sceneId: "scene-1", sceneEpoch: "sc-1" },
+		revision: 1,
+		refresh: async () => ({ revision: { scene: 4 } }),
+	};
+	const liveHub = {
+		command: async (name, args) => {
+			if (name === "open_project_text") { openedText = args.text; return { ok: true, activeSceneId: "set-room", host: newHost, revision: 4, scenes: [{ id: "set-room", name: "Room" }] }; }
+			if (name === "export_project_text") return { ok: true, text: openedText };
+			throw new Error(`Unexpected hub command ${name}`);
+		},
+	};
+	const liveTools = new Map(createVideoStudioAgentTools({ rootDir: tmpRoot, liveHub, workspaceHandle: "wh-1", admission }).map((t) => [t.name, t]));
+	const liveSync = await liveTools.get("video_sync_scene").handler({ slug: "webui-agent-ep" });
+	assert.equal(liveSync.openedInStudio, true);
+	assert.equal(admission.host.sceneId, "set-room");
+	assert.equal(admission.revision, 4);
+	const liveSave = await liveTools.get("video_save_project").handler({ slug: "webui-agent-ep" });
+	assert.equal(liveSave.ok, true);
+	assert.equal(liveSave.saved, true);
+	assert.ok(liveSave.sceneCount >= 1);
 
 	// 3. Skill file exists
 	assert.ok(existsSync("plugins/cozyclay/skills/cozyclay-video/SKILL.md"));

@@ -22,7 +22,7 @@ export const agentToolCategory = (name, args) => {
 	if (name === "run_action") return actionCategory(args?.action);
 	if (name === "quick_edit") return args?.tool === "run_action" ? actionCategory(args?.args?.action) : typeof args?.tool === "string" && args.tool !== "quick_edit" ? agentToolCategory(args.tool) : "other";
 	if (TASK_PLANNING.includes(name)) return "planning";
-	if (["arrange_objects", "arrange_characters", "patch_elements", "frame_shot", "undo_edit", "undo_task", "asset_library_import", "asset_library_import_composition", "video_sync_scene", "video_dress_set", "video_sfx", "video_subtitles", "video_master"].includes(name)) return "scene_write";
+	if (["arrange_objects", "arrange_characters", "patch_elements", "frame_shot", "undo_edit", "undo_task", "asset_library_import", "asset_library_import_composition", "video_sync_scene", "video_save_project", "video_dress_set", "video_sfx", "video_subtitles", "video_master"].includes(name)) return "scene_write";
 	if (["inspect_studio", "verify_result", "describe_scene", "describe_shot", "asset_library_search", "asset_library_kit", "video_shot_scene", "video_sfx_library", "video_mixcheck"].includes(name)) return "scene_read";
 	if (name === "operate_studio") return "view";
 	if (["motion", "motion_result", "design_motion", "video_animate_shot"].includes(name)) return "motion";

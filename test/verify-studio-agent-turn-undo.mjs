@@ -233,3 +233,61 @@ console.log("PASS agent.turn.cancel rolls the whole turn back with no history en
 	assert.deepEqual({ cast: cast.read(), objects: objects.read() }, { cast: preOwn.cast, objects: [...preOwn.objects, { id: "object-6" }] }, "only the kept edit lands");
 	console.log("PASS an agent turn undoes its own newest edit by receipt and still lands as one entry");
 }
+
+// Multi-scene switch inside an owning agent turn: commits prior scene's session cleanly before switching.
+{
+	let activeScene = "scene-a";
+	let rev = 1;
+	const scenes = { "scene-a": [{ id: "a1" }], "scene-b": [{ id: "b1" }] };
+	const committed = [];
+	const curHost = () => ({ workspaceId: "w", documentEpoch: "d", sceneId: activeScene, sceneEpoch: `e-${activeScene}` });
+	const multiJournals = new Map();
+	const journalFor = () => {
+		const h = curHost();
+		if (!multiJournals.has(h.sceneId)) multiJournals.set(h.sceneId, createStudioCommandJournal({ host: h }));
+		return multiJournals.get(h.sceneId);
+	};
+	const multiActions = {
+		"object.add": { id: "object.add", kind: "mutation", undoDomain: "objects", exposure: "public" },
+		"scene.switch": { id: "scene.switch", kind: "document", exposure: "public" },
+	};
+	const multiRegistry = {
+		state: () => ({}),
+		prepare: (id, args) => ({ entry: multiActions[id], args }),
+		invoke: (entry, args) => {
+			if (entry.id === "scene.switch") { activeScene = args.sceneId; rev += 1; return { affectedIds: [args.sceneId], summary: `Opened ${args.sceneId}.` }; }
+			scenes[activeScene].push(args.object); rev += 1;
+			return { affectedIds: [args.object.id], summary: "Added." };
+		},
+	};
+	const multiBus = createCommandBus({
+		registry: multiRegistry,
+		ports: {
+			read: () => ({ host: curHost(), revision: rev, busy: false, domainRevisions: { objects: rev } }),
+			journal: () => journalFor(),
+			beginAction: () => ({
+				savepoint: () => 0,
+				rollback: () => {},
+				run: (fn) => fn(),
+				commit: () => { committed.push(activeScene); return { historyEntryId: `h-${activeScene}` }; },
+				cancel: () => {},
+			}),
+			recordAction: (_d, fn) => ({ result: fn(), historyEntryId: "h-single" }),
+			receipt: () => null,
+			readback: (id) => ({ name: id }),
+		},
+	});
+	const req = (action, args, turnId) => ({ origin: "agent", name: "run_action", args: { action, args }, commandId: crypto.randomUUID(), host: curHost(), expectedRevision: rev, turnId });
+	const tid = "turn-multiscene";
+	assert.equal(multiBus.run("agent.turn.begin", { turnId: tid }, req("agent.turn.begin", { turnId: tid }, tid)).ok, true);
+	assert.equal(multiBus.run("object.add", { object: { id: "a2" } }, req("object.add", { object: { id: "a2" } }, tid)).ok, true);
+	const sw = multiBus.run("scene.switch", { sceneId: "scene-b" }, req("scene.switch", { sceneId: "scene-b" }, tid));
+	assert.equal(sw.ok, true, `owning turn must allow scene.switch: ${sw.message}`);
+	assert.equal(sw.nextHost.sceneId, "scene-b");
+	assert.deepEqual(committed, ["scene-a"], "prior scene session committed before switch");
+	assert.equal(multiBus.run("object.add", { object: { id: "b2" } }, req("object.add", { object: { id: "b2" } }, tid)).ok, true);
+	const fin = multiBus.run("agent.turn.finish", { turnId: tid }, req("agent.turn.finish", { turnId: tid }, tid));
+	assert.equal(fin.ok, true, `finish after scene.switch must succeed: ${fin.message}`);
+	assert.deepEqual(committed, ["scene-a", "scene-b"]);
+	console.log("PASS owning agent turn switches scenes cleanly and commits each scene's session");
+}

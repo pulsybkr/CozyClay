@@ -2390,6 +2390,29 @@ export default function App() {
 			// The Top View as the agent's plan picture: a 2D diagram of the cast,
 			// footprints and every shot camera drawn from state (src/plan-diagram.js).
 			capture_plan_png: (args = {}) => appContext.live.state.capturePlanPng(requestedCaptureOutput(args) ?? undefined),
+			// Live Studio <-> Episode project bridge for Video Studio agent turns.
+			open_project_text: async ({ text, activeSceneId: targetSceneId } = {}) => {
+				if (typeof text !== "string" || !text.trim()) throw new Error("Project text is required.");
+				const parsed = readProjectDocument(text);
+				if (!parsed.ok) throw new Error(`Invalid project: ${parsed.reason || "unknown"}`);
+				if (targetSceneId && parsed.project.scenesDocument?.scenes?.some((s) => s.id === targetSceneId)) {
+					parsed.project.scenesDocument.activeSceneId = targetSceneId;
+				}
+				await rehydrateProjectAssets(parsed.project, parsed.warnings);
+				applyProject(parsed.project);
+				await new Promise((resolve) => setTimeout(resolve, 60));
+				appContext.bus.adoptHost?.();
+				const cur = appContext.ports.read();
+				return {
+					ok: true,
+					name: parsed.project.name,
+					activeSceneId: cur.host?.sceneId ?? parsed.project.scenesDocument?.activeSceneId ?? null,
+					host: cur.host,
+					revision: cur.revision,
+					scenes: (parsed.project.scenesDocument?.scenes ?? []).map((s) => ({ id: s.id, name: s.name })),
+				};
+			},
+			export_project_text: ({ name } = {}) => ({ ok: true, text: collectProjectSerialized(name || projectName || "Episode") }),
 	};
 	liveQueries.describe = withTops(liveQueries.describe, () => mcpCaptureRef.current?.scene); // describe { tops: true }: the flat heights of each solid object (tops.js)
 	liveQueries.contact_gaps = contactGaps(() => mcpCaptureRef.current?.scene); // how far points are from what the stage draws of an object (gaps.js)
