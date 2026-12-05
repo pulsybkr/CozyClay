@@ -375,8 +375,8 @@ export function createAgentHandler({ auth = defaultAuth, codex, models, codexBas
 	};
 	const handleStudioTurn = async (req, res, value, path) => {
 		const { StudioProtocolError, validateStudioContextFreshness } = await import("../../src/studio-agent-protocol.js");
-		const [{ createStudioTools }, { encodeStudioContext }, { createScriptTool }, { runSupervisor, shouldSupervise }, { createPlanTool }, { reviewedStart, createTurnReview, turnRelations }, { followUpExchange }, { createAssetLibraryStudioTools }] = await Promise.all([
-			import("./studio-tools.mjs"), import("../../src/studio-agent-context.js"), import("./script-tool.mjs"), import("./supervisor.mjs"), import("./plan-tool.mjs"), import("./studio-review.mjs"), import("./supervisor-followup.mjs"), import("./asset-library/studio-tools.mjs"),
+		const [{ createStudioTools }, { encodeStudioContext }, { createScriptTool }, { runSupervisor, shouldSupervise }, { createPlanTool }, { reviewedStart, createTurnReview, turnRelations }, { followUpExchange }, { createAssetLibraryStudioTools }, { createVideoStudioAgentTools }] = await Promise.all([
+			import("./studio-tools.mjs"), import("../../src/studio-agent-context.js"), import("./script-tool.mjs"), import("./supervisor.mjs"), import("./plan-tool.mjs"), import("./studio-review.mjs"), import("./supervisor-followup.mjs"), import("./asset-library/studio-tools.mjs"), import("./video-studio-tools.mjs"),
 		]);
 		const hubDeps = await runtime; const hub = hubDeps.liveHub || liveHub;
 		if (path === "/agent/stop") {
@@ -497,7 +497,8 @@ export function createAgentHandler({ auth = defaultAuth, codex, models, codexBas
 		// A script's tools tell the motion door every id they change (motionDoor.nested), so a running motion's guard sees past the summary.
 		// A script that fails keeps the calls that went through, as separate tool calls do: its result names the failed
 		// call and the rows that stay (script-tool.mjs failedAt); the turn is still one undo step for the user.
-		const plan = createPlanTool({ emit: send }), assetTools = createAssetLibraryStudioTools({ env, runAction: (action, args, callId) => (modelTools.find(t => t.name === "run_action")?.handler({ action, args }, { callId }) ?? tools.internal.invoke("run_action", { action, args }, callId)) }), scriptTool = createScriptTool({ tools: motionDoor ? motionDoor.nested([...modelTools, ...assetTools, plan.nested]) : [...modelTools, ...assetTools, plan.nested], signal: controller.signal, emit: send });
+		const runStudioAction = (action, args, callId) => (modelTools.find(t => t.name === "run_action")?.handler({ action, args }, { callId }) ?? tools.internal.invoke("run_action", { action, args }, callId));
+		const plan = createPlanTool({ emit: send }), assetTools = [...createAssetLibraryStudioTools({ env, runAction: runStudioAction }), ...createVideoStudioAgentTools({ runAction: runStudioAction })], scriptTool = createScriptTool({ tools: motionDoor ? motionDoor.nested([...modelTools, ...assetTools, plan.nested]) : [...modelTools, ...assetTools, plan.nested], signal: controller.signal, emit: send });
 		let frameObservation;
 		if (value.attachFrame) {
 			const captured = await hub.command("capture_framing_png", {}, value.context.host.workspaceHandle);
@@ -618,6 +619,7 @@ export function createAgentHandler({ auth = defaultAuth, codex, models, codexBas
 		if (port !== undefined && !allowAgentOrigin(req, typeof port === "function" ? port() : port)) {
 			json(res, 403, { error: "forbidden origin" }); return true;
 		}
+		if (path.startsWith("/agent/video/")) return (await import("./video-studio-routes.mjs")).handleVideoStudioRoute(req, res, path);
 		if (path.startsWith("/agent/turn/") && path.endsWith("/events") && req.method === "GET") {
 			if (!await hasAnyCredential()) { json(res, 401, { error: { code: "AUTH_REQUIRED", message: "Sign in or configure a provider key." } }); return true; }
 			const turnId = decodeURIComponent(path.slice("/agent/turn/".length, -"/events".length));

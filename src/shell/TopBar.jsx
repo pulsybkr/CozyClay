@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useStudioShell } from "./studio-shell-context.js";
 import ProjectPanel from "../panels/ProjectPanel.jsx";
+import VideoStudioPanel from "../panels/VideoStudioPanel.jsx";
 import MenuBar from "./MenuBar.jsx";
 import { SaveState } from "./StatusBar.jsx";
 import UpdateChip from "../update/UpdateChip.jsx";
@@ -12,11 +14,14 @@ import "./topbar.css";
 // and its save state head the left column (ProjectHead below).
 export default function TopBar({ preferences }) {
 	const { recState, liveHubStatus, liveWorkspaceHandle } = useStudioShell();
+	const [videoOpen, setVideoOpen] = useState(false);
 	const connected = liveHubStatus === "connected";
 	return (
 		<header className="topbar v2-topbar" data-rec-state={recState}>
 			<MenuBar preferences={preferences} />
 			<div className="topbar-spacer" />
+			<button type="button" className="vs-topbar-btn" onClick={() => setVideoOpen(true)}>Video Studio</button>
+			<VideoStudioPanel open={videoOpen} onClose={() => setVideoOpen(false)} />
 			<UpdateChip />
 			<span
 				hidden
