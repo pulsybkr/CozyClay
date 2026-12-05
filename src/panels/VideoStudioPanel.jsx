@@ -143,7 +143,7 @@ export default function VideoStudioPanel({ open, onClose }) {
 
 	const saveFromStudio = () => withBusy("Sauvegarde 3D…", async () => {
 		if (!window.__cozyclayProject?.export) throw new Error("Studio 3D non prêt.");
-		const serialized = window.__cozyclayProject.export(detail?.title || slug);
+		const serialized = await window.__cozyclayProject.export(detail?.title || slug);
 		await apiJson(`/agent/video/episodes/${encodeURIComponent(slug)}/project`, {
 			method: "PUT",
 			headers: { "content-type": "application/json" },
@@ -155,7 +155,7 @@ export default function VideoStudioPanel({ open, onClose }) {
 
 	const copyAgentPrompt = () => {
 		const idPart = detail?.videoId ? ` (videoId :8005 = ${detail.videoId})` : "";
-		const prompt = `Réalise tout l'épisode 3D "${slug}"${idPart} en ${detail?.aspect || aspect} : voix :8005, découpage calé sur les mots (video_plan), sync 3D dans le Studio (video_sync_scene loadIntoEditor: true), décors Polyfork/Poly Pizza, storyboard, animation lowvis par plan, SFX ElevenLabs + mixcheck, puis exporte le MP4 final (-14 LUFS).`;
+		const prompt = `Réalise tout l'épisode 3D "${slug}"${idPart} en ${detail?.aspect || aspect} : voix :8005 (video_voice), découpage multi-scènes calé sur les mots (video_plan), ouverture dans le Studio en direct (video_sync_scene), construction/éclairage/vérification 2D+caméra (verify_result) et animation native (motion) de chaque décor en switchant avec scene.switch, sauvegarde (video_save_project), storyboard, SFX ElevenLabs + mixcheck, puis exporte le MP4 final (-14 LUFS).`;
 		navigator.clipboard?.writeText(prompt).then(() => setMsg("Prompt copié ! Colle-le dans le panneau Agent.")).catch(() => setMsg(prompt));
 	};
 

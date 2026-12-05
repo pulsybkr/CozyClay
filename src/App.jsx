@@ -2412,7 +2412,7 @@ export default function App() {
 					scenes: (parsed.project.scenesDocument?.scenes ?? []).map((s) => ({ id: s.id, name: s.name })),
 				};
 			},
-			export_project_text: ({ name } = {}) => ({ ok: true, text: collectProjectSerialized(name || projectName || "Episode") }),
+			export_project_text: async ({ name } = {}) => ({ ok: true, text: await collectProjectSerialized(name || projectName || "Episode") }),
 	};
 	liveQueries.describe = withTops(liveQueries.describe, () => mcpCaptureRef.current?.scene); // describe { tops: true }: the flat heights of each solid object (tops.js)
 	liveQueries.contact_gaps = contactGaps(() => mcpCaptureRef.current?.scene); // how far points are from what the stage draws of an object (gaps.js)
