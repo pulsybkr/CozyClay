@@ -1,0 +1,245 @@
+// Word-cued timeline compiler, pace/anti-monotony auditor, and shotlist generator.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { aspectDimensions, DEFAULT_FPS, DEFAULT_LEAD_FRAMES, DEFAULT_TAIL_SEC, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+
+const normToken = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+
+/** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
+export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {} } = {}) {
+	if (cue === null || cue === undefined || cue === "start" || cue === 0) return 0;
+	if (typeof cue === "number") return Math.max(0, Math.round(cue * fps));
+	const raw = String(cue).trim();
+	if (!raw || raw.toLowerCase() === "start") return 0;
+
+	if (/^s:/i.test(raw)) {
+		const sec = Number(raw.slice(2));
+		if (!Number.isFinite(sec)) throw new Error(`Invalid seconds cue "${cue}".`);
+		return Math.max(0, Math.round(sec * fps));
+	}
+	if (/^f:/i.test(raw)) {
+		const f = Number(raw.slice(2));
+		if (!Number.isFinite(f)) throw new Error(`Invalid frame cue "${cue}".`);
+		return Math.max(0, Math.round(f));
+	}
+	if (/^[+-]\d+$/.test(raw)) {
+		return Math.max(0, prevFrame + Number(raw));
+	}
+
+	const shotMatch = /^([A-Za-z][A-Za-z0-9_-]*)([+-]\d+)?$/.exec(raw);
+	if (shotMatch && Object.hasOwn(shotStarts, shotMatch[1])) {
+		const delta = shotMatch[2] ? Number(shotMatch[2]) : 0;
+		return Math.max(0, shotStarts[shotMatch[1]] + delta);
+	}
+
+	const idxMatch = /^w:(\d+)([+-]\d+)?$/i.exec(raw);
+	if (idxMatch) {
+		const idx = Number(idxMatch[1]);
+		const delta = idxMatch[2] ? Number(idxMatch[2]) : 0;
+		const hit = words[idx];
+		if (!hit) throw new Error(`Word index cue "${cue}" out of range (0..${Math.max(0, words.length - 1)}).`);
+		return Math.max(0, Math.round(hit.fs) - lead + delta);
+	}
+
+	const wordMatch = /^([^#+-]+?)(?:#(\d+))?([+-]\d+)?$/.exec(raw);
+	if (wordMatch) {
+		const needle = normToken(wordMatch[1]);
+		const occ = wordMatch[2] ? Number(wordMatch[2]) : 1;
+		const delta = wordMatch[3] ? Number(wordMatch[3]) : 0;
+		if (!needle || occ < 1) throw new Error(`Invalid word cue "${cue}".`);
+		let seen = 0;
+		for (const w of words) {
+			if (normToken(w.w) === needle) {
+				seen += 1;
+				if (seen === occ) return Math.max(0, Math.round(w.fs) - lead + delta);
+			}
+		}
+		throw new Error(`Word cue "${cue}" did not match occurrence #${occ} in words.json.`);
+	}
+
+	throw new Error(`Unsupported cue syntax "${cue}".`);
+}
+
+/** Audit pacing and anti-monotony rules on compiled timeline segments. */
+export function auditPace(segments, { fps = DEFAULT_FPS } = {}) {
+	const count = segments.length;
+	const totalFrames = count ? segments[count - 1].endFrame : 0;
+	const totalDurationSec = Number((totalFrames / fps).toFixed(3));
+	const avgShotSec = count ? Number((totalDurationSec / count).toFixed(2)) : 0;
+	const cutsPerMin = totalDurationSec > 0 ? Number(((count / totalDurationSec) * 60).toFixed(1)) : 0;
+
+	const openWindow = Math.min(15, totalDurationSec);
+	const openingCuts = segments.filter((seg) => seg.startSec < 15).length;
+	const openingCutsPerMin = openWindow > 0 ? Number(((openingCuts / openWindow) * 60).toFixed(1)) : 0;
+
+	const longShots = segments.filter((seg) => seg.durationSec > 4.0).map((seg) => ({
+		segment: seg.id, shot: seg.shot, durationSec: seg.durationSec,
+	}));
+	const monotony = [];
+	for (let i = 1; i < segments.length; i += 1) {
+		const a = segments[i - 1];
+		const b = segments[i];
+		if (a.set === b.set && a.size && b.size && a.view && b.view && a.size === b.size && a.view === b.view) {
+			monotony.push({ prev: a.id, next: b.id, set: a.set, size: a.size, view: a.view });
+		}
+	}
+
+	const warnings = [];
+	if (totalDurationSec >= 10 && openingCutsPerMin < 24) {
+		warnings.push(`Opening pace is slow (${openingCutsPerMin} cuts/min in first 15s; target >= 24 cuts/min).`);
+	}
+	for (const l of longShots) {
+		warnings.push(`Long shot ${l.segment} (${l.shot}) is ${l.durationSec.toFixed(2)}s (> 4.0s).`);
+	}
+	for (const m of monotony) {
+		warnings.push(`Consecutive identical framing ${m.prev} -> ${m.next} (${m.set}: ${m.size}/${m.view}).`);
+	}
+
+	return { totalDurationSec, segmentCount: count, avgShotSec, cutsPerMin, openingCutsPerMin, longShots, monotony, warnings };
+}
+
+function renderShotlistMarkdown(timeline) {
+	const lines = [
+		`# Shotlist — ${timeline.title} (\`${timeline.slug}\`)`, "",
+		`- Format: \`${timeline.aspect}\` (${timeline.width}×${timeline.height} @ ${timeline.fps} fps) — **${timeline.durationSec.toFixed(2)}s** (${timeline.totalFrames} frames)`,
+		`- Segments: **${timeline.segments.length}** | Unique 3D shots: **${timeline.shots.length}** | Avg: **${timeline.pace.avgShotSec}s** (${timeline.pace.cutsPerMin} cuts/min, opening ${timeline.pace.openingCutsPerMin} cuts/min)`, "",
+		"| # | Shot | Set | Time | Dur | Framing | Cue | Spoken Words |",
+		"|---|---|---|---|---|---|---|---|",
+		...timeline.segments.map((seg) => {
+			const framing = [seg.size, seg.view, seg.move, seg.reverse ? "REV" : null, seg.look].filter(Boolean).join(" · ") || "—";
+			const spoken = seg.subtitleText.replace(/\|/g, "\\|") || "*(silent/tail)*";
+			return `| ${seg.id} | ${seg.shot} | ${seg.set} | ${seg.startSec.toFixed(2)}–${seg.endSec.toFixed(2)}s | ${seg.durationSec.toFixed(2)}s | ${framing} | \`${seg.cue}\` | ${spoken} |`;
+		}),
+	];
+	if (timeline.fx.length) {
+		lines.push("", "## Post-FX Cues", "", ...timeline.fx.map((fx) => `- \`f:${fx.frame}\` (${fx.sec.toFixed(2)}s) **${fx.type}**${fx.durationFrames ? ` (${fx.durationFrames}f)` : ""} ← \`${fx.cue}\``));
+	}
+	if (timeline.pace.warnings.length) {
+		lines.push("", "## Pace & Framing Warnings", "", ...timeline.pace.warnings.map((w) => `- ⚠ ${w}`));
+	}
+	return `${lines.join("\n")}\n`;
+}
+
+export function planEpisode({ slug, rootDir } = {}) {
+	const { episode, paths } = readEpisode(slug, { rootDir });
+	ensureEpisodeDirs(paths);
+	const fps = Number(episode.fps || DEFAULT_FPS);
+	const defaultLead = Number.isFinite(Number(episode.lead)) ? Number(episode.lead) : DEFAULT_LEAD_FRAMES;
+	const tailSec = Number.isFinite(Number(episode.tail)) ? Number(episode.tail) : DEFAULT_TAIL_SEC;
+	const { width, height } = aspectDimensions(episode.aspect || "9:16");
+
+	const words = existsSync(paths.wordsFile) ? JSON.parse(readFileSync(paths.wordsFile, "utf8")) : [];
+	const voiceMeta = existsSync(paths.voiceMetaFile) ? JSON.parse(readFileSync(paths.voiceMetaFile, "utf8")) : null;
+	const voiceDurationSec = Number(voiceMeta?.durationSec) || (words.length ? Number(words[words.length - 1].e) : 0);
+
+	const shotMap = new Map();
+	for (const s of Array.isArray(episode.shots) ? episode.shots : []) {
+		if (s?.id) shotMap.set(String(s.id), s);
+	}
+
+	let rawEdit = Array.isArray(episode.edit) ? episode.edit : [];
+	if (!rawEdit.length && shotMap.size > 0) {
+		const ids = [...shotMap.keys()];
+		const span = Math.max(ids.length * 2.0, voiceDurationSec || ids.length * 2.5);
+		const step = span / ids.length;
+		rawEdit = ids.map((id, idx) => ({ at: idx === 0 ? "start" : `s:${(idx * step).toFixed(2)}`, shot: id }));
+	}
+	if (!rawEdit.length) {
+		throw new Error(`Episode "${paths.slug}" has no edit cues or shots to plan.`);
+	}
+
+	const resolved = [];
+	const shotStarts = {};
+	let prevFrame = 0;
+	for (let i = 0; i < rawEdit.length; i += 1) {
+		const entry = rawEdit[i];
+		const shotId = String(entry?.shot ?? `S${i + 1}`);
+		const entryLead = Number.isFinite(Number(entry?.lead)) ? Number(entry.lead) : (i === 0 ? 0 : defaultLead);
+		const startFrame = resolveCue(entry?.at ?? (i === 0 ? "start" : "+48"), words, { fps, prevFrame, lead: entryLead, shotStarts });
+		if (i > 0 && startFrame <= prevFrame) {
+			throw new Error(`Non-monotonic cue on edit[${i}] (${shotId}, at="${entry?.at}"): frame ${startFrame} <= previous ${prevFrame}.`);
+		}
+		if (!Object.hasOwn(shotStarts, shotId)) shotStarts[shotId] = startFrame;
+		prevFrame = startFrame;
+		resolved.push({ entry, shotId, startFrame });
+	}
+
+	const lastStart = resolved[resolved.length - 1].startFrame;
+	const audioEndFrames = Math.round((voiceDurationSec + tailSec) * fps);
+	const totalFrames = Math.max(audioEndFrames, lastStart + Math.round(1.5 * fps));
+	const durationSec = Number((totalFrames / fps).toFixed(3));
+
+	const segments = resolved.map((item, idx) => {
+		const endFrame = idx + 1 < resolved.length ? resolved[idx + 1].startFrame : totalFrames;
+		const durationFrames = Math.max(1, endFrame - item.startFrame);
+		const def = shotMap.get(item.shotId) ?? {};
+		const startSec = Number((item.startFrame / fps).toFixed(3));
+		const endSec = Number((endFrame / fps).toFixed(3));
+		const segWords = words.filter((w) => w.fs >= item.startFrame && w.fs < endFrame);
+		const fromSec = Number.isFinite(Number(item.entry.from)) ? Number(item.entry.from) : 0;
+		const toSec = Number.isFinite(Number(item.entry.to)) ? Number(item.entry.to) : Number((fromSec + durationFrames / fps).toFixed(3));
+		return {
+			index: idx,
+			id: `seg${String(idx + 1).padStart(2, "0")}`,
+			shot: item.shotId,
+			set: String(item.entry.set ?? def.set ?? episode.defaultSet ?? "main"),
+			size: item.entry.size ?? def.size ?? null,
+			view: item.entry.view ?? def.view ?? null,
+			move: item.entry.move ?? def.move ?? null,
+			cue: String(item.entry.at ?? "start"),
+			startFrame: item.startFrame,
+			endFrame,
+			durationFrames,
+			startSec,
+			endSec,
+			durationSec: Number((durationFrames / fps).toFixed(3)),
+			reverse: item.entry.reverse === true,
+			look: item.entry.look ?? null,
+			fromSec,
+			toSec,
+			words: segWords.map((w) => w.i),
+			subtitleText: segWords.map((w) => `${w.w}${w.p ?? ""}`).join(" "),
+		};
+	});
+
+	const shotsById = new Map();
+	for (const seg of segments) {
+		const def = shotMap.get(seg.shot) ?? {};
+		const neededFrames = Math.max(seg.durationFrames, Math.ceil(seg.toSec * fps));
+		const existing = shotsById.get(seg.shot);
+		if (!existing) {
+			shotsById.set(seg.shot, {
+				id: seg.shot, set: seg.set, size: seg.size, view: seg.view, move: seg.move,
+				subject: def.subject ?? null, action: def.action ?? null,
+				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
+			});
+		} else {
+			existing.neededFrames = Math.max(existing.neededFrames, neededFrames);
+			existing.neededSec = Number((existing.neededFrames / fps).toFixed(3));
+			existing.segmentIds.push(seg.id);
+		}
+	}
+
+	const fx = (Array.isArray(episode.fx) ? episode.fx : []).map((item, idx) => {
+		const frame = resolveCue(item.at, words, { fps, prevFrame: 0, lead: 0, shotStarts });
+		return {
+			id: `fx${String(idx + 1).padStart(2, "0")}`, type: String(item.type || "flash"), cue: String(item.at ?? "start"),
+			frame, sec: Number((frame / fps).toFixed(3)),
+			durationFrames: Number.isFinite(Number(item.durationFrames)) ? Number(item.durationFrames) : (item.type === "flash" ? 2 : 6),
+			...(item.strength !== undefined ? { strength: Number(item.strength) } : {}),
+			...(item.color ? { color: String(item.color) } : {}),
+		};
+	});
+
+	const pace = auditPace(segments, { fps });
+	const timeline = {
+		schema: "cozyclay.timeline.v1", slug: paths.slug, title: episode.title || paths.slug,
+		lang: episode.lang || "fr", aspect: episode.aspect || "9:16", width, height, fps, totalFrames, durationSec,
+		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, fx,
+		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
+		pace,
+	};
+
+	writeFileSync(paths.timelineFile, `${JSON.stringify(timeline, null, 2)}\n`, "utf8");
+	writeFileSync(paths.shotlistFile, renderShotlistMarkdown(timeline), "utf8");
+	return { timeline, paths };
+}

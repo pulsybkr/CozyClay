@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// CLI entrypoint for CozyClay 3D Video Studio (Phase 1: create, voice, plan, status, list).
+import { existsSync, readFileSync } from "node:fs";
+import { createEpisode, episodePaths, listEpisodes, readEpisode } from "./episode.mjs";
+import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "./nouveau-voice.mjs";
+import { planEpisode } from "./plan.mjs";
+
+function parseFlags(argv) {
+	const positional = [];
+	const flags = {};
+	for (let i = 0; i < argv.length; i += 1) {
+		const arg = argv[i];
+		if (!arg.startsWith("--")) { positional.push(arg); continue; }
+		const key = arg.slice(2);
+		const next = argv[i + 1];
+		if (next === undefined || next.startsWith("--")) {
+			flags[key] = true;
+		} else {
+			flags[key] = next;
+			i += 1;
+		}
+	}
+	return { positional, flags };
+}
+
+export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}) {
+	const { positional, flags } = parseFlags(argv);
+	const cmd = positional[0] || "help";
+
+	if (cmd === "list") {
+		return { ok: true, episodes: listEpisodes({ rootDir }) };
+	}
+
+	if (cmd === "create") {
+		const slug = positional[1] || flags.slug;
+		let title = flags.title || "";
+		let lang = flags.lang || "fr";
+		let script = flags.script ? String(flags.script) : [];
+		if (flags["script-file"]) script = readFileSync(String(flags["script-file"]), "utf8");
+		const videoId = flags["video-id"] || null;
+		if (videoId && (!script || (Array.isArray(script) && !script.length))) {
+			const imported = await importProposalFromNouveau({ videoId });
+			title = title || imported.title;
+			lang = flags.lang || imported.lang;
+			script = imported.script;
+		}
+		const { episode, paths } = createEpisode({
+			rootDir,
+			slug,
+			title,
+			topic: flags.topic || title,
+			lang,
+			aspect: flags.aspect || "9:16",
+			fps: flags.fps ? Number(flags.fps) : 24,
+			videoId,
+			voice: flags.voice ? { voiceId: flags.voice } : null,
+			script,
+		});
+		return { ok: true, slug: episode.slug, episodeFile: paths.episodeFile, beatCount: episode.script.length, aspect: episode.aspect, lang: episode.lang };
+	}
+
+	if (cmd === "voice") {
+		const slug = positional[1] || flags.slug;
+		const res = await generateEpisodeVoice({
+			slug,
+			rootDir,
+			videoId: flags["video-id"] || null,
+			voice: flags.voice || null,
+			tempo: flags.tempo ? Number(flags.tempo) : null,
+			force: flags.force === true,
+			mock: flags.mock === true,
+		});
+		return { ...res, indexedWords: formatIndexedWords(res.words) };
+	}
+
+	if (cmd === "plan") {
+		const slug = positional[1] || flags.slug;
+		const { timeline, paths } = planEpisode({ slug, rootDir });
+		return {
+			ok: true,
+			slug: timeline.slug,
+			timelineFile: paths.timelineFile,
+			shotlistFile: paths.shotlistFile,
+			durationSec: timeline.durationSec,
+			segmentCount: timeline.segments.length,
+			shotCount: timeline.shots.length,
+			pace: timeline.pace,
+		};
+	}
+
+	if (cmd === "status") {
+		const slug = positional[1] || flags.slug;
+		const { episode, paths } = readEpisode(slug, { rootDir });
+		const voiceMeta = existsSync(paths.voiceMetaFile) ? JSON.parse(readFileSync(paths.voiceMetaFile, "utf8")) : null;
+		const timeline = existsSync(paths.timelineFile) ? JSON.parse(readFileSync(paths.timelineFile, "utf8")) : null;
+		return {
+			ok: true,
+			slug: episode.slug,
+			title: episode.title,
+			aspect: episode.aspect,
+			lang: episode.lang,
+			videoId: episode.source?.videoId ?? null,
+			scriptBeats: episode.script?.length ?? 0,
+			voice: voiceMeta ? { provider: voiceMeta.provider, durationSec: voiceMeta.durationSec, tempo: voiceMeta.tempo } : null,
+			timeline: timeline ? { durationSec: timeline.durationSec, segments: timeline.segments.length, shots: timeline.shots.length, warnings: timeline.pace?.warnings ?? [] } : null,
+			files: {
+				episode: existsSync(paths.episodeFile),
+				voice: existsSync(paths.voiceWav),
+				words: existsSync(paths.wordsFile),
+				timeline: existsSync(paths.timelineFile),
+				shotlist: existsSync(paths.shotlistFile),
+				storyboard: existsSync(paths.storyboardFile),
+				finalMp4: existsSync(paths.finalMp4),
+			},
+			dir: episodePaths(episode.slug, { rootDir }).dir,
+		};
+	}
+
+	return {
+		ok: true,
+		usage: [
+			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--video-id <id>] [--script ...|--script-file ...]",
+			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea] [--tempo 1.3] [--mock] [--force]",
+			"node bin/video-studio/cli.mjs plan <slug>",
+			"node bin/video-studio/cli.mjs status <slug>",
+			"node bin/video-studio/cli.mjs list",
+		],
+	};
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+	runVideoCli().then(
+		(result) => { console.log(JSON.stringify(result, null, 2)); },
+		(error) => { console.error(error?.message || error); process.exit(1); },
+	);
+}

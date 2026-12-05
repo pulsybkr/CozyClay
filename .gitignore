@@ -12,6 +12,7 @@ artifacts/
 .env
 .env.local
 .env.*.local
+episodes/
 __pycache__/
 *.pyc
 
