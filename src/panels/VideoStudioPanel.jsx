@@ -20,6 +20,42 @@ export default function VideoStudioPanel({ open, onClose }) {
 	const [msg, setMsg] = useState("");
 	const [err, setErr] = useState("");
 	const [rev, setRev] = useState(0);
+	const [liveSync, setLiveSync] = useState(true);
+
+	// Always-on SSE listener: when the Agent updates any episode set/animation, load it straight into the live 3D viewport on that scene.
+	useEffect(() => {
+		if (!liveSync || typeof EventSource === "undefined") return undefined;
+		let alive = true;
+		let inFlight = false;
+		let pending = null;
+		const applyLive = async (ev) => {
+			if (!alive || !ev?.slug || !window.__cozyclayProject?.open) return;
+			if (inFlight) { pending = ev; return; }
+			inFlight = true;
+			try {
+				const res = await fetch(`/agent/video/episodes/${encodeURIComponent(ev.slug)}/project`);
+				if (!res.ok || !alive) return;
+				const parsed = await res.json();
+				if (ev.sceneId && parsed?.scenes) parsed.scenes.activeSceneId = ev.sceneId;
+				await window.__cozyclayProject.open(JSON.stringify(parsed));
+				if (alive) {
+					setSlug(ev.slug);
+					setRev((r) => r + 1);
+				}
+			} catch { /* ignore transient sync error */ } finally {
+				inFlight = false;
+				if (pending && alive) { const next = pending; pending = null; applyLive(next); }
+			}
+		};
+		const es = new EventSource("/agent/video/events");
+		es.onmessage = (m) => {
+			try {
+				const ev = JSON.parse(m.data);
+				if (ev?.type === "project.updated") applyLive(ev);
+			} catch { /* ignore */ }
+		};
+		return () => { alive = false; es.close(); };
+	}, [liveSync]);
 
 	const refreshList = useCallback(async (selectSlug = null) => {
 		try {
@@ -130,6 +166,10 @@ export default function VideoStudioPanel({ open, onClose }) {
 			<div className="vs-modal">
 				<div className="vs-head">
 					<strong>Video Studio 3D</strong>
+					<label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6, marginLeft: "auto", marginRight: 12 }}>
+						<input type="checkbox" checked={liveSync} onChange={(e) => setLiveSync(e.target.checked)} />
+						Live viewport
+					</label>
 					<button type="button" className="vs-close" onClick={onClose} aria-label="Fermer">✕</button>
 				</div>
 

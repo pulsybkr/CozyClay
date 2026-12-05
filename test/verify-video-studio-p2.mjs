@@ -8,6 +8,7 @@ import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/ep
 import { generateEpisodeVoice } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { computeShotFraming, syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
+import { normalizeSizeKey, normalizeViewKey } from "../bin/video-studio/framing.mjs";
 import { renderEpisodeStills } from "../bin/video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../bin/video-studio/board.mjs";
 import { runVideoCli } from "../bin/video-studio/cli.mjs";
@@ -24,6 +25,10 @@ try {
 	const fLow = computeShotFraming({ size: "CU", view: "low", move: "orbitL", aspect: "9:16" });
 	assert.ok(fLow.start.pos.y < 1.0, "low view should sit below chest height");
 	assert.notEqual(fLow.start.pos.x, fLow.end.pos.x, "orbitL should change X");
+	assert.equal(normalizeSizeKey("medium-wide shot"), "MWS");
+	assert.equal(normalizeSizeKey("close-up"), "CU");
+	assert.equal(normalizeViewKey("front three-quarter"), "front34r");
+	assert.equal(normalizeViewKey("profile"), "sider");
 
 	// 2. Episode + mock voice + multi-set timeline
 	createEpisode({

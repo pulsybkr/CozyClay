@@ -62,20 +62,38 @@ try {
 		},
 	};
 	const dressed = await dressEpisodeSet({
-		slug: "webui-agent-ep", set: "salon", lighting: "interior",
-		characters: [{ id: "char-a", x: 0, z: 0.4, rot: 0, tint: "#4a90d9" }, { id: "char-b", x: -0.9, z: 0, rot: 45, tint: "#d97a4a" }],
-		primitives: [{ kind: "cube", name: "Back Wall", x: 0, y: 0, z: -3, scaleX: 6, scaleY: 3, scaleZ: 0.2, color: "#e8dfd5" }],
+		slug: "webui-agent-ep", set: "salon",
+		lighting: { preset: "interior", fog: 0.18, keyLight: { intensity: 1.4 } },
+		characters: [{ id: "char-a", x: 0.45, z: 0.4, rot: -20, tint: "#4a90d9" }, { id: "char-b", x: -0.55, z: 0.2, rot: 35, tint: "#d97a4a" }],
+		primitives: [
+			{ kind: "cube", name: "Floor", x: 0, y: -0.05, z: 0, scaleX: 6, scaleY: 0.1, scaleZ: 6, material: "wood", finish: "matte", color: "#8c6543" },
+			{ kind: "cube", name: "Back Wall", x: 0, y: 0, z: -3, scaleX: 6, scaleY: 3, scaleZ: 0.2, material: "brick", color: "#e8dfd5" },
+			{ kind: "sphere", name: "Lamp Bulb", x: 1.4, y: 1.7, z: -1.6, scaleX: 0.18, scaleY: 0.18, scaleZ: 0.18, glow: { color: "#ffd290", intensity: 3, halo: 1.2 } },
+		],
+		lights: [{ kind: "point-light", name: "Lamp Light", x: 1.4, y: 1.65, z: -1.5, color: "#ffd290", intensity: 6 }],
 		libraryAssets: [{ source: "polyfork", id: "sofa-1", x: 0, z: -1.8, rot: 0 }],
 		rootDir: tmpRoot, client: fakeClient,
 	});
 	assert.equal(dressed.ok, true);
 	assert.equal(dressed.lighting, "interior");
 	assert.equal(dressed.characterCount, 2);
-	assert.equal(dressed.objectCount, 2);
+	assert.equal(dressed.objectCount, 5);
+	assert.equal(dressed.addedLights.length, 1);
 	assert.equal(dressed.addedLibrary.length, 1);
 	const projDoc = readProjectDocument(readFileSync(synced.projectFile, "utf8"));
 	assert.equal(projDoc.ok, true);
 	assert.equal(projDoc.project.assets.length, 1, "embedded GLB must be stored in project resources.assets");
+	assert.equal(projDoc.project.scenesDocument.scenes[0].objects[0].material, "wood");
+
+	// Verify SSE /agent/video/events live stream opens cleanly
+	const sseController = new AbortController();
+	const sseRes = await fetch(`${base}/agent/video/events`, { signal: sseController.signal });
+	assert.equal(sseRes.status, 200);
+	assert.ok(sseRes.headers.get("content-type")?.includes("text/event-stream"));
+	const reader = sseRes.body.getReader();
+	const firstChunk = new TextDecoder().decode((await reader.read()).value);
+	assert.ok(firstChunk.includes('"type":"ready"'));
+	sseController.abort();
 
 	const stills = await byName.get("video_stills").handler({ slug: "webui-agent-ep", mock: true });
 	assert.equal(stills.ok, true);

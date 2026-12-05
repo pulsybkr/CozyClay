@@ -217,9 +217,10 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 				return res;
 			},
 			async switchScene(sceneId) {
-				await evaluate(`window.__cozyclay.runStudioAction("scene.switch", { id: ${JSON.stringify(sceneId)} })`);
+				const res = await evaluate(`window.__cozyclay.runStudioAction("scene.switch", { sceneId: ${JSON.stringify(sceneId)} })`);
+				if (res?.ok === false) throw new Error(`scene.switch(${sceneId}) refused: ${res.message || res.code || "unknown"}`);
 				await until("!!window.__cozyclay?.shotCam && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 10_000);
-				await pause(250);
+				await pause(280);
 			},
 			async scrub(frame, settleMs = 120) {
 				await evaluate(`window.__cozyclay.scrub(${Math.round(frame)})`);

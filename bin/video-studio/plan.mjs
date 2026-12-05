@@ -59,6 +59,14 @@ export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, 
 	throw new Error(`Unsupported cue syntax "${cue}".`);
 }
 
+function extractEntryCue(entry, fallback) {
+	if (entry?.at !== undefined && entry?.at !== null && entry?.at !== "") return entry.at;
+	if (entry?.atWord !== undefined && entry?.atWord !== null) return Number(entry.atWord) === 0 ? "start" : `w:${Number(entry.atWord)}`;
+	if (entry?.time !== undefined && entry?.time !== null) return `s:${Number(entry.time)}`;
+	if (entry?.atSec !== undefined && entry?.atSec !== null) return `s:${Number(entry.atSec)}`;
+	if (entry?.frame !== undefined && entry?.frame !== null) return `f:${Number(entry.frame)}`;
+	return fallback;
+}
 /** Audit pacing and anti-monotony rules on compiled timeline segments. */
 export function auditPace(segments, { fps = DEFAULT_FPS } = {}) {
 	const count = segments.length;
@@ -154,13 +162,14 @@ export function planEpisode({ slug, rootDir } = {}) {
 		const entry = rawEdit[i];
 		const shotId = String(entry?.shot ?? `S${i + 1}`);
 		const entryLead = Number.isFinite(Number(entry?.lead)) ? Number(entry.lead) : (i === 0 ? 0 : defaultLead);
-		const startFrame = resolveCue(entry?.at ?? (i === 0 ? "start" : "+48"), words, { fps, prevFrame, lead: entryLead, shotStarts });
+		const cueVal = extractEntryCue(entry, i === 0 ? "start" : "+48");
+		const startFrame = resolveCue(cueVal, words, { fps, prevFrame, lead: entryLead, shotStarts });
 		if (i > 0 && startFrame <= prevFrame) {
-			throw new Error(`Non-monotonic cue on edit[${i}] (${shotId}, at="${entry?.at}"): frame ${startFrame} <= previous ${prevFrame}.`);
+			throw new Error(`Non-monotonic cue on edit[${i}] (${shotId}, at="${cueVal}"): frame ${startFrame} <= previous ${prevFrame}.`);
 		}
 		if (!Object.hasOwn(shotStarts, shotId)) shotStarts[shotId] = startFrame;
 		prevFrame = startFrame;
-		resolved.push({ entry, shotId, startFrame });
+		resolved.push({ entry, shotId, startFrame, cueLabel: String(cueVal) });
 	}
 
 	const lastStart = resolved[resolved.length - 1].startFrame;
@@ -185,7 +194,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 			size: item.entry.size ?? def.size ?? null,
 			view: item.entry.view ?? def.view ?? null,
 			move: item.entry.move ?? def.move ?? null,
-			cue: String(item.entry.at ?? "start"),
+			cue: item.cueLabel,
 			startFrame: item.startFrame,
 			endFrame,
 			durationFrames,

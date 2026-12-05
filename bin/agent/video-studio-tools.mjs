@@ -5,6 +5,7 @@ import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } f
 import { planEpisode } from "../video-studio/plan.mjs";
 import { syncEpisodeScene } from "../video-studio/sync-scene.mjs";
 import { dressEpisodeSet } from "../video-studio/dress-set.mjs";
+import { emitVideoStudioEvent } from "./video-studio-routes.mjs";
 import { renderEpisodeStills } from "../video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../video-studio/board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../video-studio/motion-shots.mjs";
@@ -102,36 +103,44 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 
 		fn(
 			"video_sync_scene",
-			"Sync timeline sets & shots into episodes/<slug>/project.cclayproject (9:16 or 16:9). Does not switch the active editor document during an agent turn; dress each set directly with video_dress_set.",
+			"Sync timeline sets & shots into episodes/<slug>/project.cclayproject (9:16 or 16:9) and push a live preview update to the Studio viewport. Dress each set directly with video_dress_set.",
 			{
 				slug: { type: "string" },
 				resetCameras: { type: "boolean" },
 			},
 			["slug"],
-			async ({ slug, resetCameras }) => ({
-				...syncEpisodeScene({ slug, rootDir, resetCameras: resetCameras === true }),
-				nextStep: "Dress each set directly inside project.cclayproject using video_dress_set (lighting, cast, primitives, and Polyfork/Poly Pizza libraryAssets), then render stills & storyboard.",
-			}),
+			async ({ slug, resetCameras }) => {
+				const res = syncEpisodeScene({ slug, rootDir, resetCameras: resetCameras === true });
+				emitVideoStudioEvent({ type: "project.updated", slug, sceneId: res.sets?.[0]?.sceneId ?? null, step: "sync" });
+				return { ...res, nextStep: "Dress each set directly inside project.cclayproject using video_dress_set (lighting, lights, textures, cast, primitives, and Polyfork/Poly Pizza libraryAssets), then render stills & storyboard." };
+			},
 		),
 
 		fn(
 			"video_dress_set",
-			"Dress a 3D set directly inside episodes/<slug>/project.cclayproject without changing the active editor document: apply lighting preset, add/update cast characters, place floor/wall primitives, and download+embed Polyfork/Poly Pizza 3D GLB models (use asset_library_search first to get ids). Can also removeIds or clearObjects.",
+			"Dress a 3D set inside episodes/<slug>/project.cclayproject and live-update the Studio viewport onto that set: atmosphere lighting preset or object { preset, sky, skyTop, ambient, fill, fog, exposure, keyLight }, practical lights (point-light/spot-light/directional-light), cast characters, textured primitives (material: wood/brick/stone/concrete/fabric/metal/glass/ceramic/plastic/rubber/paper/foliage/straw/clay, finish: matte/satin/gloss, glow), and Polyfork/Poly Pizza GLB libraryAssets.",
 			{
 				slug: { type: "string" },
-				set: { type: "string", description: "Set id or name from timeline (e.g. 'salon', 'cuisine', 'entree')" },
-				lighting: { type: "string", enum: ["studio", "day", "overcast", "golden", "dusk", "night", "interior", "stage"] },
-				characters: { type: "array", items: { type: "object" }, description: "[{ id, x, y, z, rot, scale, tint, model }]" },
-				primitives: { type: "array", items: { type: "object" }, description: "[{ kind, name, x, y, z, rot, scaleX, scaleY, scaleZ, color, material, finish }]" },
+				set: { type: "string", description: "Set id or name from timeline" },
+				lighting: { description: "Preset string ('day','overcast','golden','dusk','night','interior','stage') OR object { preset, sky, skyTop, ambient, fill, fog, exposure, keyLight }" },
+				characters: { type: "array", items: { type: "object" }, description: "[{ id, x, y, z, rot, scale, tint, model, subject }]" },
+				primitives: { type: "array", items: { type: "object" }, description: "[{ kind, name, x, y, z, rot, scaleX, scaleY, scaleZ, color, material, finish, glow }]" },
+				lights: { type: "array", items: { type: "object" }, description: "[{ kind: 'point-light'|'spot-light'|'directional-light', name, x, y, z, color, intensity, range, angle, shadow, aim }]" },
 				libraryAssets: { type: "array", items: { type: "object" }, description: "[{ source: 'polyfork'|'polypizza', id, glbUrl?, params?, want?, name?, x, y, z, rot, height?, clay? }]" },
 				removeIds: { type: "array", items: { type: "string" } },
 				clearObjects: { type: "boolean" },
+				refitCameras: { type: "boolean" },
 			},
 			["slug", "set"],
-			async ({ slug, set, lighting, characters, primitives, libraryAssets, removeIds, clearObjects }) => dressEpisodeSet({
-				slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null,
-				libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null, clearObjects: clearObjects === true, rootDir,
-			}),
+			async ({ slug, set, lighting, characters, primitives, lights, libraryAssets, removeIds, clearObjects, refitCameras }) => {
+				const res = await dressEpisodeSet({
+					slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null,
+					lights: lights ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null,
+					clearObjects: clearObjects === true, refitCameras: refitCameras !== false, rootDir,
+				});
+				emitVideoStudioEvent({ type: "project.updated", slug, sceneId: res.sceneId, step: "dress" });
+				return res;
+			},
 		),
 
 		fn(
@@ -164,10 +173,14 @@ export function createVideoStudioAgentTools({ rootDir } = {}) {
 
 		fn(
 			"video_animate_shot",
-			"Compile an independent short (1.5-3.5s) lowvis motion spec for one shot and stitch its raw bone track into project.cclayproject.",
+			"Compile an independent short (1.5-3.5s) lowvis motion spec for one shot and stitch its raw bone track into project.cclayproject (live-updating the Studio viewport). Use expressive verbs: walk { to: [x,z] }, turn { to: deg }, sit { on: propId }, pose { L: [x,y,z], R: [x,y,z], lean: deg, twist: deg, look: [x,y,z], nod: true, bow: deg }, hold/place.",
 			{ slug: { type: "string" }, shotId: { type: "string" }, spec: { type: "object" }, scene: { type: "object" } },
 			["slug", "shotId", "spec"],
-			async ({ slug, shotId, spec, scene }) => animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, rootDir }),
+			async ({ slug, shotId, spec, scene }) => {
+				const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, rootDir });
+				if (res.ok) emitVideoStudioEvent({ type: "project.updated", slug, sceneId: res.sceneId, step: "animate" });
+				return res;
+			},
 		),
 
 		fn(

@@ -32,10 +32,12 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
   - Target **≥ 24 cuts/min** in the opening 15 s (shots **1.5–3.5 s**).
   - Never place two consecutive segments with the exact same `set + size + view`.
 
-### 4. Sync 3D Sets & Build Scenery (`video_sync_scene` → `video_dress_set`)
-- Syncs `timeline.json` into `episodes/<slug>/project.cclayproject` (sets `shotAspect` to `9:16` or `16:9` and generates per-shot `cameraKeys` non-destructively).
-- Dress every set directly inside `project.cclayproject` (works across multiple sets in one turn without switching documents): search 3D models with `asset_library_search` / `asset_library_kit` (Polyfork first, Poly Pizza fallback, `clay: false`), then call `video_dress_set { slug, set, lighting, characters, primitives, libraryAssets }`.
-- Anytime the user wants to visually inspect or tweak a set in the interactive WebUI viewport, they can click **Video Studio → Ouvrir Studio** and **Sauver Studio → Ep**.
+### 4. Sync 3D Sets & Build Full, Zero-Void Scenery (`video_sync_scene` → `video_dress_set`)
+- Syncs `timeline.json` into `episodes/<slug>/project.cclayproject` (`9:16` or `16:9`) and streams live updates straight into the WebUI Studio viewport (switching automatically to whichever set you are building).
+- Dress every set organically for the story (interior **or** exterior) using `asset_library_search` / `asset_library_kit` (Polyfork first, Poly Pizza fallback, `clay: false`) + `video_dress_set { slug, set, lighting, lights, characters, primitives, libraryAssets }`:
+  - **Zero empty void**: enclose interiors with textured floors, back + side walls, **ceilings** whenever a shot angles upward, and backed doors/windows; fill exteriors with sky/horizon lighting (`day`/`golden`/`dusk`/`night`, never white `"studio"`), textured roads/ground, and background buildings, trees, fences, or streetlamps across the full horizon.
+  - **Textures, practical lights & rich set dressing**: assign real materials (`wood`, `brick`, `stone`, `concrete`, `fabric`, `metal`, `glass`, `ceramic`, `foliage`, `paper`) + `finish`, add mood lighting + practical `lights` (`point-light`/`spot-light`) and `glow` on lamps/windows, and populate **6–10 cohesive props/accessories per set** so rooms and streets feel lived-in rather than sparse.
+  - **Story-specific cast staging**: place characters differently in each set to match the action (never copy-paste the same coordinates into every room).
 
 ### 5. Storyboard Review Gate (`video_stills` → `video_storyboard`)
 - Render per-shot 3D keyframes (`out/stills/<shotId>.png`, hash-cached) and compose `out/storyboard.jpg`.

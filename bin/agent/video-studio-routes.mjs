@@ -19,6 +19,15 @@ const json = (res, status, value) => {
 	res.end(JSON.stringify(value));
 };
 
+const sseClients = new Set();
+
+export function emitVideoStudioEvent(event) {
+	const line = `data: ${JSON.stringify({ ts: Date.now(), ...event })}\n\n`;
+	for (const res of sseClients) {
+		try { res.write(line); } catch { sseClients.delete(res); }
+	}
+}
+
 async function readTextBody(req, limit = 64 * 1024 * 1024) {
 	let text = "";
 	for await (const chunk of req) {
@@ -78,6 +87,15 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 	const url = new URL(req.url, "http://127.0.0.1");
 
 	try {
+		if (path === "/agent/video/events" && req.method === "GET") {
+			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+			res.write(`data: ${JSON.stringify({ type: "ready", ts: Date.now() })}\n\n`);
+			sseClients.add(res);
+			const timer = setInterval(() => { try { res.write(": ping\n\n"); } catch { clearInterval(timer); sseClients.delete(res); } }, 20_000);
+			req.once("close", () => { clearInterval(timer); sseClients.delete(res); });
+			return true;
+		}
+
 		if (path === "/agent/video/episodes" && req.method === "GET") {
 			const rows = listEpisodes({ rootDir }).map((ep) => {
 				if (ep.corrupt) return ep;
@@ -145,7 +163,10 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			let result;
 			if (step === "voice") result = await generateEpisodeVoice({ slug, rootDir, voice: body.voice ?? null, tempo: body.tempo ?? null, force: body.force === true, mock: body.mock === true });
 			else if (step === "plan") result = planEpisode({ slug, rootDir }).timeline;
-			else if (step === "sync") result = syncEpisodeScene({ slug, rootDir, resetCameras: body.resetCameras === true });
+			else if (step === "sync") {
+				result = syncEpisodeScene({ slug, rootDir, resetCameras: body.resetCameras === true });
+				emitVideoStudioEvent({ type: "project.updated", slug, sceneId: result.sets?.[0]?.sceneId ?? null, step: "sync" });
+			}
 			else if (step === "stills") result = await renderEpisodeStills({ slug, rootDir, scale: body.scale ?? 0.5, force: body.force === true, mock: body.mock === true });
 			else if (step === "board") result = buildEpisodeStoryboard({ slug, rootDir, mode: body.mode === "shots" ? "shots" : "segments" });
 			else if (step === "sfx") result = await buildEpisodeSfx({ slug, rootDir, dry: body.dry === true, mock: body.mock === true });

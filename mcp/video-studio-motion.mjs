@@ -25,18 +25,20 @@ export function videoMotionTools({ tool, text }) {
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					set: z.string().min(1).max(64),
-					lighting: z.enum(["studio", "day", "overcast", "golden", "dusk", "night", "interior", "stage"]).optional(),
+					lighting: z.union([z.enum(["studio", "day", "overcast", "golden", "dusk", "night", "interior", "stage"]), z.record(z.string(), z.unknown())]).optional(),
 					characters: z.array(z.record(z.string(), z.unknown())).optional(),
 					primitives: z.array(z.record(z.string(), z.unknown())).optional(),
+					lights: z.array(z.record(z.string(), z.unknown())).optional(),
 					libraryAssets: z.array(z.record(z.string(), z.unknown())).optional(),
 					removeIds: z.array(z.string()).optional(),
 					clearObjects: z.boolean().optional(),
+					refitCameras: z.boolean().optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, set, lighting, characters, primitives, libraryAssets, removeIds, clearObjects, rootDir }) => {
+			async ({ slug, set, lighting, characters, primitives, lights, libraryAssets, removeIds, clearObjects, refitCameras, rootDir }) => {
 				try {
-					return text(JSON.stringify(await dressEpisodeSet({ slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null, clearObjects: clearObjects === true, rootDir }), null, 2));
+					return text(JSON.stringify(await dressEpisodeSet({ slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null, lights: lights ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null, clearObjects: clearObjects === true, refitCameras: refitCameras !== false, rootDir }), null, 2));
 				} catch (error) { return errResult("video_dress_set", error); }
 			},
 		),

@@ -17,11 +17,16 @@
 - **Moves**: `static`, `push`, `pull`, `orbitL`, `orbitR`, `panL`, `panR`, `tiltUp`, `tiltDown`, `handheld`.
 - **Manual tweaks preserved**: Re-running `video_sync_scene` preserves all existing 3D objects, cast, lighting, and custom `cameraKeys` unless `resetCameras: true` is passed.
 
+## Zero-Void Set Dressing & Atmosphere (Interior & Exterior)
+- **Interiors**: floor (`wood`/`stone`/`ceramic`), back wall + left/right walls covering every camera yaw, **ceiling** whenever any shot is `low` or `WS`, backed doors/windows (never leave empty void behind a doorway), **6–10 props** (hero furniture + rugs, lamps, plants, frames, shelves, story props), mood preset (`interior`/`golden`/`dusk`), plus 1–2 practical `point-light`/`spot-light` and `glow` on lamps/windows.
+- **Exteriors (street, alley, park, courtyard)**: real sky & horizon (`day`/`golden`/`dusk`/`night`/`overcast` with `sky`, `skyTop`, `fog` — never plain white `"studio"`), textured road/sidewalk/ground (`concrete`/`stone`/`foliage`), and full background buildings, trees, fences, benches, vehicles, and streetlamps filling the frame edge-to-edge.
+
 ## Per-Shot `lowvis` Animation Recipes
-Each shot compiles independently over its own short frame budget (`info.frameCount`, typically 36–84 frames) and stitches cleanly into `project.cclayproject`:
-- Walk forward: `[ [0, "walk", { to: [0, 0.9] }], [F - 1, "stand", {}] ]`
-- Turn & surprised hands up: `[ [0, "turn", { to: 25 }], [10, "pose", { R: [0.4, 1.7, 0.3], L: [-0.4, 1.7, 0.3], lean: -6 }], [F - 1, "stand", {}] ]`
-- Look & lean in: `[ [0, "pose", { look: [0, 1.5, 2], lean: 10 }], [F - 1, "stand", {}] ]`
+Each shot compiles independently over its own short frame budget (`info.frameCount`, typically 36–84 frames) and stitches cleanly into `project.cclayproject`. Never repeat a plain `turn` across shots — match the physical action of the beat:
+- Walk forward / enter: `[ [0, "walk", { to: [0, 0.9] }], [F - 1, "stand", {}] ]`
+- Expressive hand gesture + lean: `[ [0, "turn", { to: 20 }], [10, "pose", { R: [0.38, 1.48, 0.35], L: [-0.28, 1.25, 0.25], lean: 8, look: [-0.6, 1.5, 0.2] }], [F - 1, "stand", {}] ]`
+- Surprised / reactive hands up: `[ [0, "pose", { R: [0.42, 1.72, 0.3], L: [-0.42, 1.72, 0.3], lean: -7 }], [F - 1, "stand", {}] ]`
+- Nod / polite agreement: `[ [0, "pose", { look: [0, 1.45, 1.5], nod: true, lean: 5 }], [F - 1, "stand", {}] ]`
 - Always inspect `video_motion_grid` (6 frames) before final clip rendering.
 
 ## Post-FX & Looks (`episode.fx`, `episode.edit[].look`)

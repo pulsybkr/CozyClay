@@ -27,9 +27,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 
 import { z } from "zod";
-import { lowvisMotionTools, LOWVIS_TOOL_ANNOTATIONS, LOWVIS_LIVE_TOOLS } from "./lowvis-motion.mjs";
-import { assetLibraryTools, ASSET_LIBRARY_TOOL_ANNOTATIONS, ASSET_LIBRARY_LIVE_TOOLS } from "./asset-library.mjs";
-import { videoStudioTools, VIDEO_STUDIO_TOOL_ANNOTATIONS, VIDEO_STUDIO_LIVE_TOOLS } from "./video-studio.mjs";
+import { extraTools, EXTRA_TOOL_ANNOTATIONS, EXTRA_LIVE_TOOLS } from "./extra-tools.mjs";
 
 import { MAX_COMMAND_TIMEOUT_MS } from "./live-hub.mjs";
 import { readMeshFromPath } from "./mesh-file.mjs";
@@ -111,7 +109,7 @@ const liveWorkspaceTools = new Set([
 	"set_camera", "frame_shot", "add_character", "place_character", "remove_character",
 	"focus_character", "place_object", "import_mesh", "sculpt_object", "compare_sculpt", "group_objects", "update_object",
 	"remove_object", "apply_batch", "add_scene", "switch_scene", "open_project", "capture_frame",
-	"studio_commands", "studio_run", ...LOWVIS_LIVE_TOOLS, ...ASSET_LIBRARY_LIVE_TOOLS, ...VIDEO_STUDIO_LIVE_TOOLS,
+	"studio_commands", "studio_run", ...EXTRA_LIVE_TOOLS,
 ]);
 const MAX_CAPTURE_BYTES = 1_000_000;
 const CAPTURE_ARTIFACT_TTL_MS = 10 * 60_000;
@@ -135,16 +133,11 @@ export const sweepCaptureArtifacts = () => {
 
 /** The live editor connection, installed by whoever owns the hub. Handlers read
  * this binding directly, so a hub that arrives after registration is still seen. */
-export const setLiveHub = (hub) => {
-	liveHub = hub;
-};
+export const setLiveHub = (hub) => { liveHub = hub; };
 
 /** The live port and whether a sibling session already owns it — the two facts
  * `noLiveEditor` needs to explain a memory-only session. */
-export const setLivePortInfo = (port, portBusy) => {
-	livePort = port;
-	liveHubPortBusy = portBusy;
-};
+export const setLivePortInfo = (port, portBusy) => { livePort = port; liveHubPortBusy = portBusy; };
 
 const requirePrivateProjectInode = async (file) => {
 	const stat = await file.stat();
@@ -181,9 +174,7 @@ const TOOL_ANNOTATIONS = Object.freeze({
 	// Whatever the editor registers: some commands delete, export or spend a
 	// paid generation, and those answer CONFIRMATION_REQUIRED instead of running.
 	studio_run: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-	...LOWVIS_TOOL_ANNOTATIONS,
-	...ASSET_LIBRARY_TOOL_ANNOTATIONS,
-	...VIDEO_STUDIO_TOOL_ANNOTATIONS,
+	...EXTRA_TOOL_ANNOTATIONS,
 });
 
 /** The document identity a Studio command is admitted in. */
@@ -1824,21 +1815,6 @@ export const createToolHandlers = ({ projectRootPromise } = {}) => {
 				}
 			},
 		),
-		// The Studio agent's motion engine (lowvis) for MCP clients: mcp/lowvis-motion.mjs.
-		...lowvisMotionTools({
-			tool,
-			text,
-			hub: () => liveHub,
-			workspace: () => liveWorkspace.getStore(),
-			memoryDescribe: () => ({ characters: stage().characters ?? [], objects: scene().objects ?? [] }),
-			runAction: async (action, args) => {
-				const receipt = await executeStudioCommand({ action, args });
-				if (receipt?.ok === false) throw Object.assign(new Error(receipt.message ?? receipt.error?.message ?? JSON.stringify(receipt).slice(0, 300)), { code: receipt.code ?? receipt.error?.code });
-				return receipt;
-			},
-			noLiveEditor,
-		}),
-		...assetLibraryTools({ tool, text, hub: () => liveHub, runStudioCommand, noLiveEditor, liveError }),
-		...videoStudioTools({ tool, text }),
+		...extraTools({ tool, text, hub: () => liveHub, workspace: () => liveWorkspace.getStore(), stage, scene, executeStudioCommand, runStudioCommand, noLiveEditor, liveError }),
 	];
 };

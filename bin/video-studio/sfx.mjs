@@ -88,7 +88,11 @@ function normalizeClipSpec(name, raw) {
 
 function normalizeEvent(ev) {
 	if (Array.isArray(ev)) return { at: ev[0], clip: String(ev[1]), gain: Number(ev[2] ?? 0.5), align: String(ev[3] ?? "onset"), until: ev[4] ?? null };
-	return { at: ev.at, clip: String(ev.clip), gain: Number(ev.gain ?? 0.5), align: String(ev.align ?? "onset"), until: ev.until ?? null };
+	const at = ev.at ?? (ev.atWord != null ? `w:${Number(ev.atWord)}` : ev.time != null ? `s:${Number(ev.time)}` : ev.atSec != null ? `s:${Number(ev.atSec)}` : ev.frame != null ? `f:${Number(ev.frame)}` : 0);
+	const gain = ev.gain != null && Number.isFinite(Number(ev.gain))
+		? Number(ev.gain)
+		: (ev.gainDb != null && Number.isFinite(Number(ev.gainDb)) ? Math.pow(10, Number(ev.gainDb) / 20) : 0.45);
+	return { at, clip: String(ev.clip), gain, align: String(ev.align ?? "onset"), until: ev.until ?? null };
 }
 
 export async function buildEpisodeSfx({
