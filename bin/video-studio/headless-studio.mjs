@@ -199,11 +199,19 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 		const ready = await until("!!window.__cozyclay?.shotCam && typeof window.__captureFrame === 'function' && !!window.__cozyclayProject?.open", timeoutMs);
 		if (!ready) throw new Error(`CozyClay Studio WebGL renderer did not become ready at ${endpoint.url} within ${timeoutMs}ms.`);
 
+		let currentSceneId = null;
+		let sceneIds = new Set();
+
 		return {
 			url: endpoint.url,
 			evaluate,
 			until,
 			async openProject(projectJsonText) {
+				let parsed = null;
+				try { parsed = JSON.parse(projectJsonText); } catch { /* ignore invalid JSON */ }
+				const list = Array.isArray(parsed?.scenes?.scenes) ? parsed.scenes.scenes : [];
+				sceneIds = new Set(list.map((s) => s?.id).filter(Boolean));
+				currentSceneId = parsed?.scenes?.activeSceneId || list[0]?.id || null;
 				let res;
 				if (endpoint.setProject) {
 					endpoint.setProject(projectJsonText);
@@ -217,8 +225,11 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 				return res;
 			},
 			async switchScene(sceneId) {
+				if (!sceneId || sceneId === currentSceneId) return;
+				if (sceneIds.size === 1 && sceneIds.has(sceneId)) { currentSceneId = sceneId; return; }
 				const res = await evaluate(`window.__cozyclay.runStudioAction("scene.switch", { sceneId: ${JSON.stringify(sceneId)} })`);
 				if (res?.ok === false) throw new Error(`scene.switch(${sceneId}) refused: ${res.message || res.code || "unknown"}`);
+				currentSceneId = sceneId;
 				await until("!!window.__cozyclay?.shotCam && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 10_000);
 				await pause(280);
 			},
