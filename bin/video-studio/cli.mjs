@@ -9,6 +9,8 @@ import { renderEpisodeStills } from "./stills.mjs";
 import { buildEpisodeStoryboard } from "./board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "./motion-shots.mjs";
 import { renderMotionGrid } from "./motiongrid.mjs";
+import { buildEpisodeSfx, listSfxLibrary } from "./sfx.mjs";
+import { runEpisodeMixcheck } from "./mixcheck.mjs";
 
 function parseFlags(argv) {
 	const positional = [];
@@ -151,6 +153,20 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 		});
 	}
 
+	if (cmd === "sfx-lib") {
+		return { ok: true, items: listSfxLibrary({ query: positional[1] || flags.query || "", rootDir }) };
+	}
+
+	if (cmd === "sfx") {
+		const slug = positional[1] || flags.slug;
+		return buildEpisodeSfx({ slug, rootDir, dry: flags.dry === true, mock: flags.mock === true });
+	}
+
+	if (cmd === "mixcheck") {
+		const slug = positional[1] || flags.slug;
+		return runEpisodeMixcheck({ slug, marginDb: flags.margin ? Number(flags.margin) : 3.0, rootDir });
+	}
+
 	if (cmd === "status") {
 		const slug = positional[1] || flags.slug;
 		const { episode, paths } = readEpisode(slug, { rootDir });
@@ -191,6 +207,9 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			"node bin/video-studio/cli.mjs motion-scene <slug> <shotId>",
 			"node bin/video-studio/cli.mjs animate <slug> <shotId> --spec-file <spec.json> [--no-install]",
 			"node bin/video-studio/cli.mjs motiongrid <slug> [--shots S1,S2] [--count 6] [--mock]",
+			"node bin/video-studio/cli.mjs sfx-lib [query]",
+			"node bin/video-studio/cli.mjs sfx <slug> [--dry] [--mock]",
+			"node bin/video-studio/cli.mjs mixcheck <slug> [--margin 3]",
 			"node bin/video-studio/cli.mjs status <slug>",
 			"node bin/video-studio/cli.mjs list",
 		],

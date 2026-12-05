@@ -8,6 +8,7 @@ import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
 import { renderEpisodeStills } from "../bin/video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../bin/video-studio/board.mjs";
 import { VIDEO_MOTION_TOOL_ANNOTATIONS, videoMotionTools } from "./video-studio-motion.mjs";
+import { VIDEO_AUDIO_TOOL_ANNOTATIONS, videoAudioTools } from "./video-studio-audio.mjs";
 
 export const VIDEO_STUDIO_TOOL_ANNOTATIONS = Object.freeze({
 	video_create_episode: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -17,6 +18,7 @@ export const VIDEO_STUDIO_TOOL_ANNOTATIONS = Object.freeze({
 	video_stills: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 	video_storyboard: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	...VIDEO_MOTION_TOOL_ANNOTATIONS,
+	...VIDEO_AUDIO_TOOL_ANNOTATIONS,
 });
 
 export const VIDEO_STUDIO_LIVE_TOOLS = [];
@@ -202,5 +204,6 @@ export function videoStudioTools({ tool, text }) {
 			},
 		),
 		...videoMotionTools({ tool, text }),
+		...videoAudioTools({ tool, text }),
 	];
 }
