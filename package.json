@@ -113,6 +113,7 @@
     "mcp/tool-handlers.mjs",
     "mcp/asset-library.mjs",
     "mcp/video-studio.mjs",
+    "mcp/video-studio-motion.mjs",
     "mcp/live-hub.mjs",
     "mcp/mesh-file.mjs",
     "mcp/image-file.mjs",

@@ -37,8 +37,15 @@ const MIME = Object.freeze({
 function startDistServer(distDir) {
 	return new Promise((resolvePromise, reject) => {
 		const root = resolve(distDir);
+		let hostedProject = null;
 		const server = createServer((req, res) => {
 			const cleanUrl = (req.url || "/").split("?")[0];
+			if (cleanUrl === "/__video_project.json") {
+				if (!hostedProject) { res.writeHead(404).end(); return; }
+				res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+				res.end(hostedProject);
+				return;
+			}
 			let rel = decodeURIComponent(cleanUrl).replace(/^\/+/, "");
 			if (!rel || rel.endsWith("/")) rel = `${rel}index.html`;
 			let file = resolve(root, rel);
@@ -52,23 +59,23 @@ function startDistServer(distDir) {
 		server.once("error", reject);
 		server.listen(0, "127.0.0.1", () => {
 			const { port } = server.address();
-			resolvePromise({ server, url: `http://127.0.0.1:${port}/app/` });
+			resolvePromise({ server, url: `http://127.0.0.1:${port}/app/`, setProject: (json) => { hostedProject = json; } });
 		});
 	});
 }
 
 async function resolveStudioEndpoint(studioUrl) {
-	if (studioUrl) return { url: studioUrl, server: null };
+	if (studioUrl) return { url: studioUrl, server: null, setProject: null };
+	const distDir = join(REPO_ROOT, "dist");
+	if (existsSync(join(distDir, "app", "index.html"))) {
+		return startDistServer(distDir);
+	}
 	const defaultDev = process.env.COZYCLAY_STUDIO_URL || "http://127.0.0.1:5180/app/";
 	try {
 		const res = await fetch(defaultDev, { signal: AbortSignal.timeout(600) });
-		if (res.ok) return { url: defaultDev, server: null };
-	} catch { /* fall through to dist server */ }
-	const distDir = join(REPO_ROOT, "dist");
-	if (!existsSync(join(distDir, "app", "index.html"))) {
-		throw new Error(`No CozyClay Studio running at ${defaultDev} and ${distDir}/app/index.html is missing. Run "npm run build" or start "npm run dev".`);
-	}
-	return startDistServer(distDir);
+		if (res.ok) return { url: defaultDev, server: null, setProject: null };
+	} catch { /* fall through */ }
+	throw new Error(`No CozyClay Studio built in ${distDir}/app/index.html and ${defaultDev} is not reachable. Run "npm run build" or start "npm run dev".`);
 }
 
 function connectCdp(wsUrl) {
@@ -190,7 +197,13 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 			evaluate,
 			until,
 			async openProject(projectJsonText) {
-				const res = await evaluate(`window.__cozyclayProject.open(${JSON.stringify(projectJsonText)})`);
+				let res;
+				if (endpoint.setProject) {
+					endpoint.setProject(projectJsonText);
+					res = await evaluate(`fetch("/__video_project.json").then(r => r.text()).then(t => window.__cozyclayProject.open(t)).then(r => ({ ok: r?.ok, reason: r?.reason }))`);
+				} else {
+					res = await evaluate(`window.__cozyclayProject.open(${JSON.stringify(projectJsonText)}).then(r => ({ ok: r?.ok, reason: r?.reason }))`);
+				}
 				if (!res?.ok) throw new Error(`Failed to open project in Studio: ${res?.reason || "unknown"}`);
 				await until("!!window.__cozyclay?.shotCam && typeof window.__captureFrame === 'function' && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 15_000);
 				await pause(300);

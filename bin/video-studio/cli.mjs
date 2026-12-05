@@ -7,6 +7,8 @@ import { planEpisode } from "./plan.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderEpisodeStills } from "./stills.mjs";
 import { buildEpisodeStoryboard } from "./board.mjs";
+import { animateEpisodeShot, lowvisSceneForShot } from "./motion-shots.mjs";
+import { renderMotionGrid } from "./motiongrid.mjs";
 
 function parseFlags(argv) {
 	const positional = [];
@@ -126,6 +128,29 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 		});
 	}
 
+	if (cmd === "motion-scene") {
+		const slug = positional[1] || flags.slug;
+		const shotId = positional[2] || flags.shot;
+		return lowvisSceneForShot({ slug, shotId, rootDir });
+	}
+
+	if (cmd === "animate") {
+		const slug = positional[1] || flags.slug;
+		const shotId = positional[2] || flags.shot;
+		const spec = flags["spec-file"] ? JSON.parse(readFileSync(String(flags["spec-file"]), "utf8")) : JSON.parse(String(flags.spec || "{}"));
+		const scene = flags["scene-file"] ? JSON.parse(readFileSync(String(flags["scene-file"]), "utf8")) : null;
+		return animateEpisodeShot({ slug, shotId, spec, scene, install: flags["no-install"] !== true, rootDir });
+	}
+
+	if (cmd === "motiongrid") {
+		const slug = positional[1] || flags.slug;
+		const shots = flags.shots ? String(flags.shots).split(",").map((s) => s.trim()).filter(Boolean) : null;
+		return renderMotionGrid({
+			slug, shots, count: flags.count ? Number(flags.count) : 6,
+			mock: flags.mock === true, studioUrl: flags["studio-url"] || null, rootDir,
+		});
+	}
+
 	if (cmd === "status") {
 		const slug = positional[1] || flags.slug;
 		const { episode, paths } = readEpisode(slug, { rootDir });
@@ -163,6 +188,9 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			"node bin/video-studio/cli.mjs sync <slug> [--reset-cameras] [--no-cast]",
 			"node bin/video-studio/cli.mjs stills <slug> [--shots S1,S2] [--scale 0.5] [--mock] [--force] [--studio-url ...]",
 			"node bin/video-studio/cli.mjs board <slug> [--mode segments|shots] [--cols 5]",
+			"node bin/video-studio/cli.mjs motion-scene <slug> <shotId>",
+			"node bin/video-studio/cli.mjs animate <slug> <shotId> --spec-file <spec.json> [--no-install]",
+			"node bin/video-studio/cli.mjs motiongrid <slug> [--shots S1,S2] [--count 6] [--mock]",
 			"node bin/video-studio/cli.mjs status <slug>",
 			"node bin/video-studio/cli.mjs list",
 		],
