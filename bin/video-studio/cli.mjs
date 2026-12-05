@@ -11,6 +11,9 @@ import { animateEpisodeShot, lowvisSceneForShot } from "./motion-shots.mjs";
 import { renderMotionGrid } from "./motiongrid.mjs";
 import { buildEpisodeSfx, listSfxLibrary } from "./sfx.mjs";
 import { runEpisodeMixcheck } from "./mixcheck.mjs";
+import { renderEpisodeClips } from "./render-clips.mjs";
+import { buildEpisodeSubtitles } from "./subtitles.mjs";
+import { masterEpisode } from "./master.mjs";
 
 function parseFlags(argv) {
 	const positional = [];
@@ -167,6 +170,22 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 		return runEpisodeMixcheck({ slug, marginDb: flags.margin ? Number(flags.margin) : 3.0, rootDir });
 	}
 
+	if (cmd === "render") {
+		const slug = positional[1] || flags.slug;
+		const shots = flags.shots ? String(flags.shots).split(",").map((s) => s.trim()).filter(Boolean) : null;
+		return renderEpisodeClips({ slug, rootDir, shots, scale: flags.scale ? Number(flags.scale) : 1.0, force: flags.force === true, mock: flags.mock === true, studioUrl: flags["studio-url"] || null });
+	}
+
+	if (cmd === "subtitles") {
+		const slug = positional[1] || flags.slug;
+		return buildEpisodeSubtitles({ slug, rootDir, maxWords: flags["max-words"] ? Number(flags["max-words"]) : null });
+	}
+
+	if (cmd === "master") {
+		const slug = positional[1] || flags.slug;
+		return masterEpisode({ slug, rootDir, subtitles: flags["no-subtitles"] !== true, targetLufs: flags.lufs ? Number(flags.lufs) : -14 });
+	}
+
 	if (cmd === "status") {
 		const slug = positional[1] || flags.slug;
 		const { episode, paths } = readEpisode(slug, { rootDir });
@@ -210,6 +229,9 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			"node bin/video-studio/cli.mjs sfx-lib [query]",
 			"node bin/video-studio/cli.mjs sfx <slug> [--dry] [--mock]",
 			"node bin/video-studio/cli.mjs mixcheck <slug> [--margin 3]",
+			"node bin/video-studio/cli.mjs render <slug> [--shots S1,S2] [--scale 1.0] [--mock] [--force]",
+			"node bin/video-studio/cli.mjs subtitles <slug> [--max-words 3]",
+			"node bin/video-studio/cli.mjs master <slug> [--no-subtitles] [--lufs -14]",
 			"node bin/video-studio/cli.mjs status <slug>",
 			"node bin/video-studio/cli.mjs list",
 		],

@@ -118,13 +118,20 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 		delete chromeEnv.DBUS_SESSION_BUS_ADDRESS;
 		delete chromeEnv.XDG_RUNTIME_DIR;
 	}
+	const hasLinuxGpu = process.platform === "linux" && existsSync("/dev/dri/renderD128") && !process.env.COZYCLAY_CHROME_FLAGS;
 	const extraFlags = String(process.env.COZYCLAY_CHROME_FLAGS || "").trim().split(/\s+/).filter(Boolean);
 	const chrome = spawn(chromePath, [
 		"--headless=new",
 		"--remote-debugging-port=0",
 		`--user-data-dir=${profileDir}`,
 		"--window-size=1280,800",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-background-timer-throttling",
+		"--disable-renderer-backgrounding",
+		"--disable-backgrounding-occluded-windows",
 		...(process.platform === "linux" ? ["--password-store=basic"] : []),
+		...(hasLinuxGpu ? ["--use-gl=angle", "--use-angle=gl-egl", "--ignore-gpu-blocklist"] : []),
 		...extraFlags,
 		"about:blank",
 	], { env: chromeEnv, stdio: ["ignore", "ignore", "pipe"] });
@@ -214,12 +221,13 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 				await until("!!window.__cozyclay?.shotCam && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 10_000);
 				await pause(250);
 			},
-			async scrub(frame) {
+			async scrub(frame, settleMs = 120) {
 				await evaluate(`window.__cozyclay.scrub(${Math.round(frame)})`);
-				await pause(120);
+				await pause(Math.max(16, Number(settleMs) || 16));
 			},
-			async captureFraming(framing, output) {
-				const dataUrl = await evaluate(`window.__cozyclay.captureFraming(${JSON.stringify(framing)}, ${JSON.stringify(output)})`);
+			async captureFraming(framing, output = null) {
+				const arg2 = output ? `, ${JSON.stringify(output)}` : "";
+				const dataUrl = await evaluate(`window.__cozyclay.captureFraming(${JSON.stringify(framing)}${arg2})`);
 				if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/png;base64,")) {
 					throw new Error("Studio captureFraming returned no PNG data URL.");
 				}

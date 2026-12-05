@@ -115,6 +115,7 @@
     "mcp/video-studio.mjs",
     "mcp/video-studio-motion.mjs",
     "mcp/video-studio-audio.mjs",
+    "mcp/video-studio-render.mjs",
     "mcp/live-hub.mjs",
     "mcp/mesh-file.mjs",
     "mcp/image-file.mjs",
