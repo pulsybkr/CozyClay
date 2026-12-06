@@ -101,6 +101,20 @@ xRig.add(xHips);
 const xSk = skeletonFor("x-bot-tpose"), xTake = bakeTake(xSk, compileSpec({ ...spec, frames: 30, use: [spec.use[0]] }, { sk: xSk, scene: { objects: {} } }).out, placement);
 playTakeFrame(xRig, xTake, 10);
 expect("a built-in take still plays on the Mixamo bones (applyTakeFrame)", Math.abs(xHips.position.y - xTake.hips[10 * 3 + 1] * 100) < 1e-3, xHips.position.y);
+// an X Bot take on the imported character (its body swapped after the motion was made): the file is the X Bot at 1.1,
+// so each joint lands where the X Bot's did, 1.1 times as far from the hips, and the hips keep their path on the ground
+const { out: xOut } = compileSpec(spec, { sk: xSk, scene: { objects: {} } }), walk = bakeTake(xSk, xOut, placement);
+let carried = 0, path = 0;
+for (const f of [0, 75, walk.frameCount - 1]) {
+	playTakeFrame(rig, walk, f);
+	stage.updateMatrixWorld(true);
+	const xP = xOut.frames[f].s.P, hips = worldOf(report.retarget.Hips.source), xHipsAt = xP[xSk.index.Hips];
+	path = Math.max(path, Math.hypot(hips[0] - xHipsAt[0], hips[2] - xHipsAt[2]));
+	for (const n of JOINTS.slice(1)) carried = Math.max(carried, Math.hypot(...worldOf(report.retarget[n].source).map((v, i) => v - hips[i] - 1.1 * (xP[xSk.index[n]][i] - xHipsAt[i]))));
+}
+console.log(`  carried ${(carried * 1000).toFixed(3)} mm, path ${(path * 1000).toFixed(3)} mm`);
+expect("an X Bot take plays on the imported bones, pose kept at its size (< 5 mm)", carried < 5e-3, `${(carried * 1000).toFixed(2)} mm`);
+expect("an X Bot take keeps its hips' path on the imported character (< 1 mm)", path < 1e-3, `${(path * 1000).toFixed(2)} mm`);
 
 // --- (d) malformed entries -------------------------------------------------------------------------------------------------
 const quiet = console.warn;

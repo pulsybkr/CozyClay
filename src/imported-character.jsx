@@ -2,7 +2,8 @@
 // on its own skeleton (character-playback.js). The rig object it reports holds the file's top joint's parent space at
 // the canonical frame of its adapted rig (canonicalFrame: canonical metres = axes x k x raw + shift), so a take's
 // joints land where they were compiled, in the placement frame the X Bot's centimetre rig root uses. With no take
-// playing the bones stand at their bind. The file's materials give way to the clay tint, as the X Bot's do.
+// playing the bones stand at their bind. The file's materials give way to the clay tint, as the X Bot's do. `scale` is the
+// filmed stature, on the world transform as the X Bot's (a take's hips are kept at unit size, motion3/rigs/posted.js unitTake).
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -10,7 +11,7 @@ import { subscribeToMeshScene } from "./scene-mesh-cache.js";
 import { restoreImportedBind } from "./character-playback.js";
 import { buildImportedRig } from "./imported-rig-root.js";
 
-export const ImportedCharacter = memo(function ImportedCharacter({ character, position, rot, tint, pose, onRig, pickId }) {
+export const ImportedCharacter = memo(function ImportedCharacter({ character, position, rot, tint, pose, scale = 1, onRig, pickId }) {
 	const { model, rigImport } = character;
 	const [source, setSource] = useState(null);
 	useEffect(() => {
@@ -26,7 +27,7 @@ export const ImportedCharacter = memo(function ImportedCharacter({ character, po
 	useLayoutEffect(() => {
 		if (!rig) return;
 		const body = new THREE.Color(tint).multiplyScalar(0.9);
-		rig.traverse(child => { if (child.isMesh) child.material.color.copy(body); });
+		rig.traverse(child => { if (child.isMesh && !child.userData.ownLook) child.material.color.copy(body); }); // a VRM keeps its painted look
 		invalidate();
 	}, [rig, tint, invalidate]);
 
@@ -39,7 +40,7 @@ export const ImportedCharacter = memo(function ImportedCharacter({ character, po
 	useEffect(() => () => rig?.traverse(child => { if (child.isMesh) child.material?.dispose?.(); }), [rig]);
 
 	return (
-		<group position={position} rotation={[0, (rot * Math.PI) / 180, 0]} userData={pickId ? { characterPick: pickId } : undefined}>
+		<group position={position} rotation={[0, (rot * Math.PI) / 180, 0]} scale={scale} userData={pickId ? { characterPick: pickId } : undefined}>
 			{rig && <primitive object={rig} />}
 		</group>
 	);

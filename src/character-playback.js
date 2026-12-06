@@ -2,17 +2,44 @@
 // Mixamo bones (motion3/playback.js applyTakeFrame). A take compiled for an imported rig (character-rig.js) drives the
 // rig's canonical bones, which the file does not have: each frame is posed on the canonical skeleton (fk), turned into
 // the file's own bone rotations by the adapter's bind offsets (motion3/rigs/retarget.js), and written onto the bones
-// named in rigImport.sources. Unmapped bones (twists, metacarpals, a root) go back to their bind.
+// named in rigImport.sources. Unmapped bones (twists, metacarpals, a root) go back to their bind. A take compiled for a
+// built-in body played on an imported character (a body swapped after its motion was made) is first carried across onto
+// the adapted rig, bone by bone from rest to rest (carryAcross); both skeletons have the same canonical bones.
 // The rig object an imported character reports (imported-character.jsx) holds the file's top joint's parent space at
 // canonicalFrame(model): canonical metres = axes x k x raw + shift, in the character's placement frame, as the X Bot's
 // centimetre rig root does. Every caller that played takes with applyTakeFrame plays them with this.
 import { applyTakeFrame, isTakeV3 } from "./motion3/playback.js";
 import { skeletonFor } from "./motion3/rigs/index.js";
 import { fk } from "./motion3/compiler/skeleton.js";
+import { mul, T, quatFromMat } from "./motion3/compiler/math.js";
 import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
 
-const orders = new WeakMap(), bonesByRig = new WeakMap();
+const orders = new WeakMap(), bonesByRig = new WeakMap(), carries = new WeakMap();
+const IMPORTED = "imported:"; // the rig root's name before its model id (imported-rig-root.js)
+
+/**
+ * A pose of skeleton `from` (local quats by from's bone index, hips in metres) as a pose { P, R } of skeleton `to`, which
+ * has the same canonical bones at another rest (an adapted rig against the X Bot's): each bone turns in the world from
+ * its own rest as the same bone turns from its rest in `from` (R_to = R_from x T(rest_from) x rest_to). The hips keep
+ * their path on the ground and drop or rise from their rest height in proportion to the two rests' hip heights.
+ */
+function carryAcross(from, to, quats, hips) {
+	let carry = carries.get(to);
+	if (carry?.from !== from) {
+		const hf = from.index.Hips, ht = to.index.Hips;
+		carry = { from, at: to.names.map(name => from.index[name]), rest: to.names.map((name, j) => (from.index[name] === undefined ? null : mul(T(from.restWorldRot[from.index[name]]), to.restWorldRot[j]))),
+			yFrom: from.restWorldPos[hf][1], yTo: to.restWorldPos[ht][1] };
+		carries.set(to, carry);
+	}
+	const src = fk(from, quats, hips), world = to.names.map((_, j) => (carry.at[j] === undefined ? null : mul(src.R[carry.at[j]], carry.rest[j])));
+	const local = to.names.map((_, j) => {
+		if (!world[j]) return quatFromMat(to.restLocalRot[j]);
+		const p = to.parent[j];
+		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
+	});
+	return fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
+}
 
 /** The registered data of an imported model with its retarget plan (registerCastRigs builds it), else null. */
 function planFor(model) {
@@ -55,13 +82,16 @@ export function restoreImportedBind(rig, model) {
  * imported rig that is not registered (its entry was refused) leaves the bones as they are and answers null.
  */
 export function playTakeFrame(rig, take, frame) {
-	const hit = rig && isTakeV3(take) ? planFor(take.rig) : null;
+	const own = rig && isTakeV3(take) ? planFor(take.rig) : null;
+	// a built-in body's take on an imported character (its body swapped after the motion was made): carried across below
+	const hit = own ?? (rig && isTakeV3(take) && !isImportedModel(take.rig) && rig.name?.startsWith(IMPORTED) ? planFor(rig.name.slice(IMPORTED.length)) : null);
 	if (!hit) return isImportedModel(take?.rig) ? null : applyTakeFrame(rig, take, frame);
-	const { sk, plan } = hit, B = take.bones.length, f = Math.max(0, Math.min(take.frameCount - 1, Math.round(frame) || 0));
+	const { sk, plan } = hit, from = own ? sk : skeletonFor(take.rig), B = take.bones.length, f = Math.max(0, Math.min(take.frameCount - 1, Math.round(frame) || 0));
 	let order = orders.get(hit);
-	if (order?.bones !== take.bones) orders.set(hit, order = { bones: take.bones, at: sk.names.map(name => take.bones.indexOf(name)) });
+	if (order?.bones !== take.bones || order.from !== from) orders.set(hit, order = { bones: take.bones, from, at: from.names.map(name => take.bones.indexOf(name)) });
 	const r = take.rot, h = take.hips, quats = order.at.map(b => { const i = (f * B + b) * 4; return b < 0 ? [0, 0, 0, 1] : [r[i], r[i + 1], r[i + 2], r[i + 3]]; });
-	const pose = retargetPose(plan, fk(sk, quats, [h[f * 3], h[f * 3 + 1], h[f * 3 + 2]]));
+	const hips = [h[f * 3], h[f * 3 + 1], h[f * 3 + 2]];
+	const pose = retargetPose(plan, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips));
 	bonesOf(rig, take.rig, hit.sources).forEach((bone, i) => {
 		if (!bone) return;
 		bone.quaternion.fromArray(pose.quats[i] ?? hit.raw.bones[i].localQuat);
