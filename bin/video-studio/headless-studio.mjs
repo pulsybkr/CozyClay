@@ -15,8 +15,10 @@ const CHROME_CANDIDATES = [
 	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].filter(Boolean);
 
-// A cast's anime figures (src/vroid-skin.jsx) load their .vrm after the project opens: no frame is drawn before they stand.
-const SKINS_READY = "!(window.__cozySkinsPending?.() > 0)";
+// A cast's anime figures (src/vroid-skin.jsx) load their .vrm after the project opens: no frame is drawn before every
+// skinned character's figure stands (counting only the loads in flight passed before a skin had even mounted).
+const SKINS_READY = `(() => { const want = (window.__cozyclay?.characters ?? []).filter((c) => c?.skin && !c.hidden).length;
+	return !(window.__cozySkinsPending?.() > 0) && (window.__cozySkinsShown?.() ?? 0) >= want; })()`;
 const SKINS_TIMEOUT_MS = 240_000;
 
 const MIME = Object.freeze({
@@ -226,7 +228,7 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 				if (!res?.ok) throw new Error(`Failed to open project in Studio: ${res?.reason || "unknown"}`);
 				await until("!!window.__cozyclay?.shotCam && typeof window.__captureFrame === 'function' && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 15_000);
 				await pause(600); // the skins mount a render after the rigs
-				await until(SKINS_READY, SKINS_TIMEOUT_MS);
+				if (!(await until(SKINS_READY, SKINS_TIMEOUT_MS))) throw new Error("The cast's figures did not load: no frame drawn without them.");
 				await pause(300);
 				return res;
 			},
@@ -238,7 +240,7 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 				currentSceneId = sceneId;
 				await until("!!window.__cozyclay?.shotCam && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 10_000);
 				await pause(600); // the skins mount a render after the rigs
-				await until(SKINS_READY, SKINS_TIMEOUT_MS);
+				if (!(await until(SKINS_READY, SKINS_TIMEOUT_MS))) throw new Error("The cast's figures did not load: no frame drawn without them.");
 				await pause(280);
 			},
 			async scrub(frame, settleMs = 120) {

@@ -15,9 +15,11 @@ import { skeletonFor } from "./motion3/rigs/index.js";
 import { applyFace, bindFace, faceWeights } from "./vrm-face.js";
 import { drawingFrame } from "./motion/playback-frame-store.js";
 
-// The skins still waiting for their file (a renderer waits for none before it captures: headless-studio.mjs)
-const pending = new Set();
+// The skins still waiting for their file, and the figures standing: a renderer captures once every skinned character's
+// figure stands (headless-studio.mjs), not only once nothing loads (a skin not mounted yet is not loading either)
+const pending = new Set(), shown = new Set();
 globalThis.__cozySkinsPending = () => pending.size;
+globalThis.__cozySkinsShown = () => shown.size;
 
 const BODY = "x-bot-tpose"; // the Studio rig a skin follows (lowvis/studio/take.js TRACK_RIG)
 const CM = 0.01;
@@ -54,6 +56,7 @@ export function VroidSkin({ rig, skin, faces = null, seed = "", scale = 1 }) {
 		holder.scale.setScalar(scale);
 		holder.add(figure);
 		parent.add(holder);
+		shown.add(holder);
 		const names = skeletonFor(BODY).names, update = holder.updateMatrixWorld;
 		holder.updateMatrixWorld = function followBody(force) {
 			const { bones, hips } = controlBones(rig, names);
@@ -64,7 +67,7 @@ export function VroidSkin({ rig, skin, faces = null, seed = "", scale = 1 }) {
 			return update.call(this, force);
 		};
 		invalidate();
-		return () => { holder.updateMatrixWorld = update; holder.remove(figure); parent.remove(holder); invalidate(); };
+		return () => { shown.delete(holder); holder.updateMatrixWorld = update; holder.remove(figure); parent.remove(holder); invalidate(); };
 	}, [rig, figure, face, faces, seed, scale, skin, source, invalidate]);
 
 	useEffect(() => () => figure?.traverse(node => { if (node.isMesh) for (const material of [node.material].flat()) material?.dispose?.(); }), [figure]);
