@@ -85,30 +85,32 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_plan",
-			"Update sets, shots, edit cues, or fx in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit.",
+			"Update sets, shots, edit cues, fx, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit.",
 			{
 				slug: { type: "string" },
 				sets: { type: "object" },
 				shots: { type: "array", items: { type: "object" } },
 				edit: { type: "array", items: { type: "object" } },
 				fx: { type: "array", items: { type: "object" } },
+				overlays: { type: "array", items: { type: "object" } },
 				lead: { type: "integer" },
 				tail: { type: "number" },
 			},
 			["slug"],
-			async ({ slug, sets, shots, edit, fx, lead, tail }) => {
-				if (sets || shots || edit || fx || lead !== undefined || tail !== undefined) {
+			async ({ slug, sets, shots, edit, fx, overlays, lead, tail }) => {
+				if (sets || shots || edit || fx || overlays || lead !== undefined || tail !== undefined) {
 					const { episode } = readEpisode(slug, { rootDir });
 					if (sets) episode.sets = sets;
 					if (shots) episode.shots = shots;
 					if (edit) episode.edit = edit;
 					if (fx) episode.fx = fx;
+					if (overlays) episode.overlays = overlays;
 					if (lead !== undefined) episode.lead = lead;
 					if (tail !== undefined) episode.tail = tail;
 					writeEpisode(slug, episode, { rootDir });
 				}
 				const { timeline } = planEpisode({ slug, rootDir });
-				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, segmentCount: timeline.segments.length, pace: timeline.pace };
+				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, overlayCount: timeline.overlays.length, segmentCount: timeline.segments.length, pace: timeline.pace };
 			},
 		),
 

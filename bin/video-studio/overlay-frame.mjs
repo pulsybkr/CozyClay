@@ -1,0 +1,47 @@
+// The frame description: what every on-screen element is doing at one frame, and that frame as one SVG. A pure
+// function of (overlays, frame, size): the same inputs draw the same pixels on any machine, on any day.
+import { chip, dial, gauge, title } from "./overlay-ui.mjs";
+import { float, marquee, rings, tag, toast } from "./overlay-marks.mjs";
+import { schematic } from "./overlay-schematic.mjs";
+import { placeFraction, REF_FPS } from "./overlay-svg.mjs";
+
+const ELEMENTS = Object.freeze({ title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic });
+/** Full-frame sheets go under the small elements. */
+const LAYER = Object.freeze({ schematic: 0 });
+
+/** The drawing space: the format at 1080 on its short side, whatever the video's pixel size. */
+export function drawingSpace(width, height) {
+	const portrait = height > width;
+	return { W: portrait ? 1080 : 1920, H: portrait ? 1920 : 1080, portrait, u: portrait ? 0.8 : 1 };
+}
+
+const live = (ov, frame) => frame >= ov.startFrame && frame < ov.endFrame;
+
+/** The state of each element on screen at `frame`: [{ id, type, t, duration, state }] in drawing order. */
+export function describeFrame(overlays, frame, { fps = REF_FPS } = {}) {
+	const k = REF_FPS / fps;
+	return overlays.filter((ov) => live(ov, frame))
+		.map((ov, order) => ({ ov, order }))
+		.sort((a, b) => (LAYER[a.ov.type] ?? 1) - (LAYER[b.ov.type] ?? 1) || a.order - b.order)
+		.map(({ ov }) => {
+			const el = ELEMENTS[ov.type], t = (frame - ov.startFrame) * k, d = ov.durationFrames * k;
+			return { id: ov.id, type: ov.type, t: Number(t.toFixed(3)), duration: Number(d.toFixed(3)), state: el.state(ov.props, t, d) };
+		});
+}
+
+/** One frame as an SVG string of the given pixel size ("" when nothing is on screen). */
+export function frameSvg(overlays, frame, { width, height, fps = REF_FPS }) {
+	const parts = describeFrame(overlays, frame, { fps });
+	if (!parts.length) return "";
+	const space = drawingSpace(width, height);
+	const byId = new Map(overlays.map((ov) => [ov.id, ov]));
+	const body = parts.map((part) => {
+		const ov = byId.get(part.id), el = ELEMENTS[ov.type];
+		const [fx, fy] = placeFraction(ov.position, placeFraction(el.defaults.position));
+		// a small element never hangs off the frame: keep its half size (and a margin) inside the edges
+		const [hw, hh] = (el.defaults.half?.(ov.props) ?? [0, 0]).map((v) => v * space.u + 36);
+		const keep = (v, half, whole) => (whole - half < half ? whole / 2 : Math.min(whole - half, Math.max(half, v)));
+		return el.draw(ov.props, part.state, { ...space, cx: keep(fx * space.W, hw, space.W), cy: keep(fy * space.H, hh, space.H) });
+	}).join("");
+	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${space.W} ${space.H}" width="${width}" height="${height}">${body}</svg>`;
+}

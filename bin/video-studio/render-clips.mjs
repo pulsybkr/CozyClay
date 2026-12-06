@@ -10,6 +10,7 @@ import { openHeadlessStudio } from "./headless-studio.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
 import { remoteRender, renderOnModal } from "./render-remote.mjs";
+import { renderEpisodeOverlays } from "./overlay-episode.mjs";
 
 function clipHash(scene, shotRow, output, fps, mock) {
 	return createHash("sha256").update(JSON.stringify({
@@ -121,10 +122,13 @@ export async function renderEpisodeClips({
 	}
 
 	writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+	// the on-screen layer (titles, readouts, schematics) is drawn here too, at the clips' size, so the master finds it
+	const overlays = await renderEpisodeOverlays({ slug, rootDir, ...output, mock });
 	return {
 		ok: true,
 		slug: paths.slug,
 		clipsDir: paths.clipsDir,
+		overlays: { count: overlays.overlays, frames: overlays.frames, cached: overlays.cached },
 		resolution: res,
 		width: output.width,
 		height: output.height,

@@ -1,6 +1,7 @@
 // Word-cued timeline compiler, pace/anti-monotony auditor, and shotlist generator.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { aspectDimensions, DEFAULT_FPS, DEFAULT_LEAD_FRAMES, DEFAULT_TAIL_SEC, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
 
 const normToken = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
 
@@ -193,6 +194,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 			set: String(item.entry.set ?? def.set ?? episode.defaultSet ?? "main"),
 			size: item.entry.size ?? def.size ?? null,
 			view: item.entry.view ?? def.view ?? null,
+			kind: item.entry.kind ?? def.kind ?? null, // "schematic" | "title": drawn by the overlay layer, no 3D clip
 			move: item.entry.move ?? def.move ?? null,
 			cue: item.cueLabel,
 			startFrame: item.startFrame,
@@ -212,6 +214,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 
 	const shotsById = new Map();
 	for (const seg of segments) {
+		if (isGraphicKind(seg.kind)) continue; // a pure-graphics shot has no 3D shot: the Studio, the stills and the clips skip it
 		const def = shotMap.get(seg.shot) ?? {};
 		const neededFrames = Math.max(seg.durationFrames, Math.ceil(seg.toSec * fps));
 		const existing = shotsById.get(seg.shot);
@@ -240,11 +243,12 @@ export function planEpisode({ slug, rootDir } = {}) {
 		};
 	});
 
+	const overlays = resolveOverlays(episode.overlays, words, { fps, shotStarts, totalFrames, segments });
 	const pace = auditPace(segments, { fps });
 	const timeline = {
 		schema: "cozyclay.timeline.v1", slug: paths.slug, title: episode.title || paths.slug,
 		lang: episode.lang || "fr", aspect: episode.aspect || "9:16", width, height, fps, totalFrames, durationSec,
-		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, fx,
+		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, fx, overlays,
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
 		pace,
 	};
