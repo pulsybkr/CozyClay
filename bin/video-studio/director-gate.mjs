@@ -48,7 +48,7 @@ export function setView(facts, setId) {
 		const start = live?.startFrame ?? cursor, end = live?.endFrame ?? start + length - 1;
 		cursor = end + 1;
 		const words = (facts.timeline?.segments ?? []).filter((seg) => seg.shot === shot.id).map((seg) => seg.subtitleText).filter(Boolean).join(" ");
-		return { id: shot.id, start, end, size: shot.size, view: shot.view, move: shot.move, subject: shot.subject, action: shot.action, words };
+		return { id: shot.id, start, end, size: shot.size, view: shot.view, move: shot.move, subject: shot.subject, action: shot.action, words, effects: shot.effects ?? [] };
 	});
 	return {
 		set: { id: setId, name: meta.name || setId, sceneId: scene?.id ?? `set-${setId}`, environment: text(meta.environment), cast: text(meta.cast), light: text(meta.light ?? meta.style) },

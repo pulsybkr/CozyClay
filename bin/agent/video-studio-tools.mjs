@@ -85,24 +85,30 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_plan",
-			"Update sets, shots, edit cues, or fx in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit.",
+			"Update sets, shots, edit cues, fx, transitions, grades or finish in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. fx: [{ at, type: flash|impact|shake|zoom_punch|crash_zoom|push_in|handheld|slowmo|speed_ramp|freeze|glitch|vhs, durationFrames?, strength?, rate? }]; transitions: [{ at: \"S4\", kind: whip|dip_black|dip_white|flash|smash_zoom|glitch|vhs, frames?, dir? }] (a hard cut is the default); grades: [{ look: power|turn|night|flashback|dread|warm|cold|noir|neon, shots: [ids] or from/to cues, strength? }]; finish: false switches the film grain and vignette off; shots[].effects: [{ preset, at: frames into the shot, durationFrames?, target?, pos? }] particle cues.",
 			{
 				slug: { type: "string" },
 				sets: { type: "object" },
 				shots: { type: "array", items: { type: "object" } },
 				edit: { type: "array", items: { type: "object" } },
 				fx: { type: "array", items: { type: "object" } },
+				transitions: { type: "array", items: { type: "object" } },
+				grades: { type: "array", items: { type: "object" } },
+				finish: { description: "false: no grain or vignette; or { grain: 0..1, vignette: 0..1 }" },
 				lead: { type: "integer" },
 				tail: { type: "number" },
 			},
 			["slug"],
-			async ({ slug, sets, shots, edit, fx, lead, tail }) => {
-				if (sets || shots || edit || fx || lead !== undefined || tail !== undefined) {
+			async ({ slug, sets, shots, edit, fx, transitions, grades, finish, lead, tail }) => {
+				if (sets || shots || edit || fx || transitions || grades || finish !== undefined || lead !== undefined || tail !== undefined) {
 					const { episode } = readEpisode(slug, { rootDir });
 					if (sets) episode.sets = sets;
 					if (shots) episode.shots = shots;
 					if (edit) episode.edit = edit;
 					if (fx) episode.fx = fx;
+					if (transitions) episode.transitions = transitions;
+					if (grades) episode.grades = grades;
+					if (finish !== undefined) episode.finish = finish;
 					if (lead !== undefined) episode.lead = lead;
 					if (tail !== undefined) episode.tail = tail;
 					writeEpisode(slug, episode, { rootDir });

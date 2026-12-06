@@ -61,11 +61,21 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
 - Pass `mock: true` for offline dry-runs without spending TTS credits.
 
 ### 3. Direct Word-Cued Timeline (`video_plan`)
-- Define `sets`, `shots` (`size`, `view`, `move`, `subject`, `action`), `edit` cues (`"start"`, `"mot"`, `"mot#2"`, `"mot+6"`, `"w:12"`, `"+18"`, `"s:4.2"`, `"f:96"`, `reverse`, `look`), and `fx` (`flash`, `shake`, `zoom_punch`, `freeze` on `"S2"`, `"S3+4"`).
+- Define `sets`, `shots` (`size`, `view`, `move`, `subject`, `action`), `edit` cues (`"start"`, `"mot"`, `"mot#2"`, `"mot+6"`, `"w:12"`, `"+18"`, `"s:4.2"`, `"f:96"`, `reverse`, `look`), and `fx` (see 3a: flash, impact, shake, zoom_punch, crash_zoom, push_in, handheld, slowmo, speed_ramp, freeze, glitch, vhs on `"S2"`, `"S3+4"`), `transitions`, `grades` and `finish`.
 - Writes `timeline.json` and `out/shotlist.md` with pace & anti-monotony audit:
   - Target **≥ 24 cuts/min** in the opening 15 s (shots **1.5–3.5 s**).
   - Never place two consecutive segments with the exact same `set + size + view`.
 - Each shot may carry `faces: { "<cast name>": "nervous > shy+blush" }`: the figure's expressions across the shot (`>` steps through them, `+` mixes two). Names: `neutral happy angry sad relaxed surprised excited shocked smug shy determined skeptical thinking nervous laughing cat_smile star_eyes blush sweat_drop anger_vein sparkle gloom crying heart_eyes spiral_eyes`. Blinks come by themselves.
+
+### 3a. Energy: fx, transitions, grades, finish, particles, camera moves
+All of it is optional, deterministic and sized from the frame (1080p, 2k and 4k look the same); no effect changes a shot's length, so the voice stays on its words. Cues use the same syntax as `edit.at` (`"S3+2"`, a word, `"w:12"`, `"f:96"`).
+- **`fx`** `[{ at, type, durationFrames?, strength?, rate?, color? }]`: `flash` (impact flash, white or `color`), `impact` (the impact frame: flash + shake + zoom punch), `shake`, `zoom_punch`, `crash_zoom`, `push_in` (slow digital push, to the end of the shot when `durationFrames` is absent), `handheld` (micro-shake, same default), `slowmo` and `speed_ramp` (`rate` 0.1-0.9: the lowest speed), `freeze` (holds the frame at `at`), `glitch` (RGB split), `vhs` (tape lines). `kind` is accepted for `type`; an unknown type is an error.
+- **`transitions`** `[{ at: "S4", kind, frames?, dir?, color? }]` on the start of a shot (also `edit[i].transition: "whip"`): `hard_cut` (default), `whip` (blurred slide, `dir` left|right|up|down), `dip_black`, `dip_white`, `flash`, `smash_zoom`, `glitch`, `vhs`. They are made of the tail of the shot before and the head of the shot after (a few frames each), never an overlap. More than 40 % of the cuts is warned in `timeline.pace.warnings`.
+- **`grades`** `[{ look, shots: ["S5"] | from, to | act, strength? }]`: `power` (drained, hard, shivering), `turn` (red / teal), `night`, `flashback` (sepia), `dread`, `warm`, `cold`, `noir`, `neon`. `act` reads `episode.acts` (`id` with `startFrame`/`endFrame` or an `at` cue).
+- **`finish`**: a soft vignette and a fine grain that changes on twos, on by default; `finish: false` or `{ grain: 0..1, vignette: 0..1 }`.
+- **Particles**: `shots[].effects` `[{ preset, at, durationFrames?, target?, pos? }]` (`at` = frames into the shot) or an `fx` entry `{ type: "particles", shot, at, preset }`. Presets are the Studio's emitters: smoke, exhale, steam, fire, sparks, dust, rain, snow, plus `magic`, `confetti`, `burst` (a few frames), `embers`. They land in `timeline.particles` and the shoot step tells the agent to place them (`object.add kind "effect"`) and name them in the `motion` call with their frames.
+- **Camera `move`** (in addition to static, push, pull, orbitl/r, panl/r, tiltup/down): `handheld` (noise baked into keys), `crash_zoom`, `push_fast`, `creep`, `whip_pan`, `swing_l`, `swing_r`.
+- The director is told to use them on purpose: energy in the first 5 s, an impact on every hit, a transition only at a change of place or time, a grade for a power, particles where the story has them, never on every cut.
 
 ### 3b. Anime cast (`video_cast`, VRoid on `:8787`)
 - After `video_plan`, `video_cast { slug, browse: ["hairSets","tops","bottoms","shoes"], gender }` lists catalogue ids, then `video_cast { slug, characters: [{ name, recipe }] }` makes one `.vrm` figure per bible character (~45 s each, 2 at a time) into `episodes/<slug>/cast/`, and returns portraits to compare with the bible (make a name again to fix it).

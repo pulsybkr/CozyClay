@@ -43,6 +43,10 @@ const LOOKS = {
 	dust: { ...LOOK, drag: 0.8, curl: 0.04, curlRate: 0.7, jitter: 0.04, fadeIn: 0.2, fadeOut: 0.25, lifeVar: 0.3, sizeVar: 0.4, twinkle: 0.4, clean: true, volume: true },
 	rain: { ...LOOK, drag: 1.4, fadeIn: 0.04, fadeOut: 0, lifeVar: 0, sizeVar: 0.2, streak: 0.035, clean: true, volume: true, top: true },
 	snow: { ...LOOK, drag: 12, curl: 0.08, curlRate: 1.3, jitter: 0.05, fadeIn: 0.04, fadeOut: 0.1, lifeVar: 0, sizeVar: 0.35, spin: 1, clean: true, volume: true, top: true },
+	magic: { ...LOOK, drag: 1.2, sway: 0.03, curl: 0.05, curlRate: 2, jitter: 0.03, fadeIn: 0.15, fadeOut: 1.2, lifeVar: 0.35, sizeVar: 0.4, twinkle: 0.6, lift: 0.3, clean: true },
+	confetti: { ...LOOK, drag: 1.2, sway: 0.08, curl: 0.05, curlRate: 3, jitter: 0.05, fadeIn: 0, fadeOut: 0.1, lifeVar: 0.3, sizeVar: 0.3, spin: 8, clean: true },
+	burst: { ...LOOK, drag: 3, fadeIn: 0, fadeOut: 1.2, lifeVar: 0.3, sizeVar: 0.4, streak: 0.04, clean: true },
+	embers: { ...LOOK, drag: 1, sway: 0.06, curl: 0.06, curlRate: 1.5, jitter: 0.05, fadeIn: 0.05, fadeOut: 0.8, lifeVar: 0.4, sizeVar: 0.4, flicker: 0.6, clean: true },
 	trail: LOOK,
 };
 

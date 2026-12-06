@@ -4,6 +4,7 @@
 // conversation, so nothing may rely on what an earlier turn said.
 import { MIN_SET_OBJECTS } from "./set-quality.mjs";
 import { FACES } from "./cast-skins.mjs";
+import { cameraMovesMessage, effectsMessage, fxDirection } from "./video-cues.mjs";
 
 const sec = (frames) => (frames / 24).toFixed(1).replace(".", ",");
 const quote = (text) => (text ? ` « ${text} »` : "");
@@ -36,6 +37,7 @@ export function setupMessage({ slug, videoId, idea, aspect, voice }) {
    - Le découpage (edit) : chaque coupe (edit.at) tombe au début d'une phrase de la narration, jamais au milieu (« Même avec un | compliment » est une coupe ratée) ; aucun plan de moins de 1,2 s : une phrase très courte reste dans le plan d'avant ou d'après.
    - Des actions que l'animation sait jouer. ${GESTURES}
    - Les visages : pour chaque plan, faces = { "<nom>": "<expression>" } pour chaque personnage visible, d'après ce qu'il ressent à ce moment de l'histoire ; « a > b » change d'expression au milieu du plan, « a+b » les mêle. Expressions : ${FACES.join(", ")}. Varie-les avec l'histoire, pas neutral partout.
+${fxDirection()}
 4. video_cast { slug: "${slug}" } : les personnages en figures anime, une fois. D'abord browse (hairSets, tops, bottoms, shoes, avec gender), puis characters = une recette par personnage du cast, d'après son apparence (coiffure, couleur des cheveux, peau, tenue). Regarde les portraits rendus et refais un personnage qui ne ressemble pas. S'il répond vroid_unavailable, passe.
 5. video_sync_scene { slug: "${slug}" }.
 Termine en listant les décors (nom et une phrase) et les personnages, puis une section « Bible : » que chaque décor suivra (ils seront construits séparément) : style visuel et palette de l'épisode, heure et saison, et pour chaque personnage son apparence exacte (âge, taille, silhouette, couleurs de tenue) et sa façon de bouger.`;
@@ -61,11 +63,12 @@ Termine par video_save_project { slug: "${slug}" }.`;
 }
 
 export function shootMessage({ slug, set, k, n, shots, frameCount, bible }) {
+	const particles = effectsMessage(shots), moves = cameraMovesMessage(shots);
 	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
 1. Anime-le en un seul appel à l'outil motion, sur toute sa durée (${frameCount} images à 24 fps, ${sec(frameCount)} s), avec les personnages là où ils sont et les objets du décor ; chaque personnage y porte son nom de la bible (« Noé », pas « person1 ») :
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}
-   Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».
-2. Cadre ensuite chaque plan sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.
+   Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».${particles ? `\n${particles}` : ""}
+2. Cadre ensuite chaque plan sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.${moves ? `\n${moves}` : ""}
 3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides. Corrige-les avec frame_shot et relance-le une fois.
 ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;

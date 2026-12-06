@@ -5,52 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
-
-const LOOK_FILTERS = Object.freeze({
-	flash_warm: "eq=saturation=1.18:contrast=1.06,colorbalance=rs=0.06:gs=0.02:bs=-0.05",
-	noir: "hue=s=0,eq=contrast=1.22:brightness=-0.03",
-	cool_tint: "colorbalance=rs=-0.05:gs=0.01:bs=0.08",
-	vignette: "vignette=PI/4",
-});
-
-function buildSegmentFilters(seg, segFx, { width, height, fps }) {
-	const vf = [
-		`trim=start=${Number(seg.fromSec || 0).toFixed(4)}:duration=${Number(seg.durationSec).toFixed(4)}`,
-		"setpts=PTS-STARTPTS",
-		`fps=${fps}`,
-		`scale=${width}:${height}:force_original_aspect_ratio=decrease`,
-		`pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black`,
-		"setsar=1",
-	];
-	if (seg.reverse) vf.push("reverse", "setpts=PTS-STARTPTS");
-	if (seg.look && LOOK_FILTERS[seg.look]) vf.push(LOOK_FILTERS[seg.look]);
-
-	for (const fx of segFx) {
-		const lf = Math.max(0, fx.frame - seg.startFrame);
-		const dur = Math.max(1, fx.durationFrames || 2);
-		const t0 = (lf / fps).toFixed(4);
-		const t1 = ((lf + dur) / fps).toFixed(4);
-		if (fx.type === "flash") {
-			vf.push(`eq=brightness=0.72:enable='between(t,${t0},${t1})'`);
-		} else if (fx.type === "shake") {
-			const amp = Math.max(4, Math.min(36, Math.round(fx.strength ?? 14)));
-			const w2 = width + amp * 2;
-			const h2 = height + amp * 2;
-			vf.push(`scale=${w2}:${h2}`, `crop=${width}:${height}:'${amp}+if(between(t,${t0},${t1}),${amp}*sin(n*1.9),0)':'${amp}+if(between(t,${t0},${t1}),${amp}*cos(n*2.3),0)'`);
-		} else if (fx.type === "zoom_punch") {
-			const w2 = Math.round((width * 1.08) / 2) * 2;
-			const h2 = Math.round((height * 1.08) / 2) * 2;
-			vf.push(`scale=${w2}:${h2}:enable='between(t,${t0},${t1})'`, `crop=${width}:${height}:(iw-${width})/2:(ih-${height})/2`);
-		} else if (fx.type === "freeze") {
-			vf.push(`tpad=stop_mode=clone:stop_duration=${(dur / fps).toFixed(4)}`, `trim=duration=${Number(seg.durationSec).toFixed(4)}`, "setpts=PTS-STARTPTS");
-		}
-	}
-	return vf.join(",");
-}
-
-function escapeFfmpegPath(p) {
-	return String(p).replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
-}
+import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
 
 function parseLoudnormJson(stderrText) {
 	const matches = stderrText.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/g);
@@ -157,8 +112,7 @@ export function masterEpisode({
 		const segFiles = [];
 		for (const seg of segments) {
 			const clipPath = join(paths.clipsDir, `${seg.shot}.mp4`);
-			const segFx = (timeline.fx ?? []).filter((f) => f.frame >= seg.startFrame && f.frame < seg.endFrame);
-			const vf = buildSegmentFilters(seg, segFx, { width, height, fps });
+			const vf = buildSegmentFilters(seg, timeline, { width, height, fps });
 			const outSeg = join(scratch, `${seg.id}.mp4`);
 			execFileSync("ffmpeg", [
 				"-y", "-v", "error", "-i", clipPath,
@@ -172,11 +126,8 @@ export function masterEpisode({
 		const concatList = join(scratch, "concat.txt");
 		writeFileSync(concatList, `${segFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n")}\n`, "utf8");
 		const videoEdit = join(scratch, "video_edit.mp4");
-		execFileSync("ffmpeg", [
-			"-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList,
-			...(subtitlesBurned ? ["-vf", `ass='${escapeFfmpegPath(paths.subtitlesFile)}'`, "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"]),
-			videoEdit,
-		], { stdio: "pipe" });
+		const pass = joinPass(timeline, { width, height, fps, durationSec: timeline.durationSec, subtitlesFile: subtitlesBurned ? paths.subtitlesFile : null });
+		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList, ...pass.input, ...pass.output, videoEdit], { stdio: "pipe" });
 
 		const audio = timeline.audio ?? {};
 		const stems = [];
@@ -215,6 +166,9 @@ export function masterEpisode({
 			loudness,
 			segmentCount: segments.length,
 			fxCount: (timeline.fx ?? []).length,
+			transitionCount: (timeline.transitions ?? []).length,
+			gradeCount: (timeline.grades ?? []).length,
+			finish: finishOf(timeline),
 			paceWarnings: timeline.pace?.warnings ?? [],
 			builtAt: new Date().toISOString(),
 		};

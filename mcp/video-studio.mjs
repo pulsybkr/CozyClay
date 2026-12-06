@@ -99,26 +99,32 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Compile word-cued episode timeline and shotlist",
 				description:
-					"Optionally update sets, shots, edit cues, or fx in episodes/<slug>/episode.json, then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
+					"Optionally update sets, shots, edit cues, fx, transitions, grades or finish (false: no film grain or vignette) in episodes/<slug>/episode.json, then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					sets: z.record(z.string(), z.unknown()).optional(),
 					shots: z.array(z.record(z.string(), z.unknown())).optional(),
 					edit: z.array(z.record(z.string(), z.unknown())).optional(),
 					fx: z.array(z.record(z.string(), z.unknown())).optional(),
+					transitions: z.array(z.record(z.string(), z.unknown())).optional(),
+					grades: z.array(z.record(z.string(), z.unknown())).optional(),
+					finish: z.union([z.boolean(), z.record(z.string(), z.unknown())]).optional(),
 					lead: z.number().int().min(0).max(24).optional(),
 					tail: z.number().min(0).max(5).optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, sets, shots, edit, fx, lead, tail, rootDir }) => {
+			async ({ slug, sets, shots, edit, fx, transitions, grades, finish, lead, tail, rootDir }) => {
 				try {
-					if (sets || shots || edit || fx || lead !== undefined || tail !== undefined) {
+					if (sets || shots || edit || fx || transitions || grades || finish !== undefined || lead !== undefined || tail !== undefined) {
 						const { episode } = readEpisode(slug, { rootDir });
 						if (sets) episode.sets = sets;
 						if (shots) episode.shots = shots;
 						if (edit) episode.edit = edit;
 						if (fx) episode.fx = fx;
+						if (transitions) episode.transitions = transitions;
+						if (grades) episode.grades = grades;
+						if (finish !== undefined) episode.finish = finish;
 						if (lead !== undefined) episode.lead = lead;
 						if (tail !== undefined) episode.tail = tail;
 						writeEpisode(slug, episode, { rootDir });
