@@ -38,6 +38,16 @@ export function aspectDimensions(aspect = "9:16") {
 	return ASPECT_SIZES[normalizeAspect(aspect)];
 }
 
+/** The final clips' sizes over the format's own (1080 on the short side): 2k = 1440, 4k = 2160. */
+export const RESOLUTIONS = Object.freeze({ "1080p": 1, "2k": 4 / 3, "4k": 2 });
+
+/** The final clips' resolution: the one asked, else COZYCLAY_FINAL_RESOLUTION, else 1080p. */
+export function finalResolution(asked = null, env = process.env) {
+	const value = String(asked || env.COZYCLAY_FINAL_RESOLUTION || "1080p").trim().toLowerCase();
+	if (!Object.hasOwn(RESOLUTIONS, value)) throw new Error(`Unsupported resolution "${asked ?? value}" (expected ${Object.keys(RESOLUTIONS).join(", ")}).`);
+	return value;
+}
+
 export function episodePaths(slug, { rootDir = REPO_ROOT } = {}) {
 	const safe = validateSlug(slug);
 	const dir = join(defaultEpisodesRoot(rootDir), safe);

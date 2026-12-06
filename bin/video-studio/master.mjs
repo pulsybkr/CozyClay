@@ -131,13 +131,18 @@ export function masterEpisode({
 
 	const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
 	const fps = Number(timeline.fps || 24);
-	const { width, height } = aspectDimensions(timeline.aspect || "9:16");
 	const segments = timeline.segments ?? [];
 	if (!segments.length) throw new Error(`Timeline for "${paths.slug}" has no segments.`);
 
 	for (const seg of segments) {
 		const clipPath = join(paths.clipsDir, `${seg.shot}.mp4`);
 		if (!existsSync(clipPath)) throw new Error(`Rendered clip missing for shot "${seg.shot}" (${clipPath}). Run render first.`);
+	}
+	// the master keeps the clips' resolution (render-clips.mjs: 1080p, 2k or 4k), at least the format's own size
+	let { width, height } = aspectDimensions(timeline.aspect || "9:16");
+	for (const shot of new Set(segments.map((seg) => seg.shot))) {
+		const clip = probeMp4(join(paths.clipsDir, `${shot}.mp4`));
+		if (clip.width * clip.height > width * height) ({ width, height } = clip);
 	}
 
 	let subtitlesBurned = false;

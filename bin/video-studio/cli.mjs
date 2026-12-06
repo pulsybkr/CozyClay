@@ -173,7 +173,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 	if (cmd === "render") {
 		const slug = positional[1] || flags.slug;
 		const shots = flags.shots ? String(flags.shots).split(",").map((s) => s.trim()).filter(Boolean) : null;
-		return renderEpisodeClips({ slug, rootDir, shots, scale: flags.scale ? Number(flags.scale) : 1.0, force: flags.force === true, mock: flags.mock === true, studioUrl: flags["studio-url"] || null });
+		return renderEpisodeClips({ slug, rootDir, shots, scale: flags.scale ? Number(flags.scale) : 1.0, resolution: flags.resolution || null, force: flags.force === true, mock: flags.mock === true, studioUrl: flags["studio-url"] || null });
 	}
 
 	if (cmd === "subtitles") {
@@ -229,7 +229,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			"node bin/video-studio/cli.mjs sfx-lib [query]",
 			"node bin/video-studio/cli.mjs sfx <slug> [--dry] [--mock]",
 			"node bin/video-studio/cli.mjs mixcheck <slug> [--margin 3]",
-			"node bin/video-studio/cli.mjs render <slug> [--shots S1,S2] [--scale 1.0] [--mock] [--force]",
+			"node bin/video-studio/cli.mjs render <slug> [--shots S1,S2] [--scale 1.0] [--resolution 1080p|2k|4k] [--mock] [--force]",
 			"node bin/video-studio/cli.mjs subtitles <slug> [--max-words 3]",
 			"node bin/video-studio/cli.mjs master <slug> [--no-subtitles] [--lufs -14]",
 			"node bin/video-studio/cli.mjs status <slug>",

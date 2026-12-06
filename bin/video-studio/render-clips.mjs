@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
-import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { aspectDimensions, ensureEpisodeDirs, finalResolution, readEpisode, RESOLUTIONS } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
@@ -43,6 +43,7 @@ export async function renderEpisodeClips({
 	rootDir,
 	shots = null,
 	scale = 1.0,
+	resolution = null,
 	force = false,
 	mock = false,
 	studioUrl = null,
@@ -62,7 +63,9 @@ export async function renderEpisodeClips({
 	const clampScale = Math.max(0.25, Math.min(1, Number(scale) || 1.0));
 	// H.264 yuv420p requires even width and height.
 	const even = (n) => Math.max(2, Math.round(n / 2) * 2);
-	const output = { width: even(full.width * clampScale), height: even(full.height * clampScale) };
+	// the final clips' resolution (1080p, 2k, 4k) times scale (a draft below 1): only the clips, the stills keep theirs
+	const res = finalResolution(resolution), size = RESOLUTIONS[res] * clampScale;
+	const output = { width: even(full.width * size), height: even(full.height * size) };
 
 	const manifestPath = join(paths.clipsDir, "manifest.json");
 	const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : { clips: {} };
@@ -92,7 +95,7 @@ export async function renderEpisodeClips({
 			manifest.clips[task.shot.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider: "mock" };
 		}
 	} else if (toRender.length) {
-		const captureOut = clampScale === 1 ? null : output;
+		const captureOut = size === 1 ? null : output;
 		const clipTasks = toRender.map((task) => ({ ...task, id: task.shot.id, sceneId: task.scene.id }));
 		const made = (provider) => (task) => { manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider }; };
 		let local = clipTasks;
@@ -122,6 +125,7 @@ export async function renderEpisodeClips({
 		ok: true,
 		slug: paths.slug,
 		clipsDir: paths.clipsDir,
+		resolution: res,
 		width: output.width,
 		height: output.height,
 		fps,

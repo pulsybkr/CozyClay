@@ -173,11 +173,11 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			else if (step === "board") result = buildEpisodeStoryboard({ slug, rootDir, mode: body.mode === "shots" ? "shots" : "segments" });
 			else if (step === "sfx") result = await buildEpisodeSfx({ slug, rootDir, dry: body.dry === true, mock: body.mock === true });
 			else if (step === "mixcheck") result = runEpisodeMixcheck({ slug, rootDir, marginDb: body.marginDb ?? 3.0 });
-			else if (step === "render") result = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, force: body.force === true, mock: body.mock === true });
+			else if (step === "render") result = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true });
 			else if (step === "subtitles") result = buildEpisodeSubtitles({ slug, rootDir });
 			else if (step === "master") result = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false });
 			else if (step === "export_mp4") {
-				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, force: body.force === true, mock: body.mock === true });
+				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true });
 				const subs = existsSync(episodePaths(slug, { rootDir }).wordsFile) ? buildEpisodeSubtitles({ slug, rootDir }) : null;
 				const mastered = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false });
 				result = { ok: true, clips: clips.clips.length, renderedClips: clips.rendered, subtitles: Boolean(subs), ...mastered };

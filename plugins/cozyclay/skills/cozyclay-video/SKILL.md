@@ -94,6 +94,7 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
 - Always run `video_mixcheck { slug, marginDb: 3 }`: if any spoken window is flagged, lower the offending event/ambience gain in `episode.json` and re-run `video_sfx` until `ok: true`.
 
 ### 8. Render 3D Clips, Subtitles & `-14 LUFS` Master (`video_render_clips` → `video_subtitles` → `video_master`)
+- Final resolution (clips only; stills, storyboard and motion grid keep theirs): `video_render_clips { resolution: "1080p" | "2k" | "4k" }`, default `COZYCLAY_FINAL_RESOLUTION` or 1080p (2k = 1440×2560, 4k = 2160×3840 in 9:16). The master keeps the clips' resolution; the ASS captions scale with it. 4k costs ~3× a 1080p frame: send it to the cloud GPUs.
 - Cloud GPUs: with `COZYCLAY_RENDER=modal` the clips render on Modal (`bin/video-studio/modal_render.py`, `npm run build` first): one GPU (`COZYCLAY_MODAL_GPU`, default `T4`) per share of a scene's shots (`COZYCLAY_MODAL_FRAMES`, default 240 frames), in parallel; the project uploads once (by hash) into the `cozyclay-render` volume; a container whose WebGL is software is refused; shots Modal could not make render locally. Same clips as a local render.
 - Render hash-cached per-shot 3D Toon MP4 clips (`video_render_clips { slug, scale: 1.0 }`).
 - Generate word-synced yellow-highlight ASS captions (`video_subtitles { slug }`).

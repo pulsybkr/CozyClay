@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
+import { createEpisode, finalResolution, readEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
 import { generateEpisodeVoice } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
@@ -110,6 +110,16 @@ try {
 	assert.equal(cliRen.ok, true);
 	const cliMas = await runVideoCli(["master", "p5-master"], { rootDir: tmpRoot });
 	assert.equal(cliMas.ok, true);
+
+	// 5b. Final clips in 2k (a new resolution renders again) and a master that keeps it; the user's default; a bad value
+	const r2k = await renderEpisodeClips({ slug: "p5-master", rootDir: tmpRoot, resolution: "2k", mock: true });
+	assert.equal(r2k.rendered, 2);
+	assert.deepEqual([r2k.resolution, r2k.width, r2k.height], ["2k", 1440, 2560]);
+	const master2k = masterEpisode({ slug: "p5-master", rootDir: tmpRoot });
+	assert.deepEqual([master2k.width, master2k.height], [1440, 2560]);
+	assert.equal(finalResolution(null, { COZYCLAY_FINAL_RESOLUTION: "4K" }), "4k");
+	assert.equal(finalResolution(null, {}), "1080p");
+	assert.throws(() => finalResolution("8k", {}), /Unsupported resolution/);
 
 	const handlers = createToolHandlers();
 	const byName = new Map(handlers.map((h) => [h.name, h]));
