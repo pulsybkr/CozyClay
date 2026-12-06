@@ -1,6 +1,7 @@
 // Word-cued timeline compiler, pace/anti-monotony auditor, and shotlist generator.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { aspectDimensions, DEFAULT_FPS, DEFAULT_LEAD_FRAMES, DEFAULT_TAIL_SEC, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { kindFields } from "./shot-kind.mjs";
 
 const normToken = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
 
@@ -220,6 +221,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 				id: seg.shot, set: seg.set, size: seg.size, view: seg.view, move: seg.move,
 				subject: def.subject ?? null, action: def.action ?? null,
 				...(def.faces && typeof def.faces === "object" ? { faces: def.faces } : {}), // { <name>: "nervous > shy" }: the cast's expressions (cast-skins.mjs)
+				...kindFields(def), // kind "broll" | "insert" + focus: shots with no character as their subject (shot-kind.mjs)
 				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
 			});
 		} else {

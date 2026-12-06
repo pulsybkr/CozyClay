@@ -85,7 +85,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_plan",
-			"Update sets, shots, edit cues, or fx in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit.",
+			"Update sets, shots, edit cues, or fx in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed.",
 			{
 				slug: { type: "string" },
 				sets: { type: "object" },

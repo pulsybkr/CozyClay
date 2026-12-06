@@ -2,6 +2,7 @@
 // left at the origin or inside each other, flat interior light, every surface the same clay. Each issue is a sentence the
 // agent can act on; the director (director.mjs) sends them back as a correction turn, video_dress_set returns them.
 import { GREY_BOX } from "../../src/object-colors.js";
+import { isOpenAir, openAirIssues } from "./open-air.mjs";
 
 export const MIN_SET_OBJECTS = 15;
 const SHELL_SHARE = 0.6; // share of one set's primitives found at the same place and size in another set
@@ -95,11 +96,15 @@ function lookIssues(scene, interior, characters) {
 /**
  * assessSet(scene, otherScenes) -> { name, objectCount, lightCount, interior, issues: string[] }
  * scene: one scene of a project document (objects, stage.characters, stage.keyLight). otherScenes: the project's other sets.
+ * open: what the plan says of the set (open-air.mjs declaredOpenAir: true outdoors, false indoors, null not said). A set
+ * read as open air is judged for its sky, ground, horizon and lamps instead of its walls and room lights (openAir in the answer).
  */
-export function assessSet(scene, otherScenes = []) {
+export function assessSet(scene, otherScenes = [], { open = null, acting = true } = {}) {
 	const objects = scene?.objects ?? [];
-	const characters = scene?.stage?.characters ?? [];
-	const interior = isInterior(scene);
+	const characters = acting ? scene?.stage?.characters ?? [] : []; // acting: false for a set of B-roll only, where no character is judged
+	const walls = objects.filter(isWallLike).length;
+	const openAir = isOpenAir(scene, { open, interior: isInterior(scene), wallCount: walls });
+	const interior = !openAir && isInterior(scene);
 	const issues = [];
 	if (objects.length < MIN_SET_OBJECTS) {
 		issues.push(`seulement ${objects.length} objets : il en faut au moins ${MIN_SET_OBJECTS} (meubles, accessoires, détails du lieu) pour qu'aucun plan ne montre du vide`);
@@ -107,11 +112,12 @@ export function assessSet(scene, otherScenes = []) {
 	const copy = copiedFrom(scene, otherScenes.filter((other) => other && other !== scene && other.id !== scene.id));
 	if (copy) issues.push(`même coquille que le décor « ${copy.name} » (${copy.shared} éléments identiques) : construis un lieu différent (forme, murs, meubles, couleurs)`);
 	issues.push(...castIssues(characters));
+	if (openAir) issues.push(...openAirIssues(scene));
 	issues.push(...lightIssues(scene, interior));
 	issues.push(...lookIssues(scene, interior, characters));
 	const prims = objects.filter((o) => PRIMITIVES.has(o.renderer));
 	if (prims.length >= 5 && prims.length >= objects.length * 0.6 && prims.every((o) => !o.material || o.material === "clay")) {
 		issues.push("toutes les surfaces sont en clay : varie les matières (wood, fabric, metal, glass, ceramic, brick, concrete, foliage)");
 	}
-	return { name: scene?.name || scene?.id || "", objectCount: objects.length, lightCount: objects.filter((o) => o.renderer === "light").length, interior, issues };
+	return { name: scene?.name || scene?.id || "", objectCount: objects.length, lightCount: objects.filter((o) => o.renderer === "light").length, interior, openAir, issues };
 }

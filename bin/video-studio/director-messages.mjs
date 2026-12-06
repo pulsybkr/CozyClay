@@ -4,6 +4,8 @@
 // conversation, so nothing may rely on what an earlier turn said.
 import { MIN_SET_OBJECTS } from "./set-quality.mjs";
 import { FACES } from "./cast-skins.mjs";
+import { BROLL_PLAN, BROLL_REVIEW, brollCameras, EXTERIOR_PLAN, interiorOnly, NO_MOTION, shellGuide } from "./director-kinds.mjs";
+import { isCharacterShot, shotWhat } from "./shot-kind.mjs";
 
 const sec = (frames) => (frames / 24).toFixed(1).replace(".", ",");
 const quote = (text) => (text ? ` « ${text} »` : "");
@@ -18,7 +20,7 @@ const KEEP_STUDIO = "N'utilise pas video_dress_set, video_sync_scene ni video_an
 function shotLine(shot, { frames = false } = {}) {
 	const range = frames ? `images ${shot.start}–${shot.end} (${sec(shot.start)}–${sec(shot.end + 1)} s), ` : `${sec(shot.end - shot.start + 1)} s, `;
 	const framing = [shot.size, shot.view, shot.move].filter(Boolean).join(", ");
-	return `- ${shot.id} (${range}${framing}) — ${shot.subject || "?"} : ${shot.action || "?"}${quote(shot.words)}`;
+	return `- ${shot.id} (${range}${framing}) — ${shotWhat(shot)}${quote(shot.words)}`;
 }
 
 export function setupMessage({ slug, videoId, idea, aspect, voice }) {
@@ -31,11 +33,13 @@ export function setupMessage({ slug, videoId, idea, aspect, voice }) {
 3. video_plan { slug, sets, shots }, en réalisateur :
    - Un décor par lieu que l'histoire visite vraiment. Un nouveau décor seulement quand on change de lieu : la même pièce vue sous un autre angle ou dans un autre coin reste le même décor, avec d'autres caméras. Pour chaque décor, sets.<id> = { name, environment, cast, light } :
      environment : 2 à 4 phrases concrètes : type de lieu, taille, ce qu'il y a contre chaque mur ou au fond, 8 à 12 meubles et objets précis, matières et couleurs, heure du jour, intérieur ou extérieur.
+${EXTERIOR_PLAN}
      cast : les personnages présents (nom court, âge, taille relative, couleur de tenue). light : l'ambiance lumineuse voulue.
-   - Pour chaque plan : subject = le nom d'un personnage du cast, action = une action physique visible (verbe + main, objet ou direction : « pose le sac sur la chaise », « tend la tasse à Marc »), jamais seulement « réagir » ou « hocher la tête ». Deux plans qui se suivent n'ont pas le même cadrage (size, view).
+${BROLL_PLAN}
+   - Pour chaque plan de scène : subject = le nom d'un personnage du cast, action = une action physique visible (verbe + main, objet ou direction : « pose le sac sur la chaise », « tend la tasse à Marc »), jamais seulement « réagir » ou « hocher la tête ». Deux plans qui se suivent n'ont pas le même cadrage (size, view).
    - Le découpage (edit) : chaque coupe (edit.at) tombe au début d'une phrase de la narration, jamais au milieu (« Même avec un | compliment » est une coupe ratée) ; aucun plan de moins de 1,2 s : une phrase très courte reste dans le plan d'avant ou d'après.
    - Des actions que l'animation sait jouer. ${GESTURES}
-   - Les visages : pour chaque plan, faces = { "<nom>": "<expression>" } pour chaque personnage visible, d'après ce qu'il ressent à ce moment de l'histoire ; « a > b » change d'expression au milieu du plan, « a+b » les mêle. Expressions : ${FACES.join(", ")}. Varie-les avec l'histoire, pas neutral partout.
+   - Les visages : pour chaque plan de scène, faces = { "<nom>": "<expression>" } pour chaque personnage visible, d'après ce qu'il ressent à ce moment de l'histoire ; « a > b » change d'expression au milieu du plan, « a+b » les mêle. Expressions : ${FACES.join(", ")}. Varie-les avec l'histoire, pas neutral partout.
 4. video_cast { slug: "${slug}" } : les personnages en figures anime, une fois. D'abord browse (hairSets, tops, bottoms, shoes, avec gender), puis characters = une recette par personnage du cast, d'après son apparence (coiffure, couleur des cheveux, peau, tenue). Regarde les portraits rendus et refais un personnage qui ne ressemble pas. S'il répond vroid_unavailable, passe.
 5. video_sync_scene { slug: "${slug}" }.
 Termine en listant les décors (nom et une phrase) et les personnages, puis une section « Bible : » que chaque décor suivra (ils seront construits séparément) : style visuel et palette de l'épisode, heure et saison, et pour chaque personnage son apparence exacte (âge, taille, silhouette, couleurs de tenue) et sa façon de bouger.`;
@@ -49,24 +53,28 @@ Personnages : ${set.cast || "ceux des plans ci-dessous"}. Lumière voulue : ${se
 ${shots.map((shot) => shotLine(shot)).join("\n")}
 Construis ce lieu en détail, comme un vrai plateau de tournage :
 - Avant tout : décide la disposition du lieu (ce qu'il y a contre chaque mur, au centre, au fond), puis construis-la.
-- Lieu fermé : sol, murs, plafond, portes et fenêtres avec quelque chose derrière. Extérieur : sol qui déborde largement, ciel et horizon (stage.applyLighting d'abord, puis l'HDR builtin:overcast-field), bâtiments, arbres ou haies au fond. Aucun vide dans l'angle d'un des plans ci-dessus.
+${shellGuide(set.open)}
 - Au moins ${MIN_SET_OBJECTS} objets, dont 6 à 10 accessoires qui racontent ce lieu et habillent les murs (cadres, étagères garnies, plantes, lampes, textiles, objets du quotidien). Cherche-les d'abord dans la bibliothèque : asset_library_search avec preview: true pour chaque famille d'objets, regarde les vignettes, importe ce qui correspond ; object.sculpt pour ce qu'elle n'a pas ; les primitives seulement pour le sol, les murs et les dalles. Matières variées (wood, fabric, metal, glass, ceramic, brick, concrete, foliage).
 - Ce décor ne ressemble à aucun autre décor de l'épisode${others} : autre forme de pièce, autres couleurs, autres meubles. Ne recopie pas leur coquille.
-- Le look de la bible, dans ce décor : murs et sol peints dans sa palette (color, et material : concrete, brick, wood, fabric…), jamais laissés gris ; chaque personnage dans la couleur de sa tenue (patch_elements character.tint) ; en intérieur, stage.lighting.ambient vers 0,35–0,5 avec hemiSky et hemiGround accordés à l'heure.
-- Lumière contrastée : en intérieur, lumière principale à 0,6 ou moins et 2 à 3 lumières pratiques (point-light ou spot-light, shadow: true, portée 2 à 4 m), une chaude et une froide ; glow sur les écrans et les lampes.
-- Place chaque personnage à l'endroit de sa première action, tourné vers ce qu'il regarde, à au moins 0,8 m des autres, jamais tous au centre ; donne à chacun son nom de la bible (patch_elements character.subject), c'est ce nom qui lui donne son apparence.
+- Le look de la bible, dans ce décor : murs (ou sol, en extérieur) peints dans sa palette (color, et material : concrete, brick, wood, fabric, foliage…), jamais laissés gris ; chaque personnage dans la couleur de sa tenue (patch_elements character.tint) ; en intérieur, stage.lighting.ambient vers 0,35–0,5 avec hemiSky et hemiGround accordés à l'heure.
+${interiorOnly(set.open) ? "- Lumière contrastée : en intérieur, lumière principale à 0,6 ou moins et 2 à 3 lumières pratiques (point-light ou spot-light, shadow: true, portée 2 à 4 m), une chaude et une froide ; glow sur les écrans et les lampes.\n" : ""}- Place chaque personnage à l'endroit de sa première action, tourné vers ce qu'il regarde, à au moins 0,8 m des autres, jamais tous au centre ; donne à chacun son nom de la bible (patch_elements character.subject), c'est ce nom qui lui donne son apparence.
 Vérifie quand tout est posé, pas après chaque objet : verify_result { checks: ["placement"], visual: "plan" } (le plan vu de dessus) et corrige ce qui flotte ou se chevauche ; puis video_check_shots { slug: "${slug}", decor: true }, qui juge sur les plans les plus larges si le lieu paraît habité : s'il le demande, enrichis là où ces plans regardent et relance-le une fois.
 N'anime rien et ne cadre rien dans ce tour. ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;
 }
 
 export function shootMessage({ slug, set, k, n, shots, frameCount, bible }) {
-	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
-1. Anime-le en un seul appel à l'outil motion, sur toute sa durée (${frameCount} images à 24 fps, ${sec(frameCount)} s), avec les personnages là où ils sont et les objets du décor ; chaque personnage y porte son nom de la bible (« Noé », pas « person1 ») :
+	const acting = shots.some(isCharacterShot), withCast = shots.filter(isCharacterShot);
+	const motion = acting ? `1. Anime-le en un seul appel à l'outil motion, sur toute sa durée (${frameCount} images à 24 fps, ${sec(frameCount)} s), avec les personnages là où ils sont et les objets du décor ; chaque personnage y porte son nom de la bible (« Noé », pas « person1 ») :
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}
-   Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».
-2. Cadre ensuite chaque plan sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.
-3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides. Corrige-les avec frame_shot et relance-le une fois.
+   Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Les plans de coupe (sans personnage) ne demandent aucun geste : le moteur les laisse. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».` : `${NO_MOTION}
+${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}`;
+	const camera = acting ? `2. Cadre ensuite chaque plan de scène (${withCast.map((shot) => shot.id).join(", ")}) sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.` : "2. Contrôle les caméras des plans de ce décor, une par une.";
+	const broll = brollCameras(shots);
+	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
+${motion}
+${camera}${broll ? `\n${broll}` : ""}
+3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides (un plan de coupe est jugé sur son focus). Corrige-les avec frame_shot (plans de scène) ou shot.setCameraRail (plans de coupe) et relance-le une fois.
 ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;
 }
@@ -78,7 +86,7 @@ export function reviewMessage({ slug, sets = [] }) {
 	}).join("\n");
 	return `${header("revue")} Contrôle final des plans, décor par décor :
 ${list || `video_check_shots { slug: "${slug}" } sur chaque décor`}
-Corrige d'abord ce qui était encore signalé, puis ce que video_check_shots signale maintenant : un corps ou un meuble au premier plan qui masque le sujet, un sujet vu de dos, un lieu nu (ajoute alors des objets là où le plan regarde). Recadre avec frame_shot, déplace l'objet gênant si recadrer ne suffit pas, et relance video_check_shots sur ce décor pour vérifier ; ne touche pas un plan qu'il n'a pas signalé. Une seule passe de correction par décor.
+Corrige d'abord ce qui était encore signalé, puis ce que video_check_shots signale maintenant : un corps ou un meuble au premier plan qui masque le sujet, un sujet vu de dos, un lieu nu (ajoute alors des objets là où le plan regarde). Recadre avec frame_shot, déplace l'objet gênant si recadrer ne suffit pas, et relance video_check_shots sur ce décor pour vérifier ; ne touche pas un plan qu'il n'a pas signalé. ${BROLL_REVIEW} Une seule passe de correction par décor.
 Ensuite seulement : video_save_project, video_stills { slug: "${slug}" } (les plans contrôlés sont déjà en cache) et video_storyboard { slug: "${slug}" }. Regarde le storyboard et dis ce qui reste imparfait, sans plus rien modifier.
 ${KEEP_STUDIO}`;
 }

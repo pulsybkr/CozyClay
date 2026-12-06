@@ -11,6 +11,9 @@ const SIZE_DISTANCES = Object.freeze({
 	ECU: { dist: 0.9, fov: 28, targetY: 0.34 },
 });
 
+// For a B-roll focus: [metres the size's lens shows at its distance on a person's framing, how many times the focus's own span the shot shows].
+const FOCUS_SPAN = Object.freeze({ EWS: [7, 4], WS: [4, 2.5], MWS: [2.8, 1.8], MS: [2, 1.4], MCU: [1.3, 1.15], CU: [0.9, 1], ECU: [0.45, 0.8] });
+
 const VIEW_ANGLES = Object.freeze({
 	front: { azDeg: 0, yOffset: 0.15 },
 	front34l: { azDeg: -35, yOffset: 0.15 },
@@ -89,20 +92,23 @@ function firstHit(a, b, boxes) {
  * Derive start and end CozyClay camera framings from film vocabulary (size, view, move).
  * facingDeg: the subject's yaw (0 faces +Z, positive toward +X), so "front" sees the face and "back" the back.
  * obstacles: floor boxes { minX, maxX, minZ, maxZ } (walls) the camera stays in front of: it moves closer and widens.
+ * focusExtent: the metres a B-roll shot's focus spans (a phone 0.15, a building 12): the sizes are tuned on a 1.8 m person,
+ * so the camera distance and the aim's offsets scale with it (a phone's ECU stands 0.3 m off, a building's WS 25 m).
  */
-export function computeShotFraming({ size = "MS", view = "front", move = "static", target = { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, aspect = "9:16", groupSpan = 0, facingDeg = 0, obstacles = [] } = {}) {
+export function computeShotFraming({ size = "MS", view = "front", move = "static", target = { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, aspect = "9:16", groupSpan = 0, facingDeg = 0, obstacles = [], focusExtent = 0 } = {}) {
 	const sizeKey = normalizeSizeKey(size);
 	const viewKey = normalizeViewKey(view);
 	const moveKey = String(move || "static").toLowerCase().replace(/[^a-z0-9]/g, "");
 	const sz = SIZE_DISTANCES[sizeKey] ?? SIZE_DISTANCES.MS;
 	const vw = VIEW_ANGLES[viewKey] ?? VIEW_ANGLES.front;
 
+	const focusScale = focusExtent > 0 ? Math.max(0.1, Math.min(10, (focusExtent * FOCUS_SPAN[sizeKey][1]) / FOCUS_SPAN[sizeKey][0])) : 1;
 	const aspectPull = shotAspectRatio(aspect) < 1 ? 1.18 : 1.0;
 	const groupPull = groupSpan > 0.3 && ["EWS", "WS", "MWS", "MS"].includes(sizeKey) ? 1 + Math.min(0.45, groupSpan * 0.28) : 1.0;
-	const baseDist = sz.dist * (vw.distScale ?? 1) * aspectPull * groupPull;
+	const baseDist = sz.dist * (vw.distScale ?? 1) * aspectPull * groupPull * focusScale;
 	const azRad = ((vw.azDeg + (Number(facingDeg) || 0)) * Math.PI) / 180;
-	const aim = { x: target.x, y: target.y + (sz.targetY ?? 0), z: target.z };
-	const baseY = Math.max(0.35, aim.y + vw.yOffset);
+	const aim = { x: target.x, y: target.y + (sz.targetY ?? 0) * focusScale, z: target.z };
+	const baseY = Math.max(0.35, aim.y + vw.yOffset * focusScale);
 	const makeFraming = (wantDist, azOffsetDeg, yDelta, fovDelta = 0) => {
 		const a = azRad + (azOffsetDeg * Math.PI) / 180;
 		const far = { x: aim.x + Math.sin(a) * wantDist, z: aim.z + Math.cos(a) * wantDist };

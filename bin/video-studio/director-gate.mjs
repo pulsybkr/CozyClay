@@ -8,6 +8,8 @@ import { assessSet } from "./set-quality.mjs";
 import { checksFile } from "./judge.mjs";
 import { plannedNames, readCast } from "./cast.mjs";
 import { isCastMember, unknownFaces } from "./cast-skins.mjs";
+import { declaredOpenAir } from "./open-air.mjs";
+import { isCharacterShot, kindIssues } from "./shot-kind.mjs";
 
 const MIN_ENVIRONMENT_CHARS = 40;
 
@@ -48,10 +50,10 @@ export function setView(facts, setId) {
 		const start = live?.startFrame ?? cursor, end = live?.endFrame ?? start + length - 1;
 		cursor = end + 1;
 		const words = (facts.timeline?.segments ?? []).filter((seg) => seg.shot === shot.id).map((seg) => seg.subtitleText).filter(Boolean).join(" ");
-		return { id: shot.id, start, end, size: shot.size, view: shot.view, move: shot.move, subject: shot.subject, action: shot.action, words };
+		return { id: shot.id, start, end, size: shot.size, view: shot.view, move: shot.move, subject: shot.subject, action: shot.action, kind: shot.kind, focus: shot.focus, words };
 	});
 	return {
-		set: { id: setId, name: meta.name || setId, sceneId: scene?.id ?? `set-${setId}`, environment: text(meta.environment), cast: text(meta.cast), light: text(meta.light ?? meta.style) },
+		set: { id: setId, name: meta.name || setId, sceneId: scene?.id ?? `set-${setId}`, environment: text(meta.environment), cast: text(meta.cast), light: text(meta.light ?? meta.style), open: declaredOpenAir(meta) },
 		scene, shots, frameCount: scene?.shotDocument?.frameCount ?? cursor,
 	};
 }
@@ -101,7 +103,7 @@ function castIssues(facts) {
 	const issues = missing.length ? [`sans figure anime : ${missing.join(", ")} ; appelle video_cast { characters } pour eux`] : [];
 	const unknown = unknownFaces(facts.timeline);
 	if (unknown.length) issues.push(`expressions inconnues dans faces : ${unknown.join(", ")} ; prends-les dans la liste donnée`);
-	const shots = (facts.timeline?.shots ?? []).filter((shot) => shot.subject), bare = shots.filter((shot) => !Object.keys(shot.faces ?? {}).length);
+	const shots = (facts.timeline?.shots ?? []).filter((shot) => shot.subject && isCharacterShot(shot)), bare = shots.filter((shot) => !Object.keys(shot.faces ?? {}).length);
 	if (bare.length > shots.length / 2) issues.push(`${bare.length} plans sur ${shots.length} n'ont pas de faces : donne à chaque personnage visible l'expression de ce moment (video_plan shots[].faces)`);
 	return issues;
 }
@@ -116,7 +118,7 @@ export function gate(step, facts, sentAt) {
 			if (text(meta?.environment).length < MIN_ENVIRONMENT_CHARS) issues.push(`sets.${id}.environment manque ou est trop court : décris le lieu concrètement (meubles, objets, matières, lumière)`);
 		}
 		if (!facts.hasProject) issues.push("le projet 3D n'existe pas : appelle video_sync_scene");
-		return [...issues, ...cutIssues(facts.timeline), ...castIssues(facts)];
+		return [...issues, ...cutIssues(facts.timeline), ...kindIssues(facts.timeline), ...castIssues(facts)];
 	}
 	if (step.kind === "finish") {
 		const fresh = existsSync(facts.paths.finalMp4) && (!sentAt || statSync(facts.paths.finalMp4).mtimeMs >= Date.parse(sentAt));
@@ -125,11 +127,13 @@ export function gate(step, facts, sentAt) {
 	if (!step.set) return [];
 	const view = setView(facts, step.set);
 	if (!view.scene) return ["la scène de ce décor n'est pas dans le projet sauvegardé : termine par video_save_project"];
-	if (step.kind === "build") return [...assessSet(view.scene, facts.scenes).issues, ...checkIssues(facts, `${view.scene.id}.decor`, sentAt, "video_check_shots { decor: true } n'a pas été lancé à la fin de la construction : lance-le et enrichis le décor s'il le demande")];
+	if (step.kind === "build") return [...assessSet(view.scene, facts.scenes, { open: view.set.open, acting: view.shots.some(isCharacterShot) || !view.shots.length }).issues, ...checkIssues(facts, `${view.scene.id}.decor`, sentAt, "video_check_shots { decor: true } n'a pas été lancé à la fin de la construction : lance-le et enrichis le décor s'il le demande")];
 	if (step.kind !== "shoot") return [];
-	const still = (view.scene.stage?.characters ?? []).filter((c) => !c.hidden && !c.motionTake).map((c) => c.subject || c.id);
+	// A set whose shots are all B-roll or inserts animates no character: only its cameras are checked.
+	const acting = view.shots.some(isCharacterShot);
+	const still = acting ? (view.scene.stage?.characters ?? []).filter((c) => !c.hidden && !c.motionTake).map((c) => c.subject || c.id) : [];
 	const issues = still.length ? [`sans animation : ${still.join(", ")} ; lance l'outil motion pour eux`] : [];
-	const names = Object.keys(facts.cast?.members ?? {}), nameless = names.length ? (view.scene.stage?.characters ?? []).filter((c) => !c.hidden && !names.some((n) => isCastMember(c, n))).map((c) => c.id) : [];
+	const names = Object.keys(facts.cast?.members ?? {}), nameless = names.length && acting ? (view.scene.stage?.characters ?? []).filter((c) => !c.hidden && !names.some((n) => isCastMember(c, n))).map((c) => c.id) : [];
 	if (nameless.length) issues.push(`${nameless.join(", ")} ne porte aucun nom du cast (${names.join(", ")}) : donne-lui le sien avec patch_elements character.subject, sinon il reste une figure sans visage`);
 	issues.push(...cameraIssues(view.scene.shotDocument?.shots ?? []));
 	return [...issues, ...checkIssues(facts, view.scene.id, sentAt, "video_check_shots n'a pas été lancé après le cadrage de ce décor : lance-le et corrige ce qu'il signale")];

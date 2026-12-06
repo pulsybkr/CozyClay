@@ -5,19 +5,10 @@ import { createCharacterEntry, createScene, createSceneStage, NEW_CHARACTER_MODE
 import { FRAMING_PIVOT_Y } from "../../src/shot.js";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { computeShotFraming } from "./framing.mjs";
-import { isWallLike } from "./set-quality.mjs";
+import { focusCameraKeys, wallBoxes } from "./focus.mjs";
+import { isCharacterShot } from "./shot-kind.mjs";
 
 export { computeShotFraming };
-
-/** The set's walls as floor boxes (a cube's pivot is its base centre; its turn widens the box it covers). */
-function wallBoxes(scene) {
-	return (scene.objects ?? []).filter(isWallLike).map((o) => {
-		const a = ((Number(o.rot) || 0) * Math.PI) / 180, hx = (Number(o.scaleX) || 1) / 2, hz = (Number(o.scaleZ) || 1) / 2;
-		const ex = Math.abs(Math.cos(a)) * hx + Math.abs(Math.sin(a)) * hz, ez = Math.abs(Math.sin(a)) * hx + Math.abs(Math.cos(a)) * hz;
-		const x = Number(o.x) || 0, z = Number(o.z) || 0;
-		return { minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez };
-	});
-}
 
 /** The facing several people share: the mean of their yaws as directions (two facing each other give their side). */
 function meanFacing(characters) {
@@ -58,7 +49,8 @@ function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
 		cursor = endFrame + 1;
 
 		const prev = existingShots.get(shot.id);
-		const label = shot.action ? `${shot.id} — ${shot.action}` : shot.id;
+		const what = shot.action || (isCharacterShot(shot) ? null : shot.focus);
+		const label = what ? `${shot.id} — ${what}` : shot.id;
 		let cameraKeys;
 		if (!resetCameras && Array.isArray(prev?.cameraKeys) && prev.cameraKeys.length > 0) {
 			const delta = startFrame - (prev.startFrame ?? 0);
@@ -67,6 +59,9 @@ function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
 				frame: idx === 0 ? startFrame : idx === prev.cameraKeys.length - 1 ? endFrame : Math.max(startFrame, Math.min(endFrame, Math.round((k.frame ?? 0) + delta))),
 			}));
 		} else {
+			cameraKeys = focusCameraKeys(scene, shot, { startFrame, endFrame, aspect });
+		}
+		if (!cameraKeys) {
 			const { target, groupSpan, facingDeg } = sceneTarget(scene, shot.subject);
 			const { start, end } = computeShotFraming({ size: shot.size, view: shot.view, move: shot.move, target, aspect, groupSpan, facingDeg, obstacles: wallBoxes(scene) });
 			cameraKeys = start === end
@@ -145,7 +140,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 			...(setMeta.environment && !scene.stage?.environment ? { environment: String(setMeta.environment) } : {}),
 			...(setMeta.style && !scene.stage?.style ? { style: String(setMeta.style) } : {}),
 		});
-		if (!existing && seedCast && !scene.stage.characters.length) {
+		if (!existing && seedCast && !scene.stage.characters.length && (!(shotsBySet.get(setId) ?? []).length || (shotsBySet.get(setId) ?? []).some(isCharacterShot))) {
 			scene.stage.characters = [createCharacterEntry({ id: "char-a", model: NEW_CHARACTER_MODEL, x: 0, z: 0, rot: 0 }, 0)];
 		}
 
