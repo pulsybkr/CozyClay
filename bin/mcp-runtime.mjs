@@ -42,9 +42,8 @@ function installMcpRuntime() {
 		copyFileSync(join(MCP_RUNTIME_SOURCE, "package.json"), join(staging, "package.json"));
 		copyFileSync(join(MCP_RUNTIME_SOURCE, "package-lock.json"), join(staging, "package-lock.json"));
 		cpSync(join(PKG_ROOT, "mcp"), join(staging, "mcp"), { recursive: true });
-		mkdirSync(join(staging, "bin"), { recursive: true });
-		// The server publishes its live endpoint file from this module.
-		copyFileSync(join(PKG_ROOT, "bin", "live-endpoint.mjs"), join(staging, "bin", "live-endpoint.mjs"));
+		// bin/: the live endpoint file, and the video studio and asset library the MCP tools run (mcp/video-studio*.mjs)
+		cpSync(join(PKG_ROOT, "bin"), join(staging, "bin"), { recursive: true });
 		cpSync(join(PKG_ROOT, "src"), join(staging, "src"), { recursive: true });
 
 		const npm = process.platform === "win32" ? "npm.cmd" : "npm";
