@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "./video-studio.css";
+import VideoDirectorBox from "./VideoDirectorBox.jsx";
+import { listenDirectorEvents } from "../workflow/video-director-client.js";
 
 async function apiJson(url, options) {
 	const res = await fetch(url, options);
@@ -57,6 +59,8 @@ export default function VideoStudioPanel({ open, onClose }) {
 		};
 		return () => { alive = false; es.close(); };
 	}, [liveSync]);
+
+	useEffect(() => listenDirectorEvents(), []); // video_direct (Agent) -> the director runs in this page
 
 	const refreshList = useCallback(async (selectSlug = null) => {
 		try {
@@ -155,7 +159,7 @@ export default function VideoStudioPanel({ open, onClose }) {
 
 	const copyAgentPrompt = () => {
 		const idPart = detail?.videoId ? ` (videoId :8005 = ${detail.videoId})` : "";
-		const prompt = `Réalise tout l'épisode 3D "${slug}"${idPart} en ${detail?.aspect || aspect} : voix :8005 (video_voice), découpage multi-scènes calé sur les mots (video_plan), ouverture dans le Studio en direct (video_sync_scene), construction/éclairage/vérification 2D+caméra (verify_result) et animation native (motion) de chaque décor en switchant avec scene.switch, sauvegarde (video_save_project), storyboard, SFX ElevenLabs + mixcheck, puis exporte le MP4 final (-14 LUFS).`;
+		const prompt = `Réalise toute la vidéo de l'épisode "${slug}"${idPart} en ${detail?.aspect || aspect} avec video_direct ${detail?.videoId ? `{ videoId: "${detail.videoId}" }` : `{ idea: "${detail?.title || slug}" }`}, puis termine ton tour : le réalisateur t'enverra les étapes une par une.`;
 		navigator.clipboard?.writeText(prompt).then(() => setMsg("Prompt copié ! Colle-le dans le panneau Agent.")).catch(() => setMsg(prompt));
 	};
 
@@ -187,6 +191,8 @@ export default function VideoStudioPanel({ open, onClose }) {
 					</select>
 					<button type="button" className="vs-btn primary" disabled={!!busy} onClick={handleCreate}>Créer</button>
 				</div>
+
+				<VideoDirectorBox videoId={videoId} aspect={aspect} voice={voice} onStarted={(started) => { setVideoId(""); setSlug(started); refreshList(started); }} />
 
 				<div className="vs-section vs-picker">
 					<select value={slug} onChange={(e) => setSlug(e.target.value)} aria-label="Épisode actif">

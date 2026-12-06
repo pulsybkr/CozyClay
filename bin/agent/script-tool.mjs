@@ -24,7 +24,7 @@ const whatOf = (name, args) => (name === "run_action" ? (typeof args?.action ===
 
 /** JSON round trip without image bytes: a nested verify_result may resolve an
  * image, and the sandbox, the call summary and the model never carry it. */
-const publicData = value => value === undefined ? null : JSON.parse(JSON.stringify(value, (key, entry) => key === "dataUrl" ? undefined : entry) ?? "null");
+const publicData = value => value === undefined ? null : JSON.parse(JSON.stringify(value, (key, entry) => key === "dataUrl" || key === "dataUrls" ? undefined : entry) ?? "null");
 
 // The object sizes a call's receipt states (src/receipt-sizes.js), every entry: a mixed patch_elements answers one receipt per domain.
 // With them, the text of its SIZES_ warning (sizes left out, or a partial receipt's sizes).
@@ -109,8 +109,10 @@ export function createScriptTool({ tools = [], signal, emit: createdEmit } = {})
 			// A nested call's picture rides on the script's result; its row names it by place (1-based), or says it was left out.
 			const summarize = (name, result, args) => {
 				const row = callSummary(name, result, null, args);
-				if (typeof result?.dataUrl === "string" && result.dataUrl.startsWith("data:image/")) {
-					if (pictures.length < MAX_PICTURES) { pictures.push(result.dataUrl); row.picture = pictures.length; }
+				// One picture (dataUrl) or several (dataUrls: asset_library thumbnails, a storyboard) ride on the script's result.
+				const images = [result?.dataUrl, ...(Array.isArray(result?.dataUrls) ? result.dataUrls : [])].filter(url => typeof url === "string" && url.startsWith("data:image/"));
+				for (const url of images) {
+					if (pictures.length < MAX_PICTURES) { pictures.push(url); row.picture = row.picture === undefined ? pictures.length : [row.picture, pictures.length].flat(); }
 					else { picturesLeftOut += 1; row.picture = "left out"; }
 				}
 				return row;

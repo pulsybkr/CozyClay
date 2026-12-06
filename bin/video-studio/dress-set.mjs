@@ -11,6 +11,7 @@ import { createAssetLibraryClient } from "../agent/asset-library/client.mjs";
 import { MAX_INLINE_GLB_BYTES } from "../agent/asset-library/studio-tools.mjs";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
+import { assessSet } from "./set-quality.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -184,10 +185,13 @@ export async function dressEpisodeSet({
 	if (refitCameras && Array.isArray(characters) && characters.length && existsSync(paths.timelineFile)) {
 		syncEpisodeScene({ slug, rootDir, resetCameras: true });
 	}
+	// What this set still lacks (set-quality.mjs): the agent fixes these before moving on; an empty list means the set passes.
+	const quality = assessSet(scene, scenes);
 	return {
 		ok: true, slug: paths.slug, set, sceneId: scene.id,
 		lighting: scene.stage.lighting?.preset ?? "studio",
 		characterCount: scene.stage.characters.length, objectCount: scene.objects.length,
 		addedPrimitives, addedLights, addedLibrary,
+		quality: { interior: quality.interior, issues: quality.issues, ...(quality.issues.length ? { next: "Corrige chaque point de quality.issues avant de passer à la suite." } : {}) },
 	};
 }

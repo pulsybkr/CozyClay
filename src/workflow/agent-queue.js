@@ -11,6 +11,8 @@
 //     ended first (steer.dropped: the row is queued again, in its place). Send now while no turn runs starts it as a turn.
 // The rows belong to one conversation: they are kept per session id in sessionStorage, so a reload of the page brings
 // them back (held: nothing goes before the user says so) and another conversation shows its own rows.
+import { registerStudioAgent } from "./agent-bus.js";
+
 const STORAGE_PREFIX = "cozyclay.agent.queue.";
 
 /** A row's options as they are kept: plain data only (attachments are data URLs). */
@@ -24,7 +26,7 @@ const keepable = ({ attachments, ...options } = {}) => ({ ...options, attachment
  * getState() -> { rows: [{ id, text, options, status: "queued" | "editing" | "sending" }], held }.
  * The store is followed only while someone follows the queue (the mounted panel): a queue nobody shows sends nothing.
  */
-export function createMessageQueue({ store, send = null, storage = globalThis.sessionStorage, newId = () => globalThis.crypto.randomUUID() }) {
+export function createMessageQueue({ store, surface = null, send = null, storage = globalThis.sessionStorage, newId = () => globalThis.crypto.randomUUID() }) {
 	const listeners = new Set();
 	let state = { rows: [], held: false }, sessionId = null, streaming = false, unsubscribe = null;
 	const load = (id) => { try { const rows = JSON.parse(storage?.getItem(STORAGE_PREFIX + id) ?? "[]"); return Array.isArray(rows) ? rows.filter((row) => typeof row?.text === "string").map((row) => ({ ...row, status: "queued" })) : []; } catch { return []; } };
@@ -66,7 +68,13 @@ export function createMessageQueue({ store, send = null, storage = globalThis.se
 	onStore(store.getState());
 	return {
 		getState: () => state,
-		connect(fn) { send = fn; return () => { if (send === fn) send = null; }; },
+		// The Studio's queue is also how the page reaches the Agent box (agent-bus.js): a turn it starts has the options it
+		// gives (a model and effort, as a queued row's), or the composer's.
+		connect(fn) {
+			send = fn;
+			const unregister = surface === "studio" ? registerStudioAgent({ store, send: (text, options = null) => fn({ id: newId(), text, options }) }) : null;
+			return () => { if (send === fn) send = null; unregister?.(); };
+		},
 		subscribe(listener) {
 			if (!listeners.size) { onStore(store.getState()); unsubscribe = store.subscribe(onStore); }
 			listeners.add(listener);

@@ -48,3 +48,12 @@
 .vs-preview video, .vs-preview img { max-width: 100%; max-height: 360px; border-radius: 6px; }
 .vs-status { font-size: 12px; padding: 8px 10px; border-radius: 6px; background: #222736; color: #b9d2ff; }
 .vs-status.err { background: rgba(215, 55, 55, 0.22); color: #ffb3b3; }
+.vs-director { flex-direction: column; align-items: stretch; padding: 10px; border: 1px solid #3a4260; border-radius: 8px; }
+.vs-director textarea { resize: vertical; font: inherit; font-size: 13px; padding: 8px; border-radius: 6px; border: 1px solid #3a4260; background: #151925; color: inherit; }
+.vs-director-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.vs-director-row label { display: flex; align-items: center; gap: 6px; margin-right: auto; }
+.vs-director-status { font-size: 12px; color: #b9d2ff; }
+.vs-director-status.err { color: #ffb3b3; }
+.vs-models { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.vs-model-row { display: grid; grid-template-columns: 170px 1fr 90px; gap: 6px; align-items: center; }
+.vs-model-row select { background: #222735; color: #edf1f8; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; padding: 4px 6px; font-size: 12px; }

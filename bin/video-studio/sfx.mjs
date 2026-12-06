@@ -91,7 +91,7 @@ function normalizeEvent(ev) {
 	const at = ev.at ?? (ev.atWord != null ? `w:${Number(ev.atWord)}` : ev.time != null ? `s:${Number(ev.time)}` : ev.atSec != null ? `s:${Number(ev.atSec)}` : ev.frame != null ? `f:${Number(ev.frame)}` : 0);
 	const gain = ev.gain != null && Number.isFinite(Number(ev.gain))
 		? Number(ev.gain)
-		: (ev.gainDb != null && Number.isFinite(Number(ev.gainDb)) ? Math.pow(10, Number(ev.gainDb) / 20) : 0.45);
+		: (ev.gainDb != null && Number.isFinite(Number(ev.gainDb)) ? Math.pow(10, Number(ev.gainDb) / 20) : 0.75); // clearly heard under the voice (0.45 was lost in the mix)
 	return { at, clip: String(ev.clip), gain, align: String(ev.align ?? "onset"), until: ev.until ?? null };
 }
 
@@ -181,7 +181,7 @@ export async function buildEpisodeSfx({
 	const ambiences = (timeline.segments ?? []).flatMap((seg) => {
 		const spec = rawAmb[seg.set];
 		const clip = typeof spec === "string" ? spec : spec?.clip;
-		const gain = typeof spec === "object" && Number.isFinite(Number(spec.gain)) ? Number(spec.gain) : 0.14;
+		const gain = typeof spec === "object" && Number.isFinite(Number(spec.gain)) ? Number(spec.gain) : 0.22;
 		return clip ? [{ set: seg.set, clip, gain, startFrame: seg.startFrame, endFrame: seg.endFrame }] : [];
 	});
 	const musicCfg = sound.music?.clip ? {

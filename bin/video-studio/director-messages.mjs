@@ -1,0 +1,108 @@
+// The director's messages: one focused request per Studio agent turn, written the way the user's own reference sessions
+// were (build one set, then animate and frame it, then review), with the episode's facts filled in. director.mjs
+// decides which one goes next; these only write the words. Each message stands alone: a set's steps start a new
+// conversation, so nothing may rely on what an earlier turn said.
+import { MIN_SET_OBJECTS } from "./set-quality.mjs";
+
+const sec = (frames) => (frames / 24).toFixed(1).replace(".", ",");
+const quote = (text) => (text ? ` « ${text} »` : "");
+const header = (label) => `[Réalisateur · ${label}]`;
+// The tools that rewrite the episode file and reopen it in the Studio: inside a step they replace the open document
+// under the agent's feet (every later command answers STALE_SCENE).
+// What the motion engine does reliably and what made every motion of a measured episode fail or come back simplified.
+const GESTURES = "Le moteur d'animation sait faire : marcher vers un point, se tourner, regarder quelqu'un ou quelque chose, s'asseoir sur un vrai siège et se relever, pointer, saluer, prendre un objet rigide posé à portée, le tenir, le poser, le tendre à quelqu'un. Il ne sait pas : plier ou déplier un tissu, manipuler un objet collé à un autre (biscuits dans un bol), des gestes fins des doigts, deux manipulations d'objets dans le même plan.";
+const bibleLine = (bible) => (bible ? `\nBible de l'épisode (à respecter : apparence des personnages, style, palette) : ${bible}\n` : "\n");
+const KEEP_STUDIO = "N'utilise pas video_dress_set, video_sync_scene ni video_animate_shot : tout se fait dans le Studio ouvert. Si une commande répond STALE_SCENE ou STALE_TARGET, arrête-toi et dis-le, sans chercher à rouvrir le projet.";
+
+function shotLine(shot, { frames = false } = {}) {
+	const range = frames ? `images ${shot.start}–${shot.end} (${sec(shot.start)}–${sec(shot.end + 1)} s), ` : `${sec(shot.end - shot.start + 1)} s, `;
+	const framing = [shot.size, shot.view, shot.move].filter(Boolean).join(", ");
+	return `- ${shot.id} (${range}${framing}) — ${shot.subject || "?"} : ${shot.action || "?"}${quote(shot.words)}`;
+}
+
+export function setupMessage({ slug, videoId, idea, aspect, voice }) {
+	const create = videoId
+		? `video_create_episode { slug: "${slug}", videoId: "${videoId}", aspect: "${aspect}", voice: "${voice}" }.`
+		: `Écris le script de narration à partir de cette idée :${quote(idea)}. 6 à 10 phrases courtes, à dire à voix haute, avec une accroche et une chute. Puis video_create_episode { slug: "${slug}", title, lang, aspect: "${aspect}", voice: "${voice}", script }.`;
+	return `${header("préparation")} Prépare l'épisode « ${slug} » (${aspect}). Une seule étape dans ce tour : ne construis aucun décor et n'anime rien.
+1. ${create}
+2. video_voice { slug: "${slug}" }.
+3. video_plan { slug, sets, shots }, en réalisateur :
+   - Un décor par lieu que l'histoire visite vraiment. Un nouveau décor seulement quand on change de lieu : la même pièce vue sous un autre angle ou dans un autre coin reste le même décor, avec d'autres caméras. Pour chaque décor, sets.<id> = { name, environment, cast, light } :
+     environment : 2 à 4 phrases concrètes : type de lieu, taille, ce qu'il y a contre chaque mur ou au fond, 8 à 12 meubles et objets précis, matières et couleurs, heure du jour, intérieur ou extérieur.
+     cast : les personnages présents (nom court, âge, taille relative, couleur de tenue). light : l'ambiance lumineuse voulue.
+   - Pour chaque plan : subject = le nom d'un personnage du cast, action = une action physique visible (verbe + main, objet ou direction : « pose le sac sur la chaise », « tend la tasse à Marc »), jamais seulement « réagir » ou « hocher la tête ». Deux plans qui se suivent n'ont pas le même cadrage (size, view).
+   - Le découpage (edit) : chaque coupe (edit.at) tombe au début d'une phrase de la narration, jamais au milieu (« Même avec un | compliment » est une coupe ratée) ; aucun plan de moins de 1,2 s : une phrase très courte reste dans le plan d'avant ou d'après.
+   - Des actions que l'animation sait jouer. ${GESTURES}
+4. video_sync_scene { slug: "${slug}" }.
+Termine en listant les décors (nom et une phrase) et les personnages, puis une section « Bible : » que chaque décor suivra (ils seront construits séparément) : style visuel et palette de l'épisode, heure et saison, et pour chaque personnage son apparence exacte (âge, taille, silhouette, couleurs de tenue) et sa façon de bouger.`;
+}
+
+export function buildMessage({ slug, set, k, n, shots, otherNames, bible }) {
+	const others = otherNames.length ? ` (${otherNames.map((name) => `« ${name} »`).join(", ")})` : "";
+	return `${header(`décor ${k}/${n} · construction`)} Décor « ${set.name} ». Commence par run_action scene.switch { sceneId: "${set.sceneId}" }.
+Le lieu : ${set.environment || "(décris-le toi-même à partir des plans ci-dessous)"}
+Personnages : ${set.cast || "ceux des plans ci-dessous"}. Lumière voulue : ${set.light || "à ton choix, contrastée"}.${bibleLine(bible)}Plans de ce décor :
+${shots.map((shot) => shotLine(shot)).join("\n")}
+Construis ce lieu en détail, comme un vrai plateau de tournage :
+- Avant tout : décide la disposition du lieu (ce qu'il y a contre chaque mur, au centre, au fond), puis construis-la.
+- Lieu fermé : sol, murs, plafond, portes et fenêtres avec quelque chose derrière. Extérieur : sol qui déborde largement, ciel et horizon (stage.applyLighting d'abord, puis l'HDR builtin:overcast-field), bâtiments, arbres ou haies au fond. Aucun vide dans l'angle d'un des plans ci-dessus.
+- Au moins ${MIN_SET_OBJECTS} objets, dont 6 à 10 accessoires qui racontent ce lieu et habillent les murs (cadres, étagères garnies, plantes, lampes, textiles, objets du quotidien). Cherche-les d'abord dans la bibliothèque : asset_library_search avec preview: true pour chaque famille d'objets, regarde les vignettes, importe ce qui correspond ; object.sculpt pour ce qu'elle n'a pas ; les primitives seulement pour le sol, les murs et les dalles. Matières variées (wood, fabric, metal, glass, ceramic, brick, concrete, foliage).
+- Ce décor ne ressemble à aucun autre décor de l'épisode${others} : autre forme de pièce, autres couleurs, autres meubles. Ne recopie pas leur coquille.
+- Le look de la bible, dans ce décor : murs et sol peints dans sa palette (color, et material : concrete, brick, wood, fabric…), jamais laissés gris ; chaque personnage dans la couleur de sa tenue (patch_elements character.tint) ; en intérieur, stage.lighting.ambient vers 0,35–0,5 avec hemiSky et hemiGround accordés à l'heure.
+- Lumière contrastée : en intérieur, lumière principale à 0,6 ou moins et 2 à 3 lumières pratiques (point-light ou spot-light, shadow: true, portée 2 à 4 m), une chaude et une froide ; glow sur les écrans et les lampes.
+- Place chaque personnage à l'endroit de sa première action, tourné vers ce qu'il regarde, à au moins 0,8 m des autres, jamais tous au centre.
+Vérifie quand tout est posé, pas après chaque objet : verify_result { checks: ["placement"], visual: "plan" } (le plan vu de dessus) et corrige ce qui flotte ou se chevauche ; puis video_check_shots { slug: "${slug}", decor: true }, qui juge sur les plans les plus larges si le lieu paraît habité : s'il le demande, enrichis là où ces plans regardent et relance-le une fois.
+N'anime rien et ne cadre rien dans ce tour. ${KEEP_STUDIO}
+Termine par video_save_project { slug: "${slug}" }.`;
+}
+
+export function shootMessage({ slug, set, k, n, shots, frameCount, bible }) {
+	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
+1. Anime-le en un seul appel à l'outil motion, sur toute sa durée (${frameCount} images à 24 fps, ${sec(frameCount)} s), avec les personnages là où ils sont et les objets du décor :
+${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}
+   Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».
+2. Cadre ensuite chaque plan sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.
+3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides. Corrige-les avec frame_shot et relance-le une fois.
+${KEEP_STUDIO}
+Termine par video_save_project { slug: "${slug}" }.`;
+}
+
+export function reviewMessage({ slug, sets = [] }) {
+	const list = sets.map((set) => {
+		const open = set.fixes?.length ? ` ; encore signalé à son dernier contrôle : ${set.fixes.map((fix) => `« ${fix} »`).join(" ")}` : "";
+		return `- « ${set.name} » : run_action scene.switch { sceneId: "${set.sceneId}" } puis video_check_shots { slug: "${slug}" }${open}`;
+	}).join("\n");
+	return `${header("revue")} Contrôle final des plans, décor par décor :
+${list || `video_check_shots { slug: "${slug}" } sur chaque décor`}
+Corrige d'abord ce qui était encore signalé, puis ce que video_check_shots signale maintenant : un corps ou un meuble au premier plan qui masque le sujet, un sujet vu de dos, un lieu nu (ajoute alors des objets là où le plan regarde). Recadre avec frame_shot, déplace l'objet gênant si recadrer ne suffit pas, et relance video_check_shots sur ce décor pour vérifier ; ne touche pas un plan qu'il n'a pas signalé. Une seule passe de correction par décor.
+Ensuite seulement : video_save_project, video_stills { slug: "${slug}" } (les plans contrôlés sont déjà en cache) et video_storyboard { slug: "${slug}" }. Regarde le storyboard et dis ce qui reste imparfait, sans plus rien modifier.
+${KEEP_STUDIO}`;
+}
+
+export function finishMessage({ slug }) {
+	return `${header("finitions")} Son et export de « ${slug} ».
+1. Bruitages : video_sfx_library pour voir les sons en cache, puis écris le son de l'épisode : video_sfx { slug: "${slug}", dry: true, sound: { clips: { <nom>: { prompt, duration } }, events: [{ at: "w:<n° de mot>", clip, gain }], ambiences: { <id du décor>: { clip, gain: 0.12 } } } } avec une ambiance par décor et 4 à 8 bruits sur les actions visibles (porte, pas, vaisselle, sac posé…), puis le même appel sans dry. Les bruits doivent s'entendre nettement sous la voix : gain 0,7 à 1 pour un bruit d'action, 0,2 à 0,3 pour une ambiance ; jamais moins de 0,5 pour un bruit.
+2. video_mixcheck { slug: "${slug}", marginDb: 3 } ; si une fenêtre parlée est signalée, baisse seulement le bruit fautif (de 0,1 à 0,2) et recommence ; ne baisse pas les autres.
+3. video_render_clips { slug: "${slug}" }, puis video_subtitles { slug: "${slug}" }, puis video_master { slug: "${slug}" } : trois appels d'outil directs, un à la fois, jamais dans script (le rendu dure plusieurs minutes et script coupe à 2 minutes).
+Donne le chemin du MP4 final.`;
+}
+
+const FIX_WHAT = {
+	setup: "Le plan de l'épisode n'est pas prêt",
+	build: "Ce décor n'est pas encore au niveau",
+	shoot: "L'animation ou les caméras de ce décor ne sont pas encore bonnes",
+	finish: "L'export n'est pas fini",
+};
+
+export function fixMessage({ slug, kind, setName, sceneId, issues }) {
+	const where = setName ? ` (décor « ${setName} »${sceneId ? `, run_action scene.switch { sceneId: "${sceneId}" } si besoin` : ""})` : "";
+	const after = kind === "setup" ? "relance video_plan puis video_sync_scene"
+		: kind === "finish" ? "puis donne le chemin du MP4 final"
+		: kind === "shoot" ? `relance video_check_shots { slug: "${slug}" }, puis video_save_project { slug: "${slug}" }. ${KEEP_STUDIO}`
+			: kind === "build" ? `relance video_check_shots { slug: "${slug}", decor: true }, puis video_save_project { slug: "${slug}" }. ${KEEP_STUDIO}`
+			: `vérifie avec verify_result et une capture, puis video_save_project { slug: "${slug}" }. ${KEEP_STUDIO}`;
+	return `${header("correction")} ${FIX_WHAT[kind] || "Cette étape n'est pas finie"}${where} :
+${issues.map((issue) => `- ${issue}`).join("\n")}
+Corrige ces points, ${after}.`;
+}

@@ -15,10 +15,12 @@
 - **Sizes**: `EWS`, `WS`, `MWS`, `MS`, `MCU`, `CU`, `ECU` (portrait `9:16` automatically pulls back slightly so full bodies fit the narrower vertical gate; `CU`/`ECU` aim at head height for proper headroom).
 - **Views**: `front`, `front34L`, `front34R`, `sideL`, `sideR`, `back`, `back34L`, `back34R`, `low`, `high`, `overhead`.
 - **Moves**: `static`, `push`, `pull`, `orbitL`, `orbitR`, `panL`, `panR`, `tiltUp`, `tiltDown`, `handheld`.
+- **Views are relative to the subject**: `front` looks at the subject's face (its yaw, or the cast's mean yaw), `back` at its back. A wall (`isWallLike` in `set-quality.mjs`) between the subject and the seeded camera pulls the camera in front of it and widens the lens to keep the size. These are seeds: re-frame each shot with the native `frame_shot` after the motion.
 - **Manual tweaks preserved**: Re-running `video_sync_scene` preserves all existing 3D objects, cast, lighting, and custom `cameraKeys` unless `resetCameras: true` is passed.
 
 ## Zero-Void Set Dressing & Atmosphere (Interior & Exterior)
 - **Interiors**: floor (`wood`/`stone`/`ceramic`), back wall + left/right walls covering every camera yaw, **ceiling** whenever any shot is `low` or `WS`, backed doors/windows (never leave empty void behind a doorway), **6–10 props** (hero furniture + rugs, lamps, plants, frames, shelves, story props), mood preset (`interior`/`golden`/`dusk`), plus 1–2 practical `point-light`/`spot-light` and `glow` on lamps/windows.
+- **Set quality gate** (`video_dress_set` result `quality`, and the director after each build turn): at least 15 objects, a shell not copied from another set, characters at least 0.5 m apart and not all at the origin, interior light with a key ≤ 0.8 and practicals of range ≤ 4.5 m, not mostly plain clay primitives.
 - **Exteriors (street, alley, park, courtyard)**: real sky & horizon (`day`/`golden`/`dusk`/`night`/`overcast` with `sky`, `skyTop`, `fog` — never plain white `"studio"`), textured road/sidewalk/ground (`concrete`/`stone`/`foliage`), and full background buildings, trees, fences, benches, vehicles, and streetlamps filling the frame edge-to-edge.
 
 ## Per-Shot `lowvis` Animation Recipes

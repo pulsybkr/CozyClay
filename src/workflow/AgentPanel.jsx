@@ -344,7 +344,7 @@ export default function AgentPanel({
 	// An agent request the Studio's bus refused for want of the user's yes (command-bus.js confirmation.required): its approval card.
 	useEffect(() => { const ask = (event) => { if (event.detail?.type === "confirmation.required") store.askConfirmation(event.detail); }; globalThis.addEventListener?.("cozyclay:command", ask); return () => globalThis.removeEventListener?.("cozyclay:command", ask); }, [store]);
 	// Messages typed while a turn runs (agent-queue.js): a row goes as the next turn through runTurn with what it was typed with.
-	const queueRef = useRef(null), queue = useMemo(() => createMessageQueue({ store }), [store]);
+	const queueRef = useRef(null), queue = useMemo(() => createMessageQueue({ store, surface }), [store, surface]);
 	const queued = useSyncExternalStore(queue.subscribe, queue.getState, queue.getState);
 	const { context, draft, items, pendingAttachments, quota, rateLimit, streaming } = chat;
 

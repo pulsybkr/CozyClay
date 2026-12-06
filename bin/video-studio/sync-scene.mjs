@@ -5,23 +5,42 @@ import { createCharacterEntry, createScene, createSceneStage, NEW_CHARACTER_MODE
 import { FRAMING_PIVOT_Y } from "../../src/shot.js";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { computeShotFraming } from "./framing.mjs";
+import { isWallLike } from "./set-quality.mjs";
 
 export { computeShotFraming };
 
+/** The set's walls as floor boxes (a cube's pivot is its base centre; its turn widens the box it covers). */
+function wallBoxes(scene) {
+	return (scene.objects ?? []).filter(isWallLike).map((o) => {
+		const a = ((Number(o.rot) || 0) * Math.PI) / 180, hx = (Number(o.scaleX) || 1) / 2, hz = (Number(o.scaleZ) || 1) / 2;
+		const ex = Math.abs(Math.cos(a)) * hx + Math.abs(Math.sin(a)) * hz, ez = Math.abs(Math.sin(a)) * hx + Math.abs(Math.cos(a)) * hz;
+		const x = Number(o.x) || 0, z = Number(o.z) || 0;
+		return { minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez };
+	});
+}
+
+/** The facing several people share: the mean of their yaws as directions (two facing each other give their side). */
+function meanFacing(characters) {
+	const sx = characters.reduce((s, c) => s + Math.sin(((Number(c.rot) || 0) * Math.PI) / 180), 0);
+	const cz = characters.reduce((s, c) => s + Math.cos(((Number(c.rot) || 0) * Math.PI) / 180), 0);
+	if (Math.hypot(sx, cz) < 1e-3) return ((Number(characters[0]?.rot) || 0) + 90) % 360;
+	return (Math.atan2(sx, cz) * 180) / Math.PI;
+}
+
 function sceneTarget(scene, subjectHint = null) {
 	const visible = (scene.stage?.characters ?? []).filter((c) => !c.hidden);
-	if (!visible.length) return { target: { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, groupSpan: 0 };
+	if (!visible.length) return { target: { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, groupSpan: 0, facingDeg: 0 };
 	const hint = String(subjectHint || "").trim().toLowerCase();
 	const named = hint ? visible.find((c) => c.id.toLowerCase() === hint || String(c.subject || "").toLowerCase().includes(hint)) : null;
 	if (named) {
-		return { target: { x: Number(named.x) || 0, y: FRAMING_PIVOT_Y * (Number(named.scale) || 1), z: Number(named.z) || 0 }, groupSpan: 0 };
+		return { target: { x: Number(named.x) || 0, y: FRAMING_PIVOT_Y * (Number(named.scale) || 1), z: Number(named.z) || 0 }, groupSpan: 0, facingDeg: Number(named.rot) || 0 };
 	}
 	const xs = visible.map((c) => Number(c.x) || 0);
 	const zs = visible.map((c) => Number(c.z) || 0);
 	const ys = visible.map((c) => FRAMING_PIVOT_Y * (Number(c.scale) || 1));
 	const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
 	const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
-	return { target: { x: avg(xs), y: avg(ys), z: avg(zs) }, groupSpan: span };
+	return { target: { x: avg(xs), y: avg(ys), z: avg(zs) }, groupSpan: span, facingDeg: meanFacing(visible) };
 }
 
 function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
@@ -48,8 +67,8 @@ function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
 				frame: idx === 0 ? startFrame : idx === prev.cameraKeys.length - 1 ? endFrame : Math.max(startFrame, Math.min(endFrame, Math.round((k.frame ?? 0) + delta))),
 			}));
 		} else {
-			const { target, groupSpan } = sceneTarget(scene, shot.subject);
-			const { start, end } = computeShotFraming({ size: shot.size, view: shot.view, move: shot.move, target, aspect, groupSpan });
+			const { target, groupSpan, facingDeg } = sceneTarget(scene, shot.subject);
+			const { start, end } = computeShotFraming({ size: shot.size, view: shot.view, move: shot.move, target, aspect, groupSpan, facingDeg, obstacles: wallBoxes(scene) });
 			cameraKeys = start === end
 				? [{ frame: startFrame, framing: start }]
 				: [{ frame: startFrame, framing: start }, { frame: endFrame, framing: end }];

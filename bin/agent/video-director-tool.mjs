@@ -1,0 +1,31 @@
+// video_direct: the agent's way to start the video director (bin/video-studio/director.mjs) when the user asks it to make a
+// whole video. The director then sends one focused turn per step from the page (src/workflow/video-director-client.js),
+// so this turn has to end right after the call.
+import { startDirector } from "../video-studio/director.mjs";
+import { assertVideoFound } from "../video-studio/video-source.mjs";
+import { emitVideoStudioEvent } from "./video-studio-routes.mjs";
+
+export function createVideoDirectorTool({ fn, rootDir }) {
+	return fn(
+		"video_direct",
+		"Make a whole video automatically, step by step: when the user asks for a complete video from a :8005 videoId or from an idea, call this once and then END YOUR TURN. The video director then sends you one focused request per turn (prepare, then for each set: build, animate, frame; then storyboard review, then sound and MP4 export) and checks each step before the next.",
+		{
+			videoId: { type: "string", description: "The :8005 video ID whose script to use" },
+			idea: { type: "string", description: "The video idea, in the user's words, when there is no videoId" },
+			aspect: { type: "string", enum: ["9:16", "16:9"] },
+			voice: { type: "string", description: "'hugo' (default), 'lea' or an ElevenLabs voiceId" },
+			mp4: { type: "boolean", description: "Also mix the sound and export the final MP4 at the end (default true)" },
+		},
+		[],
+		async ({ videoId, idea, aspect, voice, mp4 }) => {
+			await assertVideoFound(videoId ? String(videoId).trim() : null);
+			const director = startDirector({ rootDir, videoId, idea, aspect: aspect || "9:16", voice: voice || "hugo", mp4: mp4 !== false });
+			emitVideoStudioEvent({ type: "director.start", slug: director.slug });
+			return {
+				ok: true,
+				slug: director.slug,
+				next: "Le réalisateur est lancé. Termine ton tour maintenant, sans appeler d'autre outil : ses étapes arrivent comme de nouveaux messages, une par tour.",
+			};
+		},
+	);
+}

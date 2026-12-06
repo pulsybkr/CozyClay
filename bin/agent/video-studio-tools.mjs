@@ -11,6 +11,8 @@ import { buildEpisodeStoryboard } from "../video-studio/board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../video-studio/motion-shots.mjs";
 import { renderMotionGrid } from "../video-studio/motiongrid.mjs";
 import { createVideoStudioFinishTools } from "./video-studio-finish-tools.mjs";
+import { createVideoDirectorTool } from "./video-director-tool.mjs";
+import { createVideoCheckTool } from "./video-check-tool.mjs";
 
 const fn = (name, description, properties, required, handler) => ({
 	type: "function",
@@ -25,6 +27,13 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 	const syncFromStudio = async (slug, mock) => {
 		if (mock || !liveHub?.command || !workspaceHandle) return null;
 		return saveEpisodeFromLiveStudio({ slug, rootDir, ...live });
+	};
+	// A tool that edits the episode file and then reopens it in the Studio first takes what the Studio holds (motion takes,
+	// sculpts, cameras made live): otherwise that reopening would replace the live work with the older file.
+	const keepLiveWork = async (slug) => {
+		if (!liveHub?.command || !workspaceHandle) return;
+		try { await saveEpisodeFromLiveStudio({ slug, rootDir, ...live }); }
+		catch (error) { throw new Error(`Le Studio n'a pas pu être sauvegardé avant cette modification (${error.message}). Rien n'a été écrit : fais la modification avec les outils natifs du Studio, puis video_save_project.`); }
 	};
 	return [
 		fn(
@@ -149,6 +158,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 			},
 			["slug", "set"],
 			async ({ slug, set, lighting, characters, primitives, lights, libraryAssets, removeIds, clearObjects, refitCameras }) => {
+				await keepLiveWork(slug);
 				const res = await dressEpisodeSet({
 					slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null,
 					lights: lights ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null,
@@ -196,6 +206,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 			{ slug: { type: "string" }, shotId: { type: "string" }, spec: { type: "object" }, scene: { type: "object" } },
 			["slug", "shotId", "spec"],
 			async ({ slug, shotId, spec, scene }) => {
+				await keepLiveWork(slug);
 				const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, rootDir });
 				if (res.ok && liveHub?.command && workspaceHandle) await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sceneId, ...live });
 				return res;
@@ -215,5 +226,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 			},
 		),
 		...createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }),
+		createVideoDirectorTool({ fn, rootDir }),
+		createVideoCheckTool({ fn, rootDir, live }),
 	];
 }

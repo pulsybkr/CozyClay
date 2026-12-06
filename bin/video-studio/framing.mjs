@@ -66,8 +66,31 @@ function lookAngles(pos, target) {
 	return { yaw: Number(yaw.toFixed(4)), pitch: Number(pitch.toFixed(4)) };
 }
 
-/** Derive start and end CozyClay camera framings from film vocabulary (size, view, move). */
-export function computeShotFraming({ size = "MS", view = "front", move = "static", target = { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, aspect = "9:16", groupSpan = 0 } = {}) {
+const WALL_GAP = 0.25; // metres kept between the camera and the wall it would otherwise stand behind
+const MIN_CAMERA_DIST = 0.6;
+
+/** Where the segment from `a` to `b` (floor x/z) first enters an obstacle box, as a fraction of its length; null when it never does. */
+function firstHit(a, b, boxes) {
+	let best = null;
+	for (const box of boxes) {
+		let t0 = 0, t1 = 1, blocked = false;
+		for (const [p, d, lo, hi] of [[a.x, b.x - a.x, box.minX, box.maxX], [a.z, b.z - a.z, box.minZ, box.maxZ]]) {
+			if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) { blocked = true; break; } continue; }
+			const ta = (lo - p) / d, tb = (hi - p) / d;
+			t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb));
+			if (t0 > t1) { blocked = true; break; }
+		}
+		if (!blocked && t0 > 0 && (best === null || t0 < best)) best = t0;
+	}
+	return best;
+}
+
+/**
+ * Derive start and end CozyClay camera framings from film vocabulary (size, view, move).
+ * facingDeg: the subject's yaw (0 faces +Z, positive toward +X), so "front" sees the face and "back" the back.
+ * obstacles: floor boxes { minX, maxX, minZ, maxZ } (walls) the camera stays in front of: it moves closer and widens.
+ */
+export function computeShotFraming({ size = "MS", view = "front", move = "static", target = { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, aspect = "9:16", groupSpan = 0, facingDeg = 0, obstacles = [] } = {}) {
 	const sizeKey = normalizeSizeKey(size);
 	const viewKey = normalizeViewKey(view);
 	const moveKey = String(move || "static").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -77,18 +100,24 @@ export function computeShotFraming({ size = "MS", view = "front", move = "static
 	const aspectPull = shotAspectRatio(aspect) < 1 ? 1.18 : 1.0;
 	const groupPull = groupSpan > 0.3 && ["EWS", "WS", "MWS", "MS"].includes(sizeKey) ? 1 + Math.min(0.45, groupSpan * 0.28) : 1.0;
 	const baseDist = sz.dist * (vw.distScale ?? 1) * aspectPull * groupPull;
-	const azRad = (vw.azDeg * Math.PI) / 180;
+	const azRad = ((vw.azDeg + (Number(facingDeg) || 0)) * Math.PI) / 180;
 	const aim = { x: target.x, y: target.y + (sz.targetY ?? 0), z: target.z };
 	const baseY = Math.max(0.35, aim.y + vw.yOffset);
-	const makeFraming = (dist, azOffsetDeg, yDelta, fovDelta = 0) => {
+	const makeFraming = (wantDist, azOffsetDeg, yDelta, fovDelta = 0) => {
 		const a = azRad + (azOffsetDeg * Math.PI) / 180;
+		const far = { x: aim.x + Math.sin(a) * wantDist, z: aim.z + Math.cos(a) * wantDist };
+		const hit = obstacles.length ? firstHit(aim, far, obstacles) : null;
+		// A wall between the subject and the camera: stand in front of it and widen the lens so the subject keeps its size.
+		const dist = hit === null ? wantDist : Math.max(MIN_CAMERA_DIST, hit * wantDist - WALL_GAP);
+		const wantFov = sz.fov + fovDelta;
+		const fov = dist < wantDist ? Math.min(80, (2 * Math.atan(Math.tan((wantFov * Math.PI) / 360) * (wantDist / dist)) * 180) / Math.PI) : wantFov;
 		const pos = {
 			x: Number((aim.x + Math.sin(a) * dist).toFixed(3)),
 			y: Number(Math.max(0.3, baseY + yDelta).toFixed(3)),
 			z: Number((aim.z + Math.cos(a) * dist).toFixed(3)),
 		};
 		const { yaw, pitch } = lookAngles(pos, aim);
-		return { pos, yaw, pitch, fovDeg: Number((sz.fov + fovDelta).toFixed(1)) };
+		return { pos, yaw, pitch, fovDeg: Number(fov.toFixed(1)) };
 	};
 
 	const start = makeFraming(baseDist, 0, 0, 0);

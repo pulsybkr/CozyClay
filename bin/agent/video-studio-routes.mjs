@@ -13,6 +13,7 @@ import { runEpisodeMixcheck } from "../video-studio/mixcheck.mjs";
 import { renderEpisodeClips } from "../video-studio/render-clips.mjs";
 import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
 import { masterEpisode } from "../video-studio/master.mjs";
+import { handleDirectorRoute } from "./video-director-routes.mjs";
 
 const json = (res, status, value) => {
 	res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -87,6 +88,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 	const url = new URL(req.url, "http://127.0.0.1");
 
 	try {
+		if ((path.includes("/director") || path === "/agent/video/settings") && await handleDirectorRoute(req, res, path, { rootDir, json, readBody: () => readTextBody(req, 512 * 1024) })) return true;
 		if (path === "/agent/video/events" && req.method === "GET") {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
 			res.write(`data: ${JSON.stringify({ type: "ready", ts: Date.now() })}\n\n`);

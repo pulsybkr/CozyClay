@@ -53,6 +53,21 @@ function sampleShotFraming(shotRow, frame) {
 	return last.framing;
 }
 
+/** The size a still is drawn at for this aspect and scale (0.25-1 of the delivery size). */
+export function stillOutput(aspect, scale = 0.5) {
+	const full = aspectDimensions(aspect || "9:16");
+	const k = Math.max(0.25, Math.min(1, Number(scale) || 0.5));
+	return { width: Math.round(full.width * k), height: Math.round(full.height * k) };
+}
+
+/** A shot's still: the frame `sample` of the way into the shot and the hash that keeps it cached (live captures reuse it). */
+export function stillTarget({ scene, shotRow, shot = null, output, sample = 0.35, mock = false }) {
+	const startF = shotRow?.startFrame ?? 0;
+	const endF = shotRow?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
+	const frame = Math.round(startF + (endF - startF) * sample);
+	return { frame, hash: shotHash(scene, shotRow, output, frame, mock) };
+}
+
 function shotHash(scene, shotRow, output, frame, mock) {
 	return createHash("sha256").update(JSON.stringify({
 		objects: scene.objects ?? [],
@@ -92,9 +107,7 @@ export async function renderEpisodeStills({
 	const parsed = readProjectDocument(projectRaw);
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}): ${paths.projectFile}`);
 
-	const fullDims = aspectDimensions(timeline.aspect || "9:16");
-	const clampScale = Math.max(0.25, Math.min(1, Number(scale) || 0.5));
-	const output = { width: Math.round(fullDims.width * clampScale), height: Math.round(fullDims.height * clampScale) };
+	const output = stillOutput(timeline.aspect, scale);
 	const sampleT = Math.max(0, Math.min(1, sample != null && Number.isFinite(Number(sample)) ? Number(sample) : 0.35));
 
 	const manifestPath = join(paths.stillsDir, "manifest.json");
@@ -115,10 +128,7 @@ export async function renderEpisodeStills({
 		const scene = sceneBySet.get(shot.set) ?? sceneBySet.get(`set-${shot.set}`) ?? sceneBySet.get(String(shot.set).toLowerCase()) ?? scenes[0];
 		if (!scene) throw new Error(`No CozyClay scene found for set "${shot.set}" (shot ${shot.id}).`);
 		const shotRow = (scene.shotDocument?.shots ?? []).find((s) => s.id === shot.id) ?? null;
-		const startF = shotRow?.startFrame ?? 0;
-		const endF = shotRow?.endFrame ?? Math.max(0, (shot.neededFrames || 24) - 1);
-		const frame = Math.round(startF + (endF - startF) * sampleT);
-		const hash = shotHash(scene, shotRow, output, frame, mock);
+		const { frame, hash } = stillTarget({ scene, shotRow, shot, output, sample: sampleT, mock });
 		const outPath = join(paths.stillsDir, `${shot.id}.png`);
 		const cached = !force && existsSync(outPath) && manifest.shots?.[shot.id]?.hash === hash;
 		tasks.push({ shot, scene, shotRow, frame, hash, outPath, cached });

@@ -11,6 +11,40 @@ Read the detailed references when directing or mixing:
 - [references/directing-3d.md](references/directing-3d.md) — pacing, word-cued cuts, 3D sets, camera grammar, and short per-shot `lowvis` specs.
 - [references/sound-and-master.md](references/sound-and-master.md) — `:8005` voice synthesis, SFX cache/ElevenLabs, `mixcheck`, ASS captions, and `-14 LUFS` mastering.
 
+## Whole video on request: `video_direct` (WebUI Studio Agent)
+
+When the user asks for a complete video ("fais la vidéo 1234", "réalise une vidéo sur …"), call
+`video_direct { videoId }` or `video_direct { idea }` once and **end your turn**. The video director then sends you one
+focused request per turn, each headed `[Réalisateur · …]`, in this order:
+
+1. **préparation**: create, voice, plan (one set per place the story really visits; the same room seen from another
+   angle stays one set), `video_sync_scene`.
+2. For each set, in the order the edit first visits it, in a **new conversation**: **construction** (the set only, one
+   verification pass at the end) → **animation et caméras** (one `motion` call over the whole set, `frame_shot` per
+   shot, then `video_check_shots`).
+3. **revue du storyboard** (one correction pass), then **finitions** (sound, mixcheck, clips, subtitles, master) when MP4 is on.
+
+Do exactly the step you are given and finish with `video_save_project`. Never call `video_dress_set`,
+`video_sync_scene` or `video_animate_shot` inside a step: they reopen the project under you (every later command answers
+`STALE_SCENE`). After each turn the director measures the saved project (≥ 15 objects, a shell not copied from another
+set, characters spread out, contrasted light, walls painted in the bible's palette rather than the default grey, an
+interior ambient no brighter than about 0.5, each character's `character.tint`, every character animated, every shot
+framed and different from the previous one, the last `video_check_shots` verdicts) and sends at most one
+`[Réalisateur · correction]`; when a set's turn ran on a cheaper worker model and its correction fell short, the chef's
+model takes the same correction once (`· reprise par le chef`). The review starts from what the checks still flag. In
+the finish step, call `video_render_clips`, `video_subtitles` and `video_master` directly, one at a time, never inside
+`script` (it stops after 2 minutes); the step is done only when the final MP4 exists. Write a line
+`Non réalisé : …` for any gesture you could not make: the director keeps it for the user.
+
+`video_check_shots { slug }` captures the open set's shots in the Studio itself at their still frame (cached for
+`video_stills`) and, with `TYPESAFE_API_KEY` set (`COZYCLAY_JUDGE=off` turns it off), has TypeSafe's Jev judge each one
+(foreground body hiding the view, subject cut or too close, seen from behind, empty frame) in about half a second.
+The user can also start the director from **Video Studio → Réaliser toute la vidéo** (an idea or a `:8005` ID), and
+pause/resume it; a page reloaded during a step resumes it by itself. A `:8005` ID the server does not know is refused
+at once. **2 décors en parallèle** opens a second Studio tab that builds and animates sets from the end while the first
+tab goes from the start; each tab reopens the saved project before a set and saves only its open scene.
+State: `episodes/<slug>/director.json`.
+
 ## Production Pipeline (8 Steps)
 
 Always work in order. Every stage persists cleanly under `episodes/<slug>/` and caches unchanged work by content hash.
@@ -39,7 +73,8 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
   - **Cinematic lighting (never flat)**: use `stage.applyLighting` + `stage.set`. In interiors/night sets, lower `ambient` (`0.3–0.5`) and `exposure` (`0.65–0.9`) so **2–3 practical lights** (`point-light`/`spot-light` with `shadow: true`, `intensity: 3–6`, warm/cool contrast) + `glow` surfaces sculpt real light and shadows.
   - **Mandatory 2D plan + frame self-check**: run `verify_result({ targets, checks: ["placement"], visual: "plan" })` (2D top-down map!) AND `verify_result({ targets, checks: ["framing", "lighting"], visual: "frame" })` and fix any out-of-frame furniture, floating prop, void, or flat lighting immediately.
   - **Natural staging & native `motion`**: never line characters up statically in the center of the room! Place them naturally in the set and call CozyClay's native **`motion`** tool (`motion` + `motion_result`) for that set's sequence duration (`frameCount / 24` s) so the Motion Writer sub-model runs automatic contact/collision QA and contact-sheet review.
-  - **Real shot variety**: refine each shot camera (`frame_shot` / `shot.set` + `verify_result visual: "frame"`) so cuts vary angle, focal length, and subject focus.
+  - **Real shot variety**: refine each shot camera (`frame_shot` / `shot.set` + `verify_result visual: "frame"`) so cuts vary angle, focal length, and subject focus. `video_sync_scene` seeds cameras relative to the subject's facing and pulls them in front of walls, but always re-frame with the native `frame_shot` once the characters are placed and animated.
+  - **Order per set**: decor → character placement → motion → cameras. Cameras framed before the motion miss the action.
 
 ### 5. Save & Storyboard Review Gate (`video_save_project` → `video_stills` → `video_storyboard`)
 - Call `video_save_project { slug }` to save the live multi-scene Studio project to `episodes/<slug>/project.cclayproject` (also auto-saved by `video_stills`, `video_motion_grid`, and `video_render_clips`).

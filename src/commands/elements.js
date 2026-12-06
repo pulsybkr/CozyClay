@@ -128,7 +128,7 @@ export function elementReadback(kind, item, paths, document) {
     if (element.type === 'object') return { path, text: JSON.stringify(value).slice(0, 512) };
     if (element.type === 'vec3') return { path, vec: value };
     if (element.type === 'array') return { path, count: Array.isArray(value) ? value.length : value.points?.length ?? 0 };
-    return { path, [typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'flag' : 'text']: value };
+    return { path, [typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'flag' : 'text']: typeof value === 'string' ? value.slice(0, 512) : value }; // a receipt's text is 512 at most: a set's long description made scene.switch fail
   });
 }
 // Normalizer-added defaults are allowed; changed/clamped requested members

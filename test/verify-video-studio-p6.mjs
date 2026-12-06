@@ -22,9 +22,9 @@ try {
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
 	const base = `http://127.0.0.1:${server.address().port}`;
 
-	// 1. WebUI Studio Agent tools (17 tools) + telemetry family check
+	// 1. WebUI Studio Agent tools (19 tools) + telemetry family check
 	const agentTools = createVideoStudioAgentTools({ rootDir: tmpRoot });
-	assert.equal(agentTools.length, 17);
+	assert.equal(agentTools.length, 19);
 	for (const t of agentTools) {
 		assert.equal(typeof t.handler, "function", `tool ${t.name} must expose handler()`);
 		assert.notEqual(agentToolCategory(t.name), "other", `tool ${t.name} must map to a known telemetry family`);
