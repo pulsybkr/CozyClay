@@ -11,6 +11,7 @@ import { lightGuide, lightIssues } from "../bin/video-studio/director-light.mjs"
 import { propIssues } from "../bin/video-studio/director-props.mjs";
 import { openingIssues } from "../bin/video-studio/video-cues.mjs";
 import { joinPass } from "../bin/video-studio/master-fx.mjs";
+import { clipLuma, liftFilter, shotLifts } from "../bin/video-studio/exposure-lift.mjs";
 import { finishMessage, shootMessage } from "../bin/video-studio/director-messages.mjs";
 import { startDirector } from "../bin/video-studio/director.mjs";
 
@@ -49,6 +50,21 @@ assert.equal(openingIssues({ fps: 24, overlays: [{ id: "ov01", type: "title", st
 // 5. the finish: a soft vignette at the default, stronger as asked (it was inverted and dark)
 const angle = (v) => Number(/vignette=angle=([\d.]+)/.exec(joinPass({ finish: { grain: 0, vignette: v } }, { width: 1080, height: 1920, fps: 24, durationSec: 4 }).output.join(" "))[1]);
 assert.ok(angle(0.5) < 0.5 && angle(1) > angle(0.5), `vignette angles ${angle(0.5)} / ${angle(1)}`);
+
+// 5b. the exposure floor: a dark shot is lifted by a gamma (black stays black), a bright one is not, finish false or lift false keeps it
+assert.equal(liftFilter(120), null);
+const lifted = /eq=gamma=([\d.]+)/.exec(liftFilter(45));
+assert.ok(lifted && Number(lifted[1]) > 1.3 && Number(lifted[1]) <= 1.7, `lift ${lifted?.[1]}`);
+assert.ok(Number(/gamma=([\d.]+)/.exec(liftFilter(80))[1]) < Number(lifted[1]));
+const measured = [];
+const lifts = shotLifts({ finish: { grain: 0.5, vignette: 0.5 } }, (s) => s, { measure: (s) => (measured.push(s), s === "S1" ? 40 : 120) });
+assert.ok(lifts.get("S1") && lifts.get("S1") === lifts.get("S1") && lifts.get("S2") === null && measured.length === 2);
+assert.equal(shotLifts({ finish: null }, (s) => s, { measure: () => 10 }).get("S1"), null);
+assert.equal(shotLifts({ finish: { grain: 0.5, vignette: 0.5, lift: false } }, (s) => s, { measure: () => 10 }).get("S1"), null);
+assert.equal(shotLifts({}, (s) => s, { measure: () => 10 }).get("S1") !== null, true, "the finish is on by default, its lift too");
+const darkClip = join(mkdtempSync(join(tmpdir(), "cozyclay-p12-clip-")), "dark.mp4");
+execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=0x202020:s=64x64:d=1:r=8", "-pix_fmt", "yuv420p", darkClip]);
+assert.ok(clipLuma(darkClip) < 45);
 
 // 6. the final resolution: chosen at the launch, asked of video_render_clips in the finish turn
 const root = mkdtempSync(join(tmpdir(), "cozyclay-p12-"));

@@ -7,6 +7,7 @@ import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs"
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
 import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames } from "./overlay-composite.mjs";
+import { shotLifts } from "./exposure-lift.mjs";
 
 function parseLoudnormJson(stderrText) {
 	const matches = stderrText.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/g);
@@ -113,9 +114,11 @@ export function masterEpisode({
 	mkdirSync(scratch, { recursive: true });
 	try {
 		const segFiles = [];
+		const lifts = shotLifts(timeline, (shot) => join(paths.clipsDir, `${shot}.mp4`));
 		for (const seg of segments) {
 			const clipPath = join(paths.clipsDir, `${seg.shot}.mp4`);
-			const vf = buildSegmentFilters(seg, timeline, { width, height, fps });
+			const lift = isGraphicSegment(seg) ? null : lifts.get(seg.shot);
+			const vf = [lift, buildSegmentFilters(seg, timeline, { width, height, fps })].filter(Boolean).join(",");
 			const outSeg = join(scratch, `${seg.id}.mp4`);
 			execFileSync("ffmpeg", [
 				"-y", "-v", "error", ...(isGraphicSegment(seg) ? graphicSegmentInput(seg, { width, height, fps }) : ["-i", clipPath]),

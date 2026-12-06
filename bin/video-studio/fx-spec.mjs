@@ -48,12 +48,12 @@ export function canonicalTransition(raw) {
 }
 
 export const FINISH_DEFAULT = Object.freeze({ grain: 0.5, vignette: 0.5 });
-/** The film finish: on by default, `finish: false` for none, `{ grain, vignette }` (0..1) to tune. */
+/** The film finish: on by default, `finish: false` for none (the pictures as drawn, no exposure lift either), `{ grain, vignette }` (0..1) to tune, `lift: false` to keep dark shots dark. */
 export function compileFinish(raw) {
 	if (raw === false || raw === null || norm(raw) === "off") return null;
 	const given = raw && typeof raw === "object" ? raw : {};
 	const level = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? clamp(Number(v), 0, 1) : d);
-	const out = { grain: level(given.grain, FINISH_DEFAULT.grain), vignette: level(given.vignette, FINISH_DEFAULT.vignette) };
+	const out = { grain: level(given.grain, FINISH_DEFAULT.grain), vignette: level(given.vignette, FINISH_DEFAULT.vignette), ...(given.lift === false ? { lift: false } : {}) };
 	return out.grain === 0 && out.vignette === 0 ? null : out;
 }
 

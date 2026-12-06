@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 
 /** Mean luma (0-255) under which a shot reads as a dark video; a night or concert mood still sits above it. */
-export const DARK_LUMA = 62;
+export const DARK_LUMA = 80;
 
 /** The mean luma (0-255) of a PNG picture. */
 export function meanLuma(png) {
@@ -19,7 +19,7 @@ export function exposureIssues(frames, { measure = meanLuma } = {}) {
 	for (const { id, png } of frames) {
 		const luma = Math.round(measure(png));
 		if (luma >= DARK_LUMA) continue;
-		issues.push(`${id} est trop sombre (luminosité moyenne ${luma}/255, au moins ${DARK_LUMA} ; vise 90 à 130) : relève stage.lighting.exposure (1 à 1,3) et ambient (0,5 à 0,7), et éclaire le sujet de face ou de trois quarts (une lumière dont la portée l'atteint) ; garde le contraste avec les couleurs, pas avec le noir`);
+		issues.push(`${id} est trop sombre (luminosité moyenne ${luma}/255, au moins ${DARK_LUMA} ; vise 100 à 130) : relève stage.lighting.exposure (1,2 à 1,4) et ambient (0,7 à 0,9), éclaircis les murs et le sol s'ils sont sombres, et éclaire le sujet de face ou de trois quarts (une lumière dont la portée l'atteint) ; garde le contraste avec les couleurs, pas avec le noir`);
 	}
 	return issues;
 }
