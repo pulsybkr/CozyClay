@@ -4,6 +4,7 @@
 // conversation, so nothing may rely on what an earlier turn said.
 import { MIN_SET_OBJECTS } from "./set-quality.mjs";
 import { FACES } from "./cast-skins.mjs";
+import { longFinishNote, longPlanRules, longScriptRequest } from "./director-long.mjs";
 
 const sec = (frames) => (frames / 24).toFixed(1).replace(".", ",");
 const quote = (text) => (text ? ` « ${text} »` : "");
@@ -21,10 +22,11 @@ function shotLine(shot, { frames = false } = {}) {
 	return `- ${shot.id} (${range}${framing}) — ${shot.subject || "?"} : ${shot.action || "?"}${quote(shot.words)}`;
 }
 
-export function setupMessage({ slug, videoId, idea, aspect, voice }) {
+export function setupMessage({ slug, videoId, idea, aspect, voice, format = "short", targetSec = null }) {
+	const long = format === "long" && targetSec > 0, length = long ? `, targetSec: ${targetSec}` : "";
 	const create = videoId
-		? `video_create_episode { slug: "${slug}", videoId: "${videoId}", aspect: "${aspect}", voice: "${voice}" }.`
-		: `Écris le script de narration à partir de cette idée :${quote(idea)}. 6 à 10 phrases courtes, à dire à voix haute, avec une accroche et une chute. Puis video_create_episode { slug: "${slug}", title, lang, aspect: "${aspect}", voice: "${voice}", script }.`;
+		? `video_create_episode { slug: "${slug}", videoId: "${videoId}", aspect: "${aspect}", voice: "${voice}"${length} }.`
+		: `${long ? longScriptRequest({ idea, targetSec }) : `Écris le script de narration à partir de cette idée :${quote(idea)}. 6 à 10 phrases courtes, à dire à voix haute, avec une accroche et une chute.`} Puis video_create_episode { slug: "${slug}", title, lang, aspect: "${aspect}", voice: "${voice}"${length}, script }.`;
 	return `${header("préparation")} Prépare l'épisode « ${slug} » (${aspect}). Une seule étape dans ce tour : ne construis aucun décor et n'anime rien.
 1. ${create}
 2. video_voice { slug: "${slug}" }.
@@ -34,19 +36,19 @@ export function setupMessage({ slug, videoId, idea, aspect, voice }) {
      cast : les personnages présents (nom court, âge, taille relative, couleur de tenue). light : l'ambiance lumineuse voulue.
    - Pour chaque plan : subject = le nom d'un personnage du cast, action = une action physique visible (verbe + main, objet ou direction : « pose le sac sur la chaise », « tend la tasse à Marc »), jamais seulement « réagir » ou « hocher la tête ». Deux plans qui se suivent n'ont pas le même cadrage (size, view).
    - Le découpage (edit) : chaque coupe (edit.at) tombe au début d'une phrase de la narration, jamais au milieu (« Même avec un | compliment » est une coupe ratée) ; aucun plan de moins de 1,2 s : une phrase très courte reste dans le plan d'avant ou d'après.
-   - Des actions que l'animation sait jouer. ${GESTURES}
+   - Des actions que l'animation sait jouer. ${GESTURES}${long ? `\n${longPlanRules({ slug, targetSec })}` : ""}
    - Les visages : pour chaque plan, faces = { "<nom>": "<expression>" } pour chaque personnage visible, d'après ce qu'il ressent à ce moment de l'histoire ; « a > b » change d'expression au milieu du plan, « a+b » les mêle. Expressions : ${FACES.join(", ")}. Varie-les avec l'histoire, pas neutral partout.
 4. video_cast { slug: "${slug}" } : les personnages en figures anime, une fois. D'abord browse (hairSets, tops, bottoms, shoes, avec gender), puis characters = une recette par personnage du cast, d'après son apparence (coiffure, couleur des cheveux, peau, tenue). Regarde les portraits rendus et refais un personnage qui ne ressemble pas. S'il répond vroid_unavailable, passe.
 5. video_sync_scene { slug: "${slug}" }.
 Termine en listant les décors (nom et une phrase) et les personnages, puis une section « Bible : » que chaque décor suivra (ils seront construits séparément) : style visuel et palette de l'épisode, heure et saison, et pour chaque personnage son apparence exacte (âge, taille, silhouette, couleurs de tenue) et sa façon de bouger.`;
 }
 
-export function buildMessage({ slug, set, k, n, shots, otherNames, bible }) {
+export function buildMessage({ slug, set, k, n, shots, otherNames, bible, actsNote = "" }) {
 	const others = otherNames.length ? ` (${otherNames.map((name) => `« ${name} »`).join(", ")})` : "";
 	return `${header(`décor ${k}/${n} · construction`)} Décor « ${set.name} ». Commence par run_action scene.switch { sceneId: "${set.sceneId}" }.
 Le lieu : ${set.environment || "(décris-le toi-même à partir des plans ci-dessous)"}
 Personnages : ${set.cast || "ceux des plans ci-dessous"}. Lumière voulue : ${set.light || "à ton choix, contrastée"}.${bibleLine(bible)}Plans de ce décor :
-${shots.map((shot) => shotLine(shot)).join("\n")}
+${shots.map((shot) => shotLine(shot)).join("\n")}${actsNote}
 Construis ce lieu en détail, comme un vrai plateau de tournage :
 - Avant tout : décide la disposition du lieu (ce qu'il y a contre chaque mur, au centre, au fond), puis construis-la.
 - Lieu fermé : sol, murs, plafond, portes et fenêtres avec quelque chose derrière. Extérieur : sol qui déborde largement, ciel et horizon (stage.applyLighting d'abord, puis l'HDR builtin:overcast-field), bâtiments, arbres ou haies au fond. Aucun vide dans l'angle d'un des plans ci-dessus.
@@ -60,10 +62,10 @@ N'anime rien et ne cadre rien dans ce tour. ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;
 }
 
-export function shootMessage({ slug, set, k, n, shots, frameCount, bible }) {
+export function shootMessage({ slug, set, k, n, shots, frameCount, bible, actsNote = "", motionNote = "" }) {
 	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
 1. Anime-le en un seul appel à l'outil motion, sur toute sa durée (${frameCount} images à 24 fps, ${sec(frameCount)} s), avec les personnages là où ils sont et les objets du décor ; chaque personnage y porte son nom de la bible (« Noé », pas « person1 ») :
-${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}
+${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${motionNote}
    Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».
 2. Cadre ensuite chaque plan sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.
 3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides. Corrige-les avec frame_shot et relance-le une fois.
@@ -83,12 +85,12 @@ Ensuite seulement : video_save_project, video_stills { slug: "${slug}" } (les pl
 ${KEEP_STUDIO}`;
 }
 
-export function finishMessage({ slug }) {
+export function finishMessage({ slug, long = false }) {
 	return `${header("finitions")} Son et export de « ${slug} ».
 1. Bruitages : video_sfx_library pour voir les sons en cache, puis écris le son de l'épisode : video_sfx { slug: "${slug}", dry: true, sound: { clips: { <nom>: { prompt, duration } }, events: [{ at: "w:<n° de mot>", clip, gain }], ambiences: { <id du décor>: { clip, gain: 0.12 } } } } avec une ambiance par décor et 4 à 8 bruits sur les actions visibles (porte, pas, vaisselle, sac posé…), puis le même appel sans dry. Les bruits doivent s'entendre nettement sous la voix : gain 0,7 à 1 pour un bruit d'action, 0,2 à 0,3 pour une ambiance ; jamais moins de 0,5 pour un bruit.
 2. video_mixcheck { slug: "${slug}", marginDb: 3 } ; si une fenêtre parlée est signalée, baisse seulement le bruit fautif (de 0,1 à 0,2) et recommence ; ne baisse pas les autres.
 3. video_render_clips { slug: "${slug}" }, puis video_subtitles { slug: "${slug}" }, puis video_master { slug: "${slug}" } : trois appels d'outil directs, un à la fois, jamais dans script (le rendu dure plusieurs minutes et script coupe à 2 minutes).
-Donne le chemin du MP4 final.`;
+Donne le chemin du MP4 final.${long ? longFinishNote() : ""}`;
 }
 
 const FIX_WHAT = {

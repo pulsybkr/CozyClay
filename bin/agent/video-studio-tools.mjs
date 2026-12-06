@@ -1,6 +1,7 @@
 // Studio WebUI Agent tools for the full CozyClay 3D Video Studio workflow (videoId -> voice -> plan -> 3D sets -> animate -> SFX -> MP4).
 import { existsSync, readFileSync } from "node:fs";
 import { createEpisode, readEpisode, writeEpisode } from "../video-studio/episode.mjs";
+import { mergePlanFields } from "../video-studio/plan-merge.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../video-studio/plan.mjs";
 import { syncEpisodeScene } from "../video-studio/sync-scene.mjs";
@@ -48,9 +49,11 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				aspect: { type: "string", enum: ["9:16", "16:9"] },
 				voice: { type: "string", description: "'hugo' (default) or 'lea' or ElevenLabs voiceId" },
 				script: { type: "array", items: { type: "string" }, description: "Narration beat lines (optional when videoId is given)" },
+				targetSec: { type: "number", description: "Target length in seconds. Over 120 s the episode is long form (acts, many sets and cuts); omit for a short" },
+				format: { type: "string", enum: ["short", "long"], description: "'long' alone means a 6-minute target" },
 			},
 			[],
-			async ({ slug, videoId, title, lang, aspect, voice, script }) => {
+			async ({ slug, videoId, title, lang, aspect, voice, script, targetSec, format }) => {
 				let t = title || "", l = lang || "fr", s = script ?? [];
 				if (videoId && (!Array.isArray(s) || !s.length)) {
 					const imp = await importProposalFromNouveau({ videoId });
@@ -59,9 +62,9 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				const resolvedSlug = slug || (videoId ? String(videoId).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-") : "");
 				const { episode, paths } = createEpisode({
 					rootDir, slug: resolvedSlug, title: t, topic: t, lang: l, aspect: aspect || "9:16",
-					videoId: videoId ?? null, voice: voice ? { voiceId: voice } : null, script: s,
+					videoId: videoId ?? null, voice: voice ? { voiceId: voice } : null, script: s, targetSec, format,
 				});
-				return { ok: true, slug: episode.slug, title: episode.title, lang: episode.lang, aspect: episode.aspect, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length, script: episode.script, episodeFile: paths.episodeFile };
+				return { ok: true, slug: episode.slug, title: episode.title, lang: episode.lang, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length, script: episode.script, episodeFile: paths.episodeFile };
 			},
 		),
 
@@ -92,13 +95,17 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				shots: { type: "array", items: { type: "object" } },
 				edit: { type: "array", items: { type: "object" } },
 				fx: { type: "array", items: { type: "object" } },
+				acts: { type: "array", items: { type: "object" }, description: "Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on, in edit order" },
+				merge: { type: "boolean", description: "Add to what the episode already holds (sets by id, shots and acts by id, edit and fx appended) instead of replacing: plan a long episode act by act" },
 				lead: { type: "integer" },
 				tail: { type: "number" },
 			},
 			["slug"],
-			async ({ slug, sets, shots, edit, fx, lead, tail }) => {
-				if (sets || shots || edit || fx || lead !== undefined || tail !== undefined) {
+			async ({ slug, sets, shots, edit, fx, acts, merge, lead, tail }) => {
+				if (sets || shots || edit || fx || acts || lead !== undefined || tail !== undefined) {
 					const { episode } = readEpisode(slug, { rootDir });
+					({ sets, shots, edit, fx, acts } = mergePlanFields(episode, { sets, shots, edit, fx, acts }, merge === true));
+					if (acts) episode.acts = acts;
 					if (sets) episode.sets = sets;
 					if (shots) episode.shots = shots;
 					if (edit) episode.edit = edit;
@@ -107,6 +114,8 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 					if (tail !== undefined) episode.tail = tail;
 					writeEpisode(slug, episode, { rootDir });
 				}
+				const { episode: planned } = readEpisode(slug, { rootDir });
+				if (merge === true && !planned.edit?.length && !planned.shots?.length) return { ok: true, slug, saved: true, note: "Plan saved: add shots and edit cues to compile the timeline." };
 				const { timeline } = planEpisode({ slug, rootDir });
 				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, segmentCount: timeline.segments.length, pace: timeline.pace };
 			},

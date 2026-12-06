@@ -24,6 +24,11 @@ focused request per turn, each headed `[Réalisateur · …]`, in this order:
    shot, then `video_check_shots`).
 3. **revue du storyboard** (one correction pass), then **finitions** (sound, mixcheck, clips, subtitles, master) when MP4 is on.
 
+Long form: `video_direct { idea, targetSec: 360 }` (or `format: "long"`; over 120 s counts as long) makes a 5-15 minute video.
+The script is written in acts on the seven-beat What If formula (about 2.7 words/s), `video_plan { merge: true, acts: [{ id,
+title, beat, fromShot }], sets, shots, edit }` is called act by act, a place revisited in a later act is the same set, the
+voice is synthesized in chunks, and the pace audit scales (opening 27+ cuts/min, median ~2.7 s, holds up to 12 s).
+
 Do exactly the step you are given and finish with `video_save_project`. Never call `video_dress_set`,
 `video_sync_scene` or `video_animate_shot` inside a step: they reopen the project under you (every later command answers
 `STALE_SCENE`). After each turn the director measures the saved project (≥ 15 objects, a shell not copied from another

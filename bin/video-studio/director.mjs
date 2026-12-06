@@ -15,6 +15,8 @@ import { episodePaths, normalizeAspect } from "./episode.mjs";
 import { episodeFacts, gate, openFixes, readJson, setOrder, setView } from "./director-gate.mjs";
 import { readVideoSettings, stepAgent } from "./settings.mjs";
 import { buildMessage, finishMessage, fixMessage, reviewMessage, setupMessage, shootMessage } from "./director-messages.mjs";
+import { actsContext, ensureEpisodeLength, motionBlocksNote } from "./director-long.mjs";
+import { normalizeLength } from "./length.mjs";
 
 const MAX_FIXES = 1;
 // A tab that has not asked for its next step for this long has let its lane go (closed tab): another may take it.
@@ -45,15 +47,15 @@ function freeSlug(base, rootDir) {
 	return `${base}-${Date.now().toString(36)}`;
 }
 
-/** startDirector({ videoId?, idea?, slug?, aspect, voice, mp4, lanes? }) -> the new director state (status running, one setup step). */
-export function startDirector({ rootDir, videoId = null, idea = null, slug = null, aspect = "9:16", voice = "hugo", mp4 = true, lanes = 1 } = {}) {
+/** startDirector({ videoId?, idea?, slug?, aspect, voice, mp4, lanes?, targetSec?, format? }) -> the new director state (status running, one setup step). targetSec over 120 (or format "long") makes a long episode (length.mjs). */
+export function startDirector({ rootDir, videoId = null, idea = null, slug = null, aspect = "9:16", voice = "hugo", mp4 = true, lanes = 1, targetSec = null, format = null } = {}) {
 	const cleanId = videoId ? String(videoId).trim() : null;
 	const cleanIdea = idea ? String(idea).trim() : null;
 	if (!cleanId && !cleanIdea) throw new Error("Donne un videoId (:8005) ou une idée de vidéo.");
 	const base = slugify(slug) || slugify(cleanId) || slugify(cleanIdea) || `video-${Date.now().toString(36)}`;
 	const state = {
 		version: 1, slug: freeSlug(base, rootDir), status: "running", createdAt: new Date().toISOString(),
-		input: { videoId: cleanId, idea: cleanIdea, aspect: normalizeAspect(aspect), voice: String(voice || "hugo"), mp4: mp4 !== false, lanes: Number(lanes) === 2 ? 2 : 1 },
+		input: { videoId: cleanId, idea: cleanIdea, ...normalizeLength({ format, targetSec }), aspect: normalizeAspect(aspect), voice: String(voice || "hugo"), mp4: mp4 !== false, lanes: Number(lanes) === 2 ? 2 : 1 },
 		steps: [{ id: "setup", kind: "setup" }], index: 0, pending: null, notes: [], helped: [],
 	};
 	writeDirector(state, rootDir);
@@ -87,12 +89,13 @@ export function stepMessage(state, step, facts) {
 	const { slug } = state;
 	if (step.kind === "setup") return setupMessage({ slug, ...state.input });
 	if (step.kind === "review") return reviewMessage({ slug, sets: openFixes(facts) });
-	if (step.kind === "finish") return finishMessage({ slug });
+	if (step.kind === "finish") return finishMessage({ slug, long: state.input.format === "long" });
 	const order = setOrder(facts.timeline);
 	const view = setView(facts, step.set);
 	const common = { slug, set: view.set, k: order.indexOf(step.set) + 1, n: order.length, shots: view.shots, bible: state.bible ?? null };
-	if (step.kind === "build") return buildMessage({ ...common, otherNames: order.filter((id) => id !== step.set).map((id) => facts.timeline.sets?.[id]?.name || id) });
-	return shootMessage({ ...common, frameCount: view.frameCount });
+	const acts = actsContext(facts.timeline, step.set, view.shots);
+	if (step.kind === "build") return buildMessage({ ...common, actsNote: acts.text, otherNames: order.filter((id) => id !== step.set).map((id) => facts.timeline.sets?.[id]?.name || id) });
+	return shootMessage({ ...common, frameCount: view.frameCount, actsNote: acts.text, motionNote: motionBlocksNote(acts.blocks, view.shots) });
 }
 
 const LABELS = { setup: "Préparation (script, voix, plan, scènes)", build: "construction", shoot: "animation et caméras", review: "Revue des plans", finish: "Son et export MP4" };
@@ -162,6 +165,8 @@ export function nextDirectorStep({ slug, rootDir, retry = false, reply = null, t
 	if (!force && leased(state.owner, tab)) return { busy: true, slug, lanes: state.input.lanes ?? 1 };
 	if (tab) state.owner = { tab, at: new Date().toISOString() };
 	state.status = "running";
+	// The director's own length wins over what the agent typed into video_create_episode (director-long.mjs).
+	if (state.pending && state.steps[state.index]?.kind === "setup") ensureEpisodeLength(state.input, slug, rootDir);
 	const facts = episodeFacts(slug, rootDir);
 	if (state.pending && retry) {
 		const step = state.steps[state.index];

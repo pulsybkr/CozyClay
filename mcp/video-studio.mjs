@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
+import { mergePlanFields } from "../bin/video-studio/plan-merge.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
@@ -47,10 +48,12 @@ export function videoStudioTools({ tool, text }) {
 					voice: z.string().optional().describe("Voice preset ('hugo', 'lea') or ElevenLabs voiceId"),
 					script: z.union([z.string(), z.array(z.string())]).optional(),
 					defaultSet: z.string().optional(),
+					targetSec: z.number().min(5).max(1800).optional().describe("Target length in seconds; over 120 s the episode is long form (acts, many sets and cuts). Omit for a short"),
+					format: z.enum(["short", "long"]).optional().describe("'long' alone means a 6-minute target"),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, title, topic, lang, aspect, fps, videoId, voice, script, defaultSet, rootDir }) => {
+			async ({ slug, title, topic, lang, aspect, fps, videoId, voice, script, defaultSet, targetSec, format, rootDir }) => {
 				try {
 					let resolvedTitle = title || "", resolvedLang = lang || "fr", resolvedScript = script ?? [];
 					if (videoId && (!script || (Array.isArray(script) && !script.length))) {
@@ -61,10 +64,10 @@ export function videoStudioTools({ tool, text }) {
 					}
 					const { episode, paths } = createEpisode({
 						rootDir, slug, title: resolvedTitle, topic: topic || resolvedTitle, lang: resolvedLang,
-						aspect: aspect || "9:16", fps: fps ?? 24, videoId: videoId ?? null, defaultSet: defaultSet || "main",
+						aspect: aspect || "9:16", fps: fps ?? 24, videoId: videoId ?? null, defaultSet: defaultSet || "main", targetSec, format,
 						voice: voice ? { voiceId: voice } : null, script: resolvedScript,
 					});
-					return text(JSON.stringify({ ok: true, slug: episode.slug, episodeFile: paths.episodeFile, title: episode.title, lang: episode.lang, aspect: episode.aspect, fps: episode.fps, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length }, null, 2));
+					return text(JSON.stringify({ ok: true, slug: episode.slug, episodeFile: paths.episodeFile, title: episode.title, lang: episode.lang, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, fps: episode.fps, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length }, null, 2));
 				} catch (error) { return errResult("video_create_episode", error); }
 			},
 		),
@@ -106,15 +109,19 @@ export function videoStudioTools({ tool, text }) {
 					shots: z.array(z.record(z.string(), z.unknown())).optional(),
 					edit: z.array(z.record(z.string(), z.unknown())).optional(),
 					fx: z.array(z.record(z.string(), z.unknown())).optional(),
+					acts: z.array(z.record(z.string(), z.unknown())).optional().describe("Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on"),
+					merge: z.boolean().optional().describe("Add to what the episode holds instead of replacing it (plan a long episode act by act)"),
 					lead: z.number().int().min(0).max(24).optional(),
 					tail: z.number().min(0).max(5).optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, sets, shots, edit, fx, lead, tail, rootDir }) => {
+			async ({ slug, sets, shots, edit, fx, acts, merge, lead, tail, rootDir }) => {
 				try {
-					if (sets || shots || edit || fx || lead !== undefined || tail !== undefined) {
+					if (sets || shots || edit || fx || acts || lead !== undefined || tail !== undefined) {
 						const { episode } = readEpisode(slug, { rootDir });
+						({ sets, shots, edit, fx, acts } = mergePlanFields(episode, { sets, shots, edit, fx, acts }, merge === true));
+						if (acts) episode.acts = acts;
 						if (sets) episode.sets = sets;
 						if (shots) episode.shots = shots;
 						if (edit) episode.edit = edit;
@@ -123,12 +130,16 @@ export function videoStudioTools({ tool, text }) {
 						if (tail !== undefined) episode.tail = tail;
 						writeEpisode(slug, episode, { rootDir });
 					}
+					const { episode: held } = readEpisode(slug, { rootDir });
+					if (merge === true && !held.edit?.length && !held.shots?.length) return text(JSON.stringify({ ok: true, slug, saved: true, note: "Plan saved: add shots and edit cues to compile the timeline." }));
 					const { timeline, paths } = planEpisode({ slug, rootDir });
 					return text(JSON.stringify({
 						ok: true, slug: timeline.slug, timelineFile: paths.timelineFile, shotlistFile: paths.shotlistFile,
 						aspect: timeline.aspect, fps: timeline.fps, durationSec: timeline.durationSec, totalFrames: timeline.totalFrames,
 						shotCount: timeline.shots.length, segmentCount: timeline.segments.length, fxCount: timeline.fx.length, pace: timeline.pace,
-						segments: timeline.segments.map((s) => ({ id: s.id, shot: s.shot, set: s.set, startSec: s.startSec, endSec: s.endSec, durationSec: s.durationSec, size: s.size, view: s.view, move: s.move, reverse: s.reverse, cue: s.cue })),
+						acts: timeline.acts.map(({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets }) => ({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets })),
+						// a long episode has hundreds of segments: the list stays in shotlist.md past 60
+						segments: timeline.segments.length > 60 ? undefined : timeline.segments.map((s) => ({ id: s.id, shot: s.shot, set: s.set, startSec: s.startSec, endSec: s.endSec, durationSec: s.durationSec, size: s.size, view: s.view, move: s.move, reverse: s.reverse, cue: s.cue })),
 					}, null, 2));
 				} catch (error) { return errResult("video_plan", error); }
 			},

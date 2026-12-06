@@ -11,10 +11,16 @@ import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
 import { remoteRender, renderOnModal } from "./render-remote.mjs";
 
+// a set's objects and stage serialized once, not once per shot (a long episode has hundreds of shots over a few dozen scenes)
+const sceneJson = new WeakMap();
+const sceneBase = (scene) => {
+	if (!sceneJson.has(scene)) sceneJson.set(scene, createHash("sha256").update(JSON.stringify({ objects: scene.objects ?? [], stage: scene.stage ?? {} })).digest("hex"));
+	return sceneJson.get(scene);
+};
+
 function clipHash(scene, shotRow, output, fps, mock) {
 	return createHash("sha256").update(JSON.stringify({
-		objects: scene.objects ?? [],
-		stage: scene.stage ?? {},
+		scene: sceneBase(scene),
 		cameraKeys: shotRow?.cameraKeys ?? [],
 		startFrame: shotRow?.startFrame ?? 0,
 		endFrame: shotRow?.endFrame ?? 0,
@@ -88,16 +94,19 @@ export async function renderEpisodeClips({
 	}
 
 	const toRender = tasks.filter((t) => !t.cached);
+	// the manifest is saved after each clip: a render of hundreds of shots that is cut off resumes from the clips already made
+	const saveManifest = () => writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 	let remote = null;
 	if (toRender.length && mock) {
 		for (const task of toRender) {
 			renderMockClip(task.outMp4, { width: output.width, height: output.height, fps, frameCount: task.frameCount, shotId: task.shot.id });
 			manifest.clips[task.shot.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider: "mock" };
+			saveManifest();
 		}
 	} else if (toRender.length) {
 		const captureOut = size === 1 ? null : output;
 		const clipTasks = toRender.map((task) => ({ ...task, id: task.shot.id, sceneId: task.scene.id }));
-		const made = (provider) => (task) => { manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider }; };
+		const made = (provider) => (task) => { manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider }; saveManifest(); };
 		let local = clipTasks;
 		if (remoteRender()) {
 			// cloud GPUs first (render-remote.mjs); what they could not make is drawn here
@@ -120,7 +129,7 @@ export async function renderEpisodeClips({
 		}
 	}
 
-	writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+	saveManifest();
 	return {
 		ok: true,
 		slug: paths.slug,

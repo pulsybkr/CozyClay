@@ -123,7 +123,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			const rawSlug = body.slug || (videoId ? `ep-${videoId.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}` : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")) || `ep-${Date.now().toString(36)}`;
 			const { episode } = createEpisode({
 				rootDir, slug: rawSlug.slice(0, 64), title, topic: title, lang,
-				aspect: body.aspect || "9:16", videoId, voice: body.voice ? { voiceId: body.voice } : null, script,
+				aspect: body.aspect || "9:16", videoId, voice: body.voice ? { voiceId: body.voice } : null, script, targetSec: body.targetSec, format: body.format,
 			});
 			json(res, 201, episodeDetail(episode.slug, rootDir));
 			return true;

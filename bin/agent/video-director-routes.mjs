@@ -1,6 +1,6 @@
 // HTTP routes of the video director (bin/video-studio/director.mjs) for the page that sends its steps as agent turns
 // (src/workflow/video-director-client.js):
-//   POST /agent/video/director/start { videoId?, idea?, slug?, aspect?, voice?, mp4?, lanes? } -> 201 { ok, slug, director }
+//   POST /agent/video/director/start { videoId?, idea?, slug?, aspect?, voice?, mp4?, lanes?, targetSec?, format? } -> 201 { ok, slug, director }
 //        (a videoId :8005 answers 404 for is refused at once: 500 { error })
 //   GET  /agent/video/episodes/<slug>/director        -> { ok, director } (null when none)
 //   POST /agent/video/episodes/<slug>/director/next { retry?, reply?, tab?, force? } -> { ok, done, step?, notes?, busy?, wait?, failed? }
@@ -47,7 +47,7 @@ export async function handleDirectorRoute(req, res, path, { rootDir, json, readB
 	if (path === "/agent/video/director/start" && req.method === "POST") {
 		const body = JSON.parse((await readBody()) || "{}");
 		await assertVideoFound(typeof body.videoId === "string" ? body.videoId.trim() : null);
-		const director = startDirector({ rootDir, videoId: body.videoId, idea: body.idea, slug: body.slug, aspect: body.aspect, voice: body.voice, mp4: body.mp4, lanes: body.lanes });
+		const director = startDirector({ rootDir, videoId: body.videoId, idea: body.idea, slug: body.slug, aspect: body.aspect, voice: body.voice, mp4: body.mp4, lanes: body.lanes, targetSec: body.targetSec, format: body.format });
 		json(res, 201, { ok: true, slug: director.slug, director });
 		return true;
 	}

@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseDotEnv } from "../agent/asset-library/env.mjs";
 import { ensureEpisodeDirs, readEpisode, scriptNarrationText, tokenizeScriptWords } from "./episode.mjs";
+import { splitNarration, synthesizeChunked, voiceChunkChars } from "./voice-chunks.mjs";
 
 const DEFAULT_NOUVEAU_URL = "http://127.0.0.1:8005";
 const SAMPLE_RATE = 44_100;
@@ -217,12 +218,25 @@ export async function generateEpisodeVoice({
 	let durationSec;
 	let provider = "mock";
 	let reused = false;
+	// a long script goes to the service chunk by chunk (voice-chunks.mjs)
+	const chunks = splitNarration(text.split("\n"), voiceChunkChars(env));
 
 	if (mock) {
 		const secPerWord = 0.34 / Math.max(0.8, effTempo);
 		durationSec = Number((tokens.length * secPerWord + 0.3).toFixed(3));
 		writeSilentWav(paths.voiceWav, durationSec);
 		words = realignWordsToScript(tokens, [], durationSec - 0.2, fps);
+	} else if (chunks.length > 1) {
+		if (!resolvedVideoId) throw new Error("A :8005 videoId is required for :8005 TTS (set source.videoId in episode.json or pass videoId, or use mock: true for offline dry-run).");
+		const { nouveauUrl } = loadVideoEnv(env);
+		provider = "nouveau-8005";
+		const synth = (chunkText) => synthesizeViaNouveau({ baseUrl: nouveauUrl, videoId: resolvedVideoId, text: chunkText, voiceId, modelId, speed, lang: episode.lang || "fr", force: true, fetchImpl });
+		const made = await synthesizeChunked({
+			chunks, paths, voiceKey: { voiceId, modelId, speed, videoId: resolvedVideoId }, effTempo, fps, synth,
+			tools: { transcodeToWav, probeDurationSec, writeSilentWav, realign: realignWordsToScript, tokenize: tokenizeScriptWords },
+		});
+		({ words, durationSec } = made);
+		reused = made.cachedChunks === chunks.length;
 	} else {
 		const cfg = loadVideoEnv(env);
 		if (!resolvedVideoId) {
@@ -247,7 +261,7 @@ export async function generateEpisodeVoice({
 	}
 
 	writeFileSync(paths.wordsFile, `${JSON.stringify(words, null, 2)}\n`, "utf8");
-	const meta = { signature: sig, provider, voiceId, modelId, tempo: effTempo, videoId: resolvedVideoId, reused, durationSec: Number(durationSec.toFixed(3)), fps };
+	const meta = { signature: sig, provider, voiceId, modelId, tempo: effTempo, videoId: resolvedVideoId, reused, durationSec: Number(durationSec.toFixed(3)), fps, ...(chunks.length > 1 && !mock ? { chunks: chunks.length } : {}) };
 	writeFileSync(paths.voiceMetaFile, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 	return { ok: true, cached: false, ...meta, wordCount: words.length, words };
 }

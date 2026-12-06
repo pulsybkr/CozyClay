@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { normalizeLength } from "./length.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -137,6 +138,8 @@ export function createEpisode({
 	voice = null,
 	script = [],
 	science = [],
+	format = null,
+	targetSec = null,
 } = {}) {
 	const paths = episodePaths(slug, { rootDir });
 	ensureEpisodeDirs(paths);
@@ -149,6 +152,7 @@ export function createEpisode({
 		title: title || topic || paths.slug,
 		topic: topic || title || "",
 		lang: cleanLang,
+		...normalizeLength({ format, targetSec }), // "short" (default) or "long" + targetSec: length.mjs
 		aspect: normAspect,
 		fps: cleanFps,
 		lead: DEFAULT_LEAD_FRAMES,
@@ -165,6 +169,7 @@ export function createEpisode({
 		script: normalizeScriptBeats(script),
 		science: Array.isArray(science) ? science : [],
 		sets: {},
+		acts: [],
 		shots: [],
 		edit: [],
 		fx: [],

@@ -8,6 +8,7 @@ import { assessSet } from "./set-quality.mjs";
 import { checksFile } from "./judge.mjs";
 import { plannedNames, readCast } from "./cast.mjs";
 import { isCastMember, unknownFaces } from "./cast-skins.mjs";
+import { longSetupIssues } from "./director-long.mjs";
 
 const MIN_ENVIRONMENT_CHARS = 40;
 
@@ -116,7 +117,7 @@ export function gate(step, facts, sentAt) {
 			if (text(meta?.environment).length < MIN_ENVIRONMENT_CHARS) issues.push(`sets.${id}.environment manque ou est trop court : décris le lieu concrètement (meubles, objets, matières, lumière)`);
 		}
 		if (!facts.hasProject) issues.push("le projet 3D n'existe pas : appelle video_sync_scene");
-		return [...issues, ...cutIssues(facts.timeline), ...castIssues(facts)];
+		return [...issues, ...cutIssues(facts.timeline), ...longSetupIssues(facts), ...castIssues(facts)];
 	}
 	if (step.kind === "finish") {
 		const fresh = existsSync(facts.paths.finalMp4) && (!sentAt || statSync(facts.paths.finalMp4).mtimeMs >= Date.parse(sentAt));

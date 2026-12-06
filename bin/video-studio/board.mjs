@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 
+const PAGE_TILES = 40;
 const STORYBOARD_PY = `
 import json, math, os, sys, textwrap
 from PIL import Image, ImageDraw, ImageFont
@@ -128,9 +129,12 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 	const missingStills = [...new Set(tiles.filter((t) => !existsSync(t.stillPath)).map((t) => t.shot))];
 	const summary = `${timeline.aspect} @ ${timeline.fps}fps · ${timeline.durationSec.toFixed(2)}s · ${timeline.segments.length} segs / ${timeline.shots.length} shots · ${timeline.pace?.cutsPerMin ?? 0} cuts/min`;
 
-	const stdout = execFileSync("python3", ["-c", STORYBOARD_PY], {
+	// a long episode's sheet is cut into pages of PAGE_TILES tiles (300 tiles in one image would be 30000 px tall, unreadable)
+	const pageFile = (n) => (n === 0 ? paths.storyboardFile : paths.storyboardFile.replace(/\.jpg$/, `-p${n + 1}.jpg`));
+	const pageCount = Math.ceil(tiles.length / PAGE_TILES);
+	const sheets = Array.from({ length: pageCount }, (_, n) => execFileSync("python3", ["-c", STORYBOARD_PY], {
 		input: JSON.stringify({
-			title: timeline.title,
+			title: pageCount > 1 ? `${timeline.title} — page ${n + 1}/${pageCount}` : timeline.title,
 			slug: timeline.slug,
 			aspect: timeline.aspect,
 			summary,
@@ -139,17 +143,18 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 			tileW,
 			tileH,
 			footerH,
-			tiles,
-			outPath: paths.storyboardFile,
+			tiles: tiles.slice(n * PAGE_TILES, (n + 1) * PAGE_TILES),
+			outPath: pageFile(n),
 		}),
 		encoding: "utf8",
 		stdio: ["pipe", "pipe", "pipe"],
-	});
-	const dims = JSON.parse(stdout.trim());
+	}));
+	const dims = JSON.parse(sheets[0].trim());
 	return {
 		ok: true,
 		slug: paths.slug,
 		storyboardFile: paths.storyboardFile,
+		...(pageCount > 1 ? { pages: Array.from({ length: pageCount }, (_, n) => pageFile(n)) } : {}),
 		mode,
 		...dims,
 		missingStills,

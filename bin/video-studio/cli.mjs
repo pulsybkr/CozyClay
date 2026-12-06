@@ -65,8 +65,10 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			videoId,
 			voice: flags.voice ? { voiceId: flags.voice } : null,
 			script,
+			targetSec: flags["target-sec"] ? Number(flags["target-sec"]) : null,
+			format: flags.format || null,
 		});
-		return { ok: true, slug: episode.slug, episodeFile: paths.episodeFile, beatCount: episode.script.length, aspect: episode.aspect, lang: episode.lang };
+		return { ok: true, slug: episode.slug, episodeFile: paths.episodeFile, beatCount: episode.script.length, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, lang: episode.lang };
 	}
 
 	if (cmd === "voice") {
@@ -217,7 +219,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 	return {
 		ok: true,
 		usage: [
-			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--video-id <id>] [--script ...|--script-file ...]",
+			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--target-sec N|--format long] [--video-id <id>] [--script ...|--script-file ...]",
 			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea] [--tempo 1.3] [--mock] [--force]",
 			"node bin/video-studio/cli.mjs plan <slug>",
 			"node bin/video-studio/cli.mjs sync <slug> [--reset-cameras] [--no-cast]",

@@ -15,11 +15,13 @@ export function createVideoDirectorTool({ fn, rootDir }) {
 			aspect: { type: "string", enum: ["9:16", "16:9"] },
 			voice: { type: "string", description: "'hugo' (default), 'lea' or an ElevenLabs voiceId" },
 			mp4: { type: "boolean", description: "Also mix the sound and export the final MP4 at the end (default true)" },
+			targetSec: { type: "number", description: "Target length in seconds. Over 120 s the video is long form (script in acts on the seven-beat formula, 8-20 sets, many cuts; 360 = 6 min). Omit for a short of 15-60 s" },
+			format: { type: "string", enum: ["short", "long"], description: "'long' alone means a 6-minute target" },
 		},
 		[],
-		async ({ videoId, idea, aspect, voice, mp4 }) => {
+		async ({ videoId, idea, aspect, voice, mp4, targetSec, format }) => {
 			await assertVideoFound(videoId ? String(videoId).trim() : null);
-			const director = startDirector({ rootDir, videoId, idea, aspect: aspect || "9:16", voice: voice || "hugo", mp4: mp4 !== false });
+			const director = startDirector({ rootDir, videoId, idea, aspect: aspect || "9:16", voice: voice || "hugo", mp4: mp4 !== false, targetSec, format });
 			emitVideoStudioEvent({ type: "director.start", slug: director.slug });
 			return {
 				ok: true,
