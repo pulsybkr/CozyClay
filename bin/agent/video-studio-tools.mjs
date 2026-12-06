@@ -88,7 +88,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_plan",
-			"Update sets, shots, edit cues, or fx in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed.",
+			"Update sets, shots, edit cues, fx, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed. A kind \"schematic\" shot is a pure graphic plate (overlays only, no set built).",
 			{
 				slug: { type: "string" },
 				sets: { type: "object" },
@@ -97,19 +97,21 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				fx: { type: "array", items: { type: "object" } },
 				acts: { type: "array", items: { type: "object" }, description: "Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on, in edit order" },
 				merge: { type: "boolean", description: "Add to what the episode already holds (sets by id, shots and acts by id, edit and fx appended) instead of replacing: plan a long episode act by act" },
+				overlays: { type: "array", items: { type: "object" } },
 				lead: { type: "integer" },
 				tail: { type: "number" },
 			},
 			["slug"],
-			async ({ slug, sets, shots, edit, fx, acts, merge, lead, tail }) => {
-				if (sets || shots || edit || fx || acts || lead !== undefined || tail !== undefined) {
+			async ({ slug, sets, shots, edit, fx, overlays, acts, merge, lead, tail }) => {
+				if (sets || shots || edit || fx || overlays || acts || lead !== undefined || tail !== undefined) {
 					const { episode } = readEpisode(slug, { rootDir });
-					({ sets, shots, edit, fx, acts } = mergePlanFields(episode, { sets, shots, edit, fx, acts }, merge === true));
+					({ sets, shots, edit, fx, overlays, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, acts }, merge === true));
 					if (acts) episode.acts = acts;
 					if (sets) episode.sets = sets;
 					if (shots) episode.shots = shots;
 					if (edit) episode.edit = edit;
 					if (fx) episode.fx = fx;
+					if (overlays) episode.overlays = overlays;
 					if (lead !== undefined) episode.lead = lead;
 					if (tail !== undefined) episode.tail = tail;
 					writeEpisode(slug, episode, { rootDir });
@@ -117,7 +119,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				const { episode: planned } = readEpisode(slug, { rootDir });
 				if (merge === true && !planned.edit?.length && !planned.shots?.length) return { ok: true, slug, saved: true, note: "Plan saved: add shots and edit cues to compile the timeline." };
 				const { timeline } = planEpisode({ slug, rootDir });
-				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, segmentCount: timeline.segments.length, pace: timeline.pace };
+				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, overlayCount: timeline.overlays.length, segmentCount: timeline.segments.length, pace: timeline.pace };
 			},
 		),
 

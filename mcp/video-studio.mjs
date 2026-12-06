@@ -111,21 +111,23 @@ export function videoStudioTools({ tool, text }) {
 					fx: z.array(z.record(z.string(), z.unknown())).optional(),
 					acts: z.array(z.record(z.string(), z.unknown())).optional().describe("Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on"),
 					merge: z.boolean().optional().describe("Add to what the episode holds instead of replacing it (plan a long episode act by act)"),
+					overlays: z.array(z.record(z.string(), z.unknown())).optional().describe("On-screen elements cued like edit cues: { type: title|chip|dial|gauge|tag|float|marquee|toast|rings|schematic, at, until?, dur?, position?, ...props }"),
 					lead: z.number().int().min(0).max(24).optional(),
 					tail: z.number().min(0).max(5).optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, sets, shots, edit, fx, acts, merge, lead, tail, rootDir }) => {
+			async ({ slug, sets, shots, edit, fx, overlays, acts, merge, lead, tail, rootDir }) => {
 				try {
-					if (sets || shots || edit || fx || acts || lead !== undefined || tail !== undefined) {
+					if (sets || shots || edit || fx || overlays || acts || lead !== undefined || tail !== undefined) {
 						const { episode } = readEpisode(slug, { rootDir });
-						({ sets, shots, edit, fx, acts } = mergePlanFields(episode, { sets, shots, edit, fx, acts }, merge === true));
+						({ sets, shots, edit, fx, overlays, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, acts }, merge === true));
 						if (acts) episode.acts = acts;
 						if (sets) episode.sets = sets;
 						if (shots) episode.shots = shots;
 						if (edit) episode.edit = edit;
 						if (fx) episode.fx = fx;
+						if (overlays) episode.overlays = overlays;
 						if (lead !== undefined) episode.lead = lead;
 						if (tail !== undefined) episode.tail = tail;
 						writeEpisode(slug, episode, { rootDir });
@@ -136,7 +138,7 @@ export function videoStudioTools({ tool, text }) {
 					return text(JSON.stringify({
 						ok: true, slug: timeline.slug, timelineFile: paths.timelineFile, shotlistFile: paths.shotlistFile,
 						aspect: timeline.aspect, fps: timeline.fps, durationSec: timeline.durationSec, totalFrames: timeline.totalFrames,
-						shotCount: timeline.shots.length, segmentCount: timeline.segments.length, fxCount: timeline.fx.length, pace: timeline.pace,
+						shotCount: timeline.shots.length, segmentCount: timeline.segments.length, fxCount: timeline.fx.length, overlayCount: timeline.overlays.length, pace: timeline.pace,
 						acts: timeline.acts.map(({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets }) => ({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets })),
 						// a long episode has hundreds of segments: the list stays in shotlist.md past 60
 						segments: timeline.segments.length > 60 ? undefined : timeline.segments.map((s) => ({ id: s.id, shot: s.shot, set: s.set, startSec: s.startSec, endSec: s.endSec, durationSec: s.durationSec, size: s.size, view: s.view, move: s.move, reverse: s.reverse, cue: s.cue })),

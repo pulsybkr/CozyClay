@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
+import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames, overlayEditArgs } from "./overlay-composite.mjs";
 
 const LOOK_FILTERS = Object.freeze({
 	flash_warm: "eq=saturation=1.18:contrast=1.06,colorbalance=rs=0.06:gs=0.02:bs=-0.05",
@@ -135,12 +136,13 @@ export function masterEpisode({
 	if (!segments.length) throw new Error(`Timeline for "${paths.slug}" has no segments.`);
 
 	for (const seg of segments) {
+		if (isGraphicSegment(seg)) continue; // drawn by the overlay layer over a plain base
 		const clipPath = join(paths.clipsDir, `${seg.shot}.mp4`);
 		if (!existsSync(clipPath)) throw new Error(`Rendered clip missing for shot "${seg.shot}" (${clipPath}). Run render first.`);
 	}
 	// the master keeps the clips' resolution (render-clips.mjs: 1080p, 2k or 4k), at least the format's own size
 	let { width, height } = aspectDimensions(timeline.aspect || "9:16");
-	for (const shot of new Set(segments.map((seg) => seg.shot))) {
+	for (const shot of new Set(segments.filter((seg) => !isGraphicSegment(seg)).map((seg) => seg.shot))) {
 		const clip = probeMp4(join(paths.clipsDir, `${shot}.mp4`));
 		if (clip.width * clip.height > width * height) ({ width, height } = clip);
 	}
@@ -151,6 +153,7 @@ export function masterEpisode({
 		subtitlesBurned = existsSync(paths.subtitlesFile);
 	}
 
+	const overlayFrames = loadOverlayFrames(paths, timeline); // the on-screen layer, drawn by video_render_clips / video_overlays
 	const scratch = join(tmpdir(), `cozyclay-master-${paths.slug}-${Date.now()}`);
 	mkdirSync(scratch, { recursive: true });
 	try {
@@ -161,7 +164,7 @@ export function masterEpisode({
 			const vf = buildSegmentFilters(seg, segFx, { width, height, fps });
 			const outSeg = join(scratch, `${seg.id}.mp4`);
 			execFileSync("ffmpeg", [
-				"-y", "-v", "error", "-i", clipPath,
+				"-y", "-v", "error", ...(isGraphicSegment(seg) ? graphicSegmentInput(seg, { width, height, fps }) : ["-i", clipPath]),
 				"-vf", vf,
 				"-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
 				outSeg,
@@ -172,9 +175,13 @@ export function masterEpisode({
 		const concatList = join(scratch, "concat.txt");
 		writeFileSync(concatList, `${segFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n")}\n`, "utf8");
 		const videoEdit = join(scratch, "video_edit.mp4");
+		const assFilter = `ass='${escapeFfmpegPath(paths.subtitlesFile)}'`;
 		execFileSync("ffmpeg", [
-			"-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList,
-			...(subtitlesBurned ? ["-vf", `ass='${escapeFfmpegPath(paths.subtitlesFile)}'`, "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"]),
+			"-y", "-v", "error",
+			...(overlayFrames
+				? [...overlayEditArgs({ concatList, manifest: overlayFrames, width, height, fps, finalFilter: subtitlesBurned ? assFilter : "null" }), "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p"]
+				: ["-f", "concat", "-safe", "0", "-i", concatList]),
+			...(overlayFrames ? [] : subtitlesBurned ? ["-vf", assFilter, "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"]),
 			videoEdit,
 		], { stdio: "pipe" });
 
@@ -215,6 +222,7 @@ export function masterEpisode({
 			loudness,
 			segmentCount: segments.length,
 			fxCount: (timeline.fx ?? []).length,
+			overlayCount: (timeline.overlays ?? []).length,
 			paceWarnings: timeline.pace?.warnings ?? [],
 			builtAt: new Date().toISOString(),
 		};

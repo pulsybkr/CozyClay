@@ -6,6 +6,7 @@ import { lengthProfile } from "./length.mjs";
 import { longPaceWarnings } from "./pace-long.mjs";
 import { normToken, normalizedWords, wordsBetween } from "./plan-words.mjs";
 import { kindFields } from "./shot-kind.mjs";
+import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
 
 /** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
 export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {} } = {}) {
@@ -204,6 +205,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 			set: String(item.entry.set ?? def.set ?? episode.defaultSet ?? "main"),
 			size: item.entry.size ?? def.size ?? null,
 			view: item.entry.view ?? def.view ?? null,
+			kind: item.entry.kind ?? def.kind ?? null, // "schematic" | "title": drawn by the overlay layer, no 3D clip
 			move: item.entry.move ?? def.move ?? null,
 			cue: item.cueLabel,
 			startFrame: item.startFrame,
@@ -223,6 +225,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 
 	const shotsById = new Map();
 	for (const seg of segments) {
+		if (isGraphicKind(seg.kind)) continue; // a pure-graphics shot has no 3D shot: the Studio, the stills and the clips skip it
 		const def = shotMap.get(seg.shot) ?? {};
 		const neededFrames = Math.max(seg.durationFrames, Math.ceil(seg.toSec * fps));
 		const existing = shotsById.get(seg.shot);
@@ -252,13 +255,14 @@ export function planEpisode({ slug, rootDir } = {}) {
 		};
 	});
 
+	const overlays = resolveOverlays(episode.overlays, words, { fps, shotStarts, totalFrames, segments });
 	const profile = lengthProfile(episode);
 	const acts = compileActs(episode.acts, segments, { fps });
 	const pace = auditPace(segments, { fps, profile, acts });
 	const timeline = {
 		schema: "cozyclay.timeline.v1", slug: paths.slug, title: episode.title || paths.slug,
 		lang: episode.lang || "fr", format: profile.format, targetSec: profile.targetSec, aspect: episode.aspect || "9:16", width, height, fps, totalFrames, durationSec,
-		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, acts, fx,
+		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, acts, fx, overlays,
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
 		pace,
 	};
