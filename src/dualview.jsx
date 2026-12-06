@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { withCutoutNormals } from "./cutout-normals.js";
 import { fitAspect } from "./shot-frame.js";
 import { updateVisibleViewOffsets } from "./viewport-visible-rect.js";
 import { applyCameraOptics } from "./camera-optics.js";
@@ -325,8 +326,7 @@ export function DualRender({ stageRef, mainRef, insetRef, shotPreviewRef, shotCa
 				edgePass.target.setSize(targetWidth, targetHeight);
 				edgePass.material.uniforms.texel.value.set(1 / targetWidth, 1 / targetHeight);
 				gl.setRenderTarget(edgePass.target);
-				gl.setScissorTest(false);
-				gl.setClearColor(0x000000, 0);
+				gl.setScissorTest(false); gl.setClearColor(0x000000, 0);
 				gl.clear(true, true, false);
 				scene.overrideMaterial = edgePass.normalMaterial;
 				// Editor chrome (grid, gizmo, pins) takes no ink: the override
@@ -353,7 +353,7 @@ export function DualRender({ stageRef, mainRef, insetRef, shotPreviewRef, shotCa
 						node.visible = false;
 					}
 				});
-				gl.render(scene, camera);
+				withCutoutNormals(scene, () => gl.render(scene, camera));
 				for (const node of cutouts) node.visible = true;
 				camera.layers.mask = inkMask;
 				scene.overrideMaterial = null;

@@ -29,6 +29,7 @@ import { shrinkGlb, generateFigure, catalogLines } from "../bin/video-studio/vro
 import { castKey, plannedNames } from "../bin/video-studio/cast.mjs";
 import { applyCastSkins, faceSteps, unknownFaces } from "../bin/video-studio/cast-skins.mjs";
 import { episodeFacts, gate } from "../bin/video-studio/director-gate.mjs";
+import { withCutoutNormals } from "../src/cutout-normals.js";
 
 let failures = 0;
 const expect = (name, condition, detail = "") => { console.log(`${condition ? "PASS" : "FAIL"} ${name}${condition ? "" : ` — ${detail}`}`); if (!condition) failures += 1; };
@@ -136,6 +137,23 @@ const facts = episodeFacts("ep1", root), setup = gate({ kind: "setup" }, facts, 
 expect("the setup asks for the missing figures and the unknown faces", /sans figure anime : Sami, Claire/.test(setup) && /expressions inconnues dans faces : frowny/.test(setup), setup);
 const shoot = gate({ kind: "shoot", set: "a" }, facts, null).join(" | ");
 expect("the shoot asks for a cast name on a nameless character", /char-b ne porte aucun nom du cast/.test(shoot), shoot);
+
+// a mesh cut out by its texture (a VRoid top's hidden hem) gets, in the line prepass only, a normal material that drops
+// the same pixels; a plain mesh keeps the scene's override; both are put back after
+{
+	const map = new THREE.Texture();
+	const cut = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial({ map, alphaTest: 0.45 }));
+	const plain = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
+	const scene = new THREE.Scene().add(cut, plain);
+	const [cutMaterial, plainMaterial] = [cut.material, plain.material];
+	let during = null;
+	withCutoutNormals(scene, () => { during = [cut.material, plain.material]; });
+	const shader = { uniforms: {}, fragmentShader: "void main() {\n}" };
+	during[0].onBeforeCompile(shader);
+	expect("a cut-out mesh draws its normals through its own texture", during[0].isMeshNormalMaterial && during[0].allowOverride === false && shader.uniforms.cutMap.value === map && shader.uniforms.cutAt.value === 0.45 && /discard/.test(shader.fragmentShader), shader.fragmentShader);
+	expect("a plain mesh keeps the override", during[1] === plainMaterial);
+	expect("the materials are put back", cut.material === cutMaterial && plain.material === plainMaterial);
+}
 
 console.log(failures ? `FAIL ${failures}` : "PASS all");
 process.exit(failures ? 1 : 0);

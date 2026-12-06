@@ -10,6 +10,7 @@
 // WebGLTextures.js) to tone-map and encode in the material, as it does on the canvas, so a finished frame gets the
 // viewport's tone curve, its untouched sky and its fog instead of the unmapped light a plain render target holds.
 import * as THREE from "three";
+import { withCutoutNormals } from "./cutout-normals.js";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { GIZMO_LAYER, POSER_LAYER } from "./dualview.jsx";
 // The surface layer (the shader chunk patch, installed when that module loads) is stage-finish-surface.js.
@@ -189,7 +190,8 @@ export function createFinish() {
 			renderer.shadowMap.autoUpdate = false;
 			renderer.setClearColor(0x000000, 0);
 			renderer.setRenderTarget(prepass);
-			renderer.render(scene, camera);
+			// a mesh cut out by its texture leaves no normals where it is not drawn: no outline round its cut-away part
+			withCutoutNormals(scene, () => renderer.render(scene, camera));
 			if (lines.length) {
 				scene.overrideMaterial = depthOnly;
 				renderer.setRenderTarget(marks);
