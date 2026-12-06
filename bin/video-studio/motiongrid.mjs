@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
+import { sampleFraming } from "./clip-frames.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 
 const GRID_PY = `
@@ -57,30 +58,6 @@ for idx, fr in enumerate(frames):
 sheet.save(cfg["outPath"], "JPEG", quality=90)
 print(json.dumps({"width": sheet_w, "height": sheet_h, "frames": len(frames), "rows": rows, "cols": cols}))
 `;
-
-function lerp(a, b, t) { return a + (b - a) * t; }
-
-function sampleFraming(shotRow, frame) {
-	const keys = Array.isArray(shotRow?.cameraKeys) ? shotRow.cameraKeys : [];
-	if (!keys.length) return { pos: { x: 0, y: 1.5, z: 3.2 }, yaw: 0, pitch: -0.06, fovDeg: 42 };
-	if (keys.length === 1 || frame <= keys[0].frame) return keys[0].framing;
-	const last = keys[keys.length - 1];
-	if (frame >= last.frame) return last.framing;
-	for (let i = 1; i < keys.length; i += 1) {
-		const a = keys[i - 1], b = keys[i];
-		if (frame <= b.frame) {
-			const t = (frame - a.frame) / Math.max(1, b.frame - a.frame);
-			return {
-				pos: { x: lerp(a.framing.pos.x, b.framing.pos.x, t), y: lerp(a.framing.pos.y, b.framing.pos.y, t), z: lerp(a.framing.pos.z, b.framing.pos.z, t) },
-				yaw: lerp(a.framing.yaw, b.framing.yaw, t),
-				pitch: lerp(a.framing.pitch, b.framing.pitch, t),
-				rollDeg: lerp(a.framing.rollDeg ?? 0, b.framing.rollDeg ?? 0, t),
-				fovDeg: lerp(a.framing.fovDeg, b.framing.fovDeg, t),
-			};
-		}
-	}
-	return last.framing;
-}
 
 export function pickGridFrames(startFrame, endFrame, count = 6) {
 	const n = Math.max(2, Math.min(12, Math.round(count)));

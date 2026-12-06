@@ -8,30 +8,8 @@ import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
-
-function lerp(a, b, t) { return a + (b - a) * t; }
-
-function sampleFraming(shotRow, frame) {
-	const keys = Array.isArray(shotRow?.cameraKeys) ? shotRow.cameraKeys : [];
-	if (!keys.length) return { pos: { x: 0, y: 1.5, z: 3.2 }, yaw: 0, pitch: -0.06, fovDeg: 42 };
-	if (keys.length === 1 || frame <= keys[0].frame) return keys[0].framing;
-	const last = keys[keys.length - 1];
-	if (frame >= last.frame) return last.framing;
-	for (let i = 1; i < keys.length; i += 1) {
-		const a = keys[i - 1], b = keys[i];
-		if (frame <= b.frame) {
-			const t = (frame - a.frame) / Math.max(1, b.frame - a.frame);
-			return {
-				pos: { x: lerp(a.framing.pos.x, b.framing.pos.x, t), y: lerp(a.framing.pos.y, b.framing.pos.y, t), z: lerp(a.framing.pos.z, b.framing.pos.z, t) },
-				yaw: lerp(a.framing.yaw, b.framing.yaw, t),
-				pitch: lerp(a.framing.pitch, b.framing.pitch, t),
-				rollDeg: lerp(a.framing.rollDeg ?? 0, b.framing.rollDeg ?? 0, t),
-				fovDeg: lerp(a.framing.fovDeg, b.framing.fovDeg, t),
-			};
-		}
-	}
-	return last.framing;
-}
+import { renderClipTasks } from "./clip-frames.mjs";
+import { remoteRender, renderOnModal } from "./render-remote.mjs";
 
 function clipHash(scene, shotRow, output, fps, mock) {
 	return createHash("sha256").update(JSON.stringify({
@@ -44,17 +22,6 @@ function clipHash(scene, shotRow, output, fps, mock) {
 		fps,
 		mock,
 	})).digest("hex").slice(0, 16);
-}
-
-function encodePngSequence(framesDir, outMp4, fps) {
-	execFileSync("ffmpeg", [
-		"-y", "-v", "error",
-		"-framerate", String(fps),
-		"-i", join(framesDir, "f_%05d.png"),
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-		"-pix_fmt", "yuv420p", "-movflags", "+faststart",
-		outMp4,
-	], { stdio: "pipe" });
 }
 
 function renderMockClip(outMp4, { width, height, fps, frameCount, shotId }) {
@@ -118,38 +85,35 @@ export async function renderEpisodeClips({
 	}
 
 	const toRender = tasks.filter((t) => !t.cached);
+	let remote = null;
 	if (toRender.length && mock) {
 		for (const task of toRender) {
 			renderMockClip(task.outMp4, { width: output.width, height: output.height, fps, frameCount: task.frameCount, shotId: task.shot.id });
 			manifest.clips[task.shot.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider: "mock" };
 		}
 	} else if (toRender.length) {
-		const studio = await openHeadlessStudio({ studioUrl });
-		const scratch = join(tmpdir(), `cozyclay-clips-${paths.slug}-${Date.now()}`);
-		mkdirSync(scratch, { recursive: true });
-		try {
-			await studio.openProject(projectRaw);
-			let activeSceneId = null;
-			for (const task of toRender) {
-				if (activeSceneId !== task.scene.id) {
-					await studio.switchScene(task.scene.id);
-					activeSceneId = task.scene.id;
-				}
-				const shotDir = join(scratch, task.shot.id);
-				mkdirSync(shotDir, { recursive: true });
-				const captureOut = clampScale === 1 ? null : output;
-				for (let idx = 0; idx < task.frameCount; idx += 1) {
-					const f = task.startF + idx;
-					await studio.scrub(f, 20);
-					const png = await studio.captureFraming(sampleFraming(task.shotRow, f), captureOut);
-					writeFileSync(join(shotDir, `f_${String(idx).padStart(5, "0")}.png`), png);
-				}
-				encodePngSequence(shotDir, task.outMp4, fps);
-				manifest.clips[task.shot.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider: "cozyclay-headless" };
+		const captureOut = clampScale === 1 ? null : output;
+		const clipTasks = toRender.map((task) => ({ ...task, id: task.shot.id, sceneId: task.scene.id }));
+		const made = (provider) => (task) => { manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider }; };
+		let local = clipTasks;
+		if (remoteRender()) {
+			// cloud GPUs first (render-remote.mjs); what they could not make is drawn here
+			remote = await renderOnModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut });
+			const done = new Set(remote.done ?? []);
+			clipTasks.filter((task) => done.has(task.id)).forEach(made(`modal-${process.env.COZYCLAY_MODAL_GPU || "T4"}`));
+			local = clipTasks.filter((task) => !done.has(task.id));
+		}
+		if (local.length) {
+			const studio = await openHeadlessStudio({ studioUrl });
+			const scratch = join(tmpdir(), `cozyclay-clips-${paths.slug}-${Date.now()}`);
+			mkdirSync(scratch, { recursive: true });
+			try {
+				await studio.openProject(projectRaw);
+				await renderClipTasks(studio, local, { fps, captureOut, scratch, onClip: made("cozyclay-headless") });
+			} finally {
+				await studio.close();
+				rmSync(scratch, { recursive: true, force: true });
 			}
-		} finally {
-			await studio.close();
-			rmSync(scratch, { recursive: true, force: true });
 		}
 	}
 
@@ -162,6 +126,7 @@ export async function renderEpisodeClips({
 		height: output.height,
 		fps,
 		rendered: toRender.length,
+		...(remote ? { remote: { ok: remote.ok, failed: remote.failed, shares: remote.shares, ...(remote.error ? { error: remote.error } : {}) } } : {}),
 		cached: tasks.length - toRender.length,
 		clips: tasks.map((t) => ({ shot: t.shot.id, set: t.shot.set, frameCount: t.frameCount, path: t.outMp4, cached: t.cached })),
 	};
