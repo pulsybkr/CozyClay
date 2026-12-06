@@ -11,6 +11,8 @@ import { checksFile, judgeRichness, judgeStills, richnessIssues, verdictIssues }
 import { normalizeSizeKey } from "../video-studio/framing.mjs";
 import { declaredOpenAir, isOpenAir } from "../video-studio/open-air.mjs";
 import { exposureIssues } from "../video-studio/exposure.mjs";
+import { openHeadlessStudio } from "../video-studio/headless-studio.mjs";
+import { measureViews, viewFillIssues } from "../video-studio/view-fill.mjs";
 import { isFocusShot } from "../video-studio/shot-kind.mjs";
 import { stillOutput, stillTarget } from "../video-studio/stills.mjs";
 import { saveEpisodeFromLiveStudio } from "./video-studio-live-bridge.mjs";
@@ -87,6 +89,15 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 
 			const judged = await judgeStills(frames);
 			const { fix, notes } = verdictIssues(judged.verdicts);
+			// what each camera really sees, measured on rays (no judge): the bare wall and the void, with where they are
+			try {
+				// a set with almost nothing in it is the dressing check's business (set-quality.mjs), not a view to measure
+				const looked = (scene.objects ?? []).length < 5 ? [] : rows.filter((row) => !isFocusShot(planned.get(row.id)));
+				if (!looked.length) throw new Error("rien à mesurer");
+				fix.push(...viewFillIssues(await measureViews({ projectRaw: readFileSync(paths.projectFile, "utf8"), sceneId: scene.id, rows: looked, openStudio: openHeadlessStudio })));
+			} catch (error) {
+				notes.push(`mesure du vide indisponible (${error.message})`);
+			}
 			writeRecord(paths, scene.id, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, model: judged.model ?? null, verdicts: judged.verdicts, fix, notes });
 			return {
 				ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, issues: fix, notes,

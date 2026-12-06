@@ -13,6 +13,7 @@ import { openingIssues } from "../bin/video-studio/video-cues.mjs";
 import { joinPass } from "../bin/video-studio/master-fx.mjs";
 import { clipLuma, liftFilter, shotLifts } from "../bin/video-studio/exposure-lift.mjs";
 import { finishMessage, shootMessage } from "../bin/video-studio/director-messages.mjs";
+import { summarizeView, viewFillIssues } from "../bin/video-studio/view-fill.mjs";
 import { startDirector } from "../bin/video-studio/director.mjs";
 
 const png = (color) => execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=64x64`, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
@@ -65,6 +66,16 @@ assert.equal(shotLifts({}, (s) => s, { measure: () => 10 }).get("S1") !== null, 
 const darkClip = join(mkdtempSync(join(tmpdir(), "cozyclay-p12-clip-")), "dark.mp4");
 execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=0x202020:s=64x64:d=1:r=8", "-pix_fmt", "yuv420p", darkClip]);
 assert.ok(clipLuma(darkClip) < 45);
+
+// 5c. what a camera sees: shares by class, the bare wall located, floor and props are not "empty"
+const ray = (cls, x = 0, z = 0, d = 5) => ({ cls, d, x, z });
+const wallView = summarizeView({ rays: [...Array(7).fill(0).map((_, i) => ray("shell", i - 3, -8)), ray("floor"), ray("prop"), ray("character")] });
+assert.equal(wallView.shell, 0.7);
+assert.deepEqual(wallView.bare.x, [-3, 3]);
+const looks = viewFillIssues([{ id: "S3", summary: wallView }, { id: "S4", summary: summarizeView({ rays: [ray("floor"), ray("prop"), ray("prop"), ray("shell")] }) }]);
+assert.equal(looks.length, 1);
+assert.match(looks[0], /^S3 regarde surtout du mur nu, 70 %.*x -3 à 3, z -8 à -8/);
+assert.match(viewFillIssues([{ id: "S5", summary: summarizeView({ rays: [ray("void"), ray("void"), ray("shell"), ray("prop")] }) }])[0], /50 % de vide/);
 
 // 6. the final resolution: chosen at the launch, asked of video_render_clips in the finish turn
 const root = mkdtempSync(join(tmpdir(), "cozyclay-p12-"));
