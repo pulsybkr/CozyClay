@@ -85,7 +85,7 @@ ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}`;
 	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
 ${motion}
 ${camera}${broll ? `\n${broll}` : ""}
-3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides (un plan de coupe est jugé sur son focus). Corrige-les avec frame_shot (plans de scène) ou shot.setCameraRail (plans de coupe) et relance-le une fois.
+3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides (un plan de coupe est jugé sur son focus). Il mesure aussi ce que chaque caméra voit vraiment : un plan large ou moyen qui regarde surtout un mur nu ou du vide est signalé avec les coordonnées de la zone. Habille cette zone là où la caméra regarde (asset_library_search puis import, ou déplace un meuble contre ce mur), et ferme le décor de ce côté si on voit au-delà ; recadre seulement si l'habillage ne suffit pas. Corrige-les avec frame_shot (plans de scène) ou shot.setCameraRail (plans de coupe) et relance-le jusqu'à ce qu'il passe.
 ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;
 }

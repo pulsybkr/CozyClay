@@ -9,6 +9,7 @@ import { aspectDimensions, ensureEpisodeDirs, finalResolution, readEpisode, RESO
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
+import { holdRestPoses } from "./hold-pose.mjs";
 import { remoteRender, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
 
@@ -61,7 +62,10 @@ export async function renderEpisodeClips({
 	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });
 
 	const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
-	const projectRaw = readFileSync(paths.projectFile, "utf8");
+	let projectRaw = readFileSync(paths.projectFile, "utf8");
+	// a character at rest (the T) holds its last pose through the shots nobody animated (hold-pose.mjs)
+	const held = JSON.parse(projectRaw);
+	if (holdRestPoses(held)) { projectRaw = JSON.stringify(held); writeFileSync(paths.projectFile, projectRaw, "utf8"); }
 	const parsed = readProjectDocument(projectRaw);
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}).`);
 

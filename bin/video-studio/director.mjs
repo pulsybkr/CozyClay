@@ -19,6 +19,8 @@ import { actsContext, ensureEpisodeLength, motionBlocksNote } from "./director-l
 import { normalizeLength } from "./length.mjs";
 
 const MAX_FIXES = 1;
+// the shoot turn frames the cameras and then dresses what they see: one more correction than the other steps
+const maxFixes = (step) => (step.kind === "shoot" ? MAX_FIXES + 1 : MAX_FIXES);
 // A tab that has not asked for its next step for this long has let its lane go (closed tab): another may take it.
 export const LANE_LEASE_MS = 30 * 60_000;
 
@@ -135,8 +137,8 @@ export function settle(state, cursor, step, facts, reply) {
 	const unrealized = /Non réalis[ée]e?s?\s*:\s*([^\n]+)/i.exec(String(reply ?? ""));
 	if (unrealized) state.notes.push({ step: step.id, issues: [`non réalisé : ${unrealized[1].trim()}`] });
 	const issues = gate(step, facts, cursor.sentAt);
-	const chef = issues.length && cursor.fixes >= MAX_FIXES && !cursor.chef ? chefTakeover(step) : null;
-	if (!issues.length || (cursor.fixes >= MAX_FIXES && !chef)) return { issues };
+	const chef = issues.length && cursor.fixes >= maxFixes(step) && !cursor.chef ? chefTakeover(step) : null;
+	if (!issues.length || (cursor.fixes >= maxFixes(step) && !chef)) return { issues };
 	cursor.fixes += 1;
 	if (chef) cursor.chef = true;
 	cursor.sentAt = new Date().toISOString();

@@ -102,7 +102,11 @@ def probe() -> dict[str, Any]:
 
 
 # a frame costs ~0.43 s on a T4, most of it the page encoding its PNG on one thread: more CPUs do not help (measured)
-@app.function(image=image, gpu="T4", timeout=3600, scaledown_window=60, volumes={"/cache": volume})
+# at most this many GPUs at once, whatever the number of shares (COZYCLAY_MODAL_MAX_GPUS, default 10): the rest wait their turn
+MAX_GPUS = int(os.environ.get("COZYCLAY_MODAL_MAX_GPUS", "10"))
+
+
+@app.function(image=image, gpu="T4", timeout=3600, scaledown_window=60, volumes={"/cache": volume}, max_containers=MAX_GPUS)
 def render_share(project_key: str, share: dict[str, Any]) -> dict[str, Any]:
     t0 = time.time()
     flags, tried = _gpu_flags()

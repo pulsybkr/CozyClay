@@ -57,13 +57,13 @@ try {
 	assert.equal(helpDirectorStep({ slug, rootDir, tab: "C" }).busy, true);
 	assert.deepEqual(readDirector({ slug, rootDir }).helped, ["jardin"]);
 
-	// 4. The main lane does salon and rue (one correction each step), skips jardin, and waits for the helper.
+	// 4. The main lane does salon and rue (one correction each step, two for the shoot), skips jardin, and waits for the helper.
 	const mainIds = [];
-	for (let i = 0; i < 7; i += 1) {
+	for (let i = 0; i < 9; i += 1) {
 		const next = nextDirectorStep({ slug, rootDir, tab: "A" });
 		mainIds.push(next.wait ? "wait" : `${next.step.id}${next.step.fix ? "+fix" : ""}`);
 	}
-	assert.deepEqual(mainIds, ["build:salon+fix", "shoot:salon", "shoot:salon+fix", "build:rue", "build:rue+fix", "shoot:rue", "shoot:rue+fix"]);
+	assert.deepEqual(mainIds, ["build:salon+fix", "shoot:salon", "shoot:salon+fix", "shoot:salon+fix", "build:rue", "build:rue+fix", "shoot:rue", "shoot:rue+fix", "shoot:rue+fix"]);
 	assert.equal(nextDirectorStep({ slug, rootDir, tab: "A" }).wait, true, "the review waits for the helper's set");
 
 	// 5. While two lanes run, a tab's save writes only its open scene.
@@ -82,11 +82,11 @@ try {
 
 	// 6. The helper finishes jardin, finds nothing left; the main lane then reviews.
 	const helpIds = [];
-	for (let i = 0; i < 4; i += 1) {
+	for (let i = 0; i < 5; i += 1) {
 		const next = helpDirectorStep({ slug, rootDir, tab: "B" });
 		helpIds.push(next.done ? "done" : `${next.step.id}${next.step.fix ? "+fix" : ""}`);
 	}
-	assert.deepEqual(helpIds, ["build:jardin+fix", "shoot:jardin", "shoot:jardin+fix", "done"]);
+	assert.deepEqual(helpIds, ["build:jardin+fix", "shoot:jardin", "shoot:jardin+fix", "shoot:jardin+fix", "done"]);
 	assert.equal(readDirector({ slug, rootDir }).helper.opened, true, "and only once");
 	const review = nextDirectorStep({ slug, rootDir, tab: "A" });
 	assert.equal(review.step.id, "review");

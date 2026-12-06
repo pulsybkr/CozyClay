@@ -12,6 +12,7 @@ import { longSetupIssues } from "./director-long.mjs";
 import { declaredOpenAir } from "./open-air.mjs";
 import { isCharacterShot, kindIssues } from "./shot-kind.mjs";
 import { lightIssues } from "./director-light.mjs";
+import { roomIssues } from "./room-bounds.mjs";
 import { propIssues } from "./director-props.mjs";
 import { openingIssues } from "./video-cues.mjs";
 
@@ -73,7 +74,7 @@ function cameraIssues(shots) {
 	const issues = [];
 	const first = (shot) => shot.cameraKeys?.[0]?.framing;
 	shots.forEach((shot, i) => {
-		if (!first(shot)) { issues.push(`${shot.id} n'a pas de caméra`); return; }
+		if (!first(shot)) { if (!shot.camera?.mode || shot.camera.mode === "keys") issues.push(`${shot.id} n'a pas de caméra`); return; } // a rail or a follow camera has no keys
 		const prev = i > 0 ? first(shots[i - 1]) : null, cur = first(shot);
 		if (prev && Math.hypot(prev.pos.x - cur.pos.x, prev.pos.y - cur.pos.y, prev.pos.z - cur.pos.z) < 0.3 && Math.abs((prev.fovDeg ?? 0) - (cur.fovDeg ?? 0)) < 3) {
 			issues.push(`${shots[i - 1].id} et ${shot.id} ont le même cadrage : change l'angle, la focale ou le sujet de ${shot.id}`);
@@ -141,6 +142,7 @@ export function gate(step, facts, sentAt) {
 	if (nameless.length) issues.push(`${nameless.join(", ")} ne porte aucun nom du cast (${names.join(", ")}) : donne-lui le sien avec patch_elements character.subject, sinon il reste une figure sans visage`);
 	issues.push(...cameraIssues(view.scene.shotDocument?.shots ?? []));
 	issues.push(...propIssues(view.scene, view.shots));
+	if (view.set.open !== true) issues.push(...roomIssues(view.scene, view.scene.shotDocument?.shots ?? []));
 	return [...issues, ...checkIssues(facts, view.scene.id, sentAt, "video_check_shots n'a pas été lancé après le cadrage de ce décor : lance-le et corrige ce qu'il signale")];
 }
 

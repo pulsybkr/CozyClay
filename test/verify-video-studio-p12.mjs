@@ -14,6 +14,8 @@ import { joinPass } from "../bin/video-studio/master-fx.mjs";
 import { clipLuma, liftFilter, shotLifts } from "../bin/video-studio/exposure-lift.mjs";
 import { finishMessage, shootMessage } from "../bin/video-studio/director-messages.mjs";
 import { summarizeView, viewFillIssues } from "../bin/video-studio/view-fill.mjs";
+import { holdRestPoses } from "../bin/video-studio/hold-pose.mjs";
+import { roomBox, roomIssues } from "../bin/video-studio/room-bounds.mjs";
 import { startDirector } from "../bin/video-studio/director.mjs";
 
 const png = (color) => execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=64x64`, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
@@ -76,6 +78,31 @@ const looks = viewFillIssues([{ id: "S3", summary: wallView }, { id: "S4", summa
 assert.equal(looks.length, 1);
 assert.match(looks[0], /^S3 regarde surtout du mur nu, 70 %.*x -3 à 3, z -8 à -8/);
 assert.match(viewFillIssues([{ id: "S5", summary: summarizeView({ rays: [ray("void"), ray("void"), ray("shell"), ray("prop")] }) }])[0], /50 % de vide/);
+
+// 5d. a character at rest (the T) in a shot nobody animated holds the pose it had just before (hips included)
+const bones = ["Hips", "RightArm", "LeftArm"], AT_REST = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], ARMS_DOWN = [0, 0, 0, 1, 0, 0, 0.7, 0.7, 0, 0, 0.7, 0.7]; // a 90 degree turn of both arms
+const f32 = (text) => { const b = Buffer.from(text, "base64"); return [...new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))].map((v) => Math.round(v * 1000) / 1000); };
+const track = (rest) => { const rot = new Float32Array(rest.length * 12), hips = new Float32Array(rest.length * 3); rest.forEach((r, f) => { rot.set(r ? AT_REST : ARMS_DOWN, f * 12); hips.set([f, 0, 0], f * 3); }); return { frames: rest.length, bones, rot: Buffer.from(rot.buffer).toString("base64"), hips: Buffer.from(hips.buffer).toString("base64") }; };
+const takeOf = (raw) => ({ scenes: { scenes: [{ stage: { characters: [{ motionTake: { spec: { raw } } }] } }] } });
+const held = takeOf(track([true, true, false, false, true]));
+assert.equal(holdRestPoses(held), 3);
+const heldRaw = held.scenes.scenes[0].stage.characters[0].motionTake.spec.raw;
+assert.deepEqual(f32(heldRaw.hips), [2, 0, 0, 2, 0, 0, 2, 0, 0, 3, 0, 0, 3, 0, 0], "rest frames hold the hips of the frame before (the first span, the one after)");
+assert.deepEqual(f32(heldRaw.rot).slice(0, 12), f32(Buffer.from(new Float32Array(ARMS_DOWN).buffer).toString("base64")), "the opening T takes the first animated pose");
+assert.deepEqual(f32(heldRaw.rot).slice(48), f32(Buffer.from(new Float32Array(ARMS_DOWN).buffer).toString("base64")), "the closing T holds the last animated pose");
+assert.equal(holdRestPoses(takeOf(track([true, true]))), 0, "a take with no animated frame is left alone");
+assert.equal(holdRestPoses(takeOf(track([false, false]))), 0, "a take with no rest frame is left alone");
+
+// 5e. the room: a camera outside the walls is named, one inside is not, a ground slab is not a wall, a room far wider than its action is named
+const wall = (id, x, z, sx, sz, sy = 3) => ({ id, renderer: "cube", x, z, scaleX: sx, scaleZ: sz, scaleY: sy });
+const room = { objects: [wall("w1", 0, -4, 8, 0.2), wall("w2", 0, 4, 8, 0.2), wall("w3", -4, 0, 0.2, 8), wall("w4", 4, 0, 0.2, 8), wall("g", 0, 0, 80, 60, 0.02), { id: "t", renderer: "mesh", x: 1, z: 1 }], stage: { characters: [{ x: 0, z: 0 }] } };
+assert.deepEqual(roomBox(room), { x: [-4.1, 4.1], z: [-4.1, 4.1] });
+const cam = (id, x, z) => ({ id, cameraKeys: [{ framing: { pos: { x, y: 1.5, z } } }] });
+const outside = roomIssues(room, [cam("S1", 0, 6), cam("S2", 1, 2)]);
+assert.equal(outside.length, 1);
+assert.match(outside[0], /^S1 : la caméra \(x 0.0, z 6.0\) est hors du décor/);
+assert.equal(roomIssues({ objects: [wall("a", 0, 0, 2, 2)] }, [cam("S1", 9, 9)]).length, 0, "no room yet: nothing to measure");
+assert.match(roomIssues({ ...room, objects: [wall("w1", 0, -20, 40, 0.2), wall("w2", 0, 20, 40, 0.2), wall("w3", -20, 0, 0.2, 40), wall("w4", 20, 0, 0.2, 40), { id: "t", renderer: "mesh", x: 1, z: 1 }] }, [cam("S1", 1, 3), cam("S2", 0, 2), cam("S3", 2, 2)])[0], /décor fait 40 × 40 m/);
 
 // 6. the final resolution: chosen at the launch, asked of video_render_clips in the finish turn
 const root = mkdtempSync(join(tmpdir(), "cozyclay-p12-"));

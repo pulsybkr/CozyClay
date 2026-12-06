@@ -91,8 +91,8 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			const { fix, notes } = verdictIssues(judged.verdicts);
 			// what each camera really sees, measured on rays (no judge): the bare wall and the void, with where they are
 			try {
-				// a set with almost nothing in it is the dressing check's business (set-quality.mjs), not a view to measure
-				const looked = (scene.objects ?? []).length < 5 ? [] : rows.filter((row) => !isFocusShot(planned.get(row.id)));
+				// a close shot (MCU and tighter) shows a plain wall behind a face: only the wide and medium ones are measured. A set with almost nothing in it is the dressing check's business (set-quality.mjs), not a view to measure
+				const looked = (scene.objects ?? []).length < 5 ? [] : rows.filter((row) => !isFocusShot(planned.get(row.id)) && SIZE_ORDER.indexOf(normalizeSizeKey(planned.get(row.id)?.size)) <= SIZE_ORDER.indexOf("MS"));
 				if (!looked.length) throw new Error("rien à mesurer");
 				fix.push(...viewFillIssues(await measureViews({ projectRaw: readFileSync(paths.projectFile, "utf8"), sceneId: scene.id, rows: looked, openStudio: openHeadlessStudio })));
 			} catch (error) {
