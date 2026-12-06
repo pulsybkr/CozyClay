@@ -1,4 +1,4 @@
-// An episode's clips on cloud GPUs (modal_render.py): COZYCLAY_RENDER=modal sends render-clips.mjs's shots there. The
+// An episode's clips on cloud GPUs (modal_render.py): render-clips.mjs sends its shots there (COZYCLAY_RENDER=local keeps them on this machine). The
 // shots go out in shares, one GPU each: a scene's shots stay together (its figures load once per GPU) up to about
 // COZYCLAY_MODAL_FRAMES frames a share, a long scene split between GPUs. The clips come back to their usual files;
 // what Modal could not make is left to the local render.
@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 
 const WORKER = resolve(dirname(fileURLToPath(import.meta.url)), "modal_render.py");
 
-/** True when this render goes to Modal (COZYCLAY_RENDER=modal). */
-export const remoteRender = (env = process.env) => String(env.COZYCLAY_RENDER || "").toLowerCase() === "modal";
+/** True when this render goes to Modal: the default; COZYCLAY_RENDER=local draws the clips on this machine. */
+export const remoteRender = (env = process.env) => String(env.COZYCLAY_RENDER || "modal").toLowerCase() !== "local";
 
 /** Shares of `tasks` ({ id, sceneId, frameCount }, in render order): a scene's tasks together, at most ~maxFrames each. */
 export function planShares(tasks, maxFrames = 240) {

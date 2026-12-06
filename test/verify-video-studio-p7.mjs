@@ -21,7 +21,8 @@ const task = (id, sceneId, frameCount) => ({ id, sceneId, frameCount, startF: 0,
 // 2. the switch
 assert.equal(remoteRender({ COZYCLAY_RENDER: "modal" }), true);
 assert.equal(remoteRender({ COZYCLAY_RENDER: "MODAL" }), true);
-assert.equal(remoteRender({}), false);
+assert.equal(remoteRender({}), true, "Modal is the default");
+assert.equal(remoteRender({ COZYCLAY_RENDER: "local" }), false);
 
 // 3. the job sent to Modal, and the result read back (one share fails: its shots come back as failed)
 const dir = mkdtempSync(join(tmpdir(), "cozyclay-p7-"));
