@@ -1,5 +1,6 @@
 // Film-vocabulary camera framing math (9:16 portrait & 16:9 landscape, multi-character framing).
 import { FRAMING_PIVOT_Y, shotAspectRatio } from "../../src/shot.js";
+import { livelyMove } from "./camera-moves.mjs";
 
 const SIZE_DISTANCES = Object.freeze({
 	EWS: { dist: 7.5, fov: 50, targetY: 0 },
@@ -91,11 +92,13 @@ function firstHit(a, b, boxes) {
 /**
  * Derive start and end CozyClay camera framings from film vocabulary (size, view, move).
  * facingDeg: the subject's yaw (0 faces +Z, positive toward +X), so "front" sees the face and "back" the back.
+ * frames, seed: the shot's length and id (a handheld camera bakes its noise into keys from them).
+ * Returns { start, end, mid? }: mid = [{ t, framing }] between them, t a share of the shot (camera-moves.mjs).
  * obstacles: floor boxes { minX, maxX, minZ, maxZ } (walls) the camera stays in front of: it moves closer and widens.
  * focusExtent: the metres a B-roll shot's focus spans (a phone 0.15, a building 12): the sizes are tuned on a 1.8 m person,
  * so the camera distance and the aim's offsets scale with it (a phone's ECU stands 0.3 m off, a building's WS 25 m).
  */
-export function computeShotFraming({ size = "MS", view = "front", move = "static", target = { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, aspect = "9:16", groupSpan = 0, facingDeg = 0, obstacles = [], focusExtent = 0 } = {}) {
+export function computeShotFraming({ size = "MS", view = "front", move = "static", target = { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, aspect = "9:16", groupSpan = 0, facingDeg = 0, obstacles = [], focusExtent = 0, frames = 0, seed = "" } = {}) {
 	const sizeKey = normalizeSizeKey(size);
 	const viewKey = normalizeViewKey(view);
 	const moveKey = String(move || "static").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -135,5 +138,6 @@ export function computeShotFraming({ size = "MS", view = "front", move = "static
 	else if (moveKey === "tiltup" || moveKey === "craneup") end = makeFraming(baseDist, 0, 0.45, 0);
 	else if (moveKey === "tiltdown" || moveKey === "cranedown") end = makeFraming(baseDist, 0, -0.35, 0);
 	else if (moveKey === "handheld") end = makeFraming(baseDist * 0.96, 4, 0.06, 0);
-	return { start, end };
+	const lively = livelyMove(moveKey, { makeFraming, baseDist, start, end, frames, seed });
+	return lively ? { start: lively.start ?? start, end: lively.end, mid: lively.mid } : { start, end };
 }

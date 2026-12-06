@@ -114,6 +114,7 @@ try {
 		{ type: "chip", at: "soudain", dur: 1.5, label: "Redémarrage", icon: "bolt" },
 		{ type: "schematic", at: "G1", title: "Fig. 1", items: [{ k: "label", x: 0.5, y: 0.4, text: "Réseau" }] },
 	];
+	episode.finish = false; // exact colours below: the film finish (vignette, grain) is checked on its own after
 	writeEpisode("p10-overlays", episode, { rootDir: tmpRoot });
 	const { timeline } = planEpisode({ slug: "p10-overlays", rootDir: tmpRoot });
 	assert.deepEqual(timeline.shots.map((s) => s.id), ["S1", "S2"], "a graphics shot has no 3D clip to make");
@@ -138,6 +139,14 @@ try {
 	const [r, gr, b] = mean(paths.finalMp4, g.startSec + 0.2);
 	assert.ok(Math.abs(r - 135) < 10 && Math.abs(b - 21) < 10, `the half-red veil sits on the dark ground base 0F1B2B (${r},${gr},${b})`);
 	assert.ok(mean(paths.finalMp4, 0.5)[0] > 100, "the red veil of the mock overlay is on the title");
+	// with the film finish on: grain and vignette under the overlays (one pass), the veil still laid over the picture
+	writeEpisode("p10-overlays", { ...readEpisode("p10-overlays", { rootDir: tmpRoot }).episode, finish: { grain: 0.5, vignette: 0.5 } }, { rootDir: tmpRoot });
+	planEpisode({ slug: "p10-overlays", rootDir: tmpRoot });
+	const finished = masterEpisode({ slug: "p10-overlays", rootDir: tmpRoot, subtitles: false });
+	assert.deepEqual([finished.overlayCount, finished.finish?.grain], [3, 0.5]);
+	assert.ok(mean(paths.finalMp4, 0.5)[0] > 100, "the veil is over the finished picture");
+	writeEpisode("p10-overlays", { ...readEpisode("p10-overlays", { rootDir: tmpRoot }).episode, finish: false }, { rootDir: tmpRoot });
+	planEpisode({ slug: "p10-overlays", rootDir: tmpRoot });
 
 	// a stale overlay stream is refused rather than composited
 	const stale = readEpisode("p10-overlays", { rootDir: tmpRoot });

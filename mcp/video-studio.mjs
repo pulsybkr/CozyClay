@@ -102,7 +102,7 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Compile word-cued episode timeline and shotlist",
 				description:
-					"Optionally update sets, shots, edit cues, or fx in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
+					"Optionally update sets, shots, edit cues, fx, transitions, grades, finish (false: no film grain or vignette) or overlays in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					sets: z.record(z.string(), z.unknown()).optional(),
@@ -112,22 +112,28 @@ export function videoStudioTools({ tool, text }) {
 					acts: z.array(z.record(z.string(), z.unknown())).optional().describe("Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on"),
 					merge: z.boolean().optional().describe("Add to what the episode holds instead of replacing it (plan a long episode act by act)"),
 					overlays: z.array(z.record(z.string(), z.unknown())).optional().describe("On-screen elements cued like edit cues: { type: title|chip|dial|gauge|tag|float|marquee|toast|rings|schematic, at, until?, dur?, position?, ...props }"),
+					transitions: z.array(z.record(z.string(), z.unknown())).optional(),
+					grades: z.array(z.record(z.string(), z.unknown())).optional(),
+					finish: z.union([z.boolean(), z.record(z.string(), z.unknown())]).optional(),
 					lead: z.number().int().min(0).max(24).optional(),
 					tail: z.number().min(0).max(5).optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, sets, shots, edit, fx, overlays, acts, merge, lead, tail, rootDir }) => {
+			async ({ slug, sets, shots, edit, fx, overlays, transitions, grades, finish, acts, merge, lead, tail, rootDir }) => {
 				try {
-					if (sets || shots || edit || fx || overlays || acts || lead !== undefined || tail !== undefined) {
+					if (sets || shots || edit || fx || overlays || transitions || grades || finish !== undefined || acts || lead !== undefined || tail !== undefined) {
 						const { episode } = readEpisode(slug, { rootDir });
-						({ sets, shots, edit, fx, overlays, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, acts }, merge === true));
+						({ sets, shots, edit, fx, overlays, transitions, grades, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, transitions, grades, acts }, merge === true));
 						if (acts) episode.acts = acts;
 						if (sets) episode.sets = sets;
 						if (shots) episode.shots = shots;
 						if (edit) episode.edit = edit;
 						if (fx) episode.fx = fx;
 						if (overlays) episode.overlays = overlays;
+						if (transitions) episode.transitions = transitions;
+						if (grades) episode.grades = grades;
+						if (finish !== undefined) episode.finish = finish;
 						if (lead !== undefined) episode.lead = lead;
 						if (tail !== undefined) episode.tail = tail;
 						writeEpisode(slug, episode, { rootDir });

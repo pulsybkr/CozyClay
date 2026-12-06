@@ -88,7 +88,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_plan",
-			"Update sets, shots, edit cues, fx, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed. A kind \"schematic\" shot is a pure graphic plate (overlays only, no set built).",
+			"Update sets, shots, edit cues, fx, transitions, grades, finish, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed. A kind \"schematic\" shot is a pure graphic plate (overlays only, no set built). fx: [{ at, type: flash|impact|shake|zoom_punch|crash_zoom|push_in|handheld|slowmo|speed_ramp|freeze|glitch|vhs, durationFrames?, strength?, rate? }]; transitions: [{ at: \"S4\", kind: whip|dip_black|dip_white|flash|smash_zoom|glitch|vhs, frames?, dir? }] (a hard cut is the default); grades: [{ look: power|turn|night|flashback|dread|warm|cold|noir|neon, shots: [ids] or from/to cues, strength? }]; finish: false switches the film grain and vignette off; shots[].effects: [{ preset, at: frames into the shot, durationFrames?, target?, pos? }] particle cues.",
 			{
 				slug: { type: "string" },
 				sets: { type: "object" },
@@ -98,20 +98,26 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				acts: { type: "array", items: { type: "object" }, description: "Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on, in edit order" },
 				merge: { type: "boolean", description: "Add to what the episode already holds (sets by id, shots and acts by id, edit and fx appended) instead of replacing: plan a long episode act by act" },
 				overlays: { type: "array", items: { type: "object" } },
+				transitions: { type: "array", items: { type: "object" } },
+				grades: { type: "array", items: { type: "object" } },
+				finish: { description: "false: no grain or vignette; or { grain: 0..1, vignette: 0..1 }" },
 				lead: { type: "integer" },
 				tail: { type: "number" },
 			},
 			["slug"],
-			async ({ slug, sets, shots, edit, fx, overlays, acts, merge, lead, tail }) => {
-				if (sets || shots || edit || fx || overlays || acts || lead !== undefined || tail !== undefined) {
+			async ({ slug, sets, shots, edit, fx, overlays, transitions, grades, finish, acts, merge, lead, tail }) => {
+				if (sets || shots || edit || fx || overlays || transitions || grades || finish !== undefined || acts || lead !== undefined || tail !== undefined) {
 					const { episode } = readEpisode(slug, { rootDir });
-					({ sets, shots, edit, fx, overlays, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, acts }, merge === true));
+					({ sets, shots, edit, fx, overlays, transitions, grades, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, transitions, grades, acts }, merge === true));
 					if (acts) episode.acts = acts;
 					if (sets) episode.sets = sets;
 					if (shots) episode.shots = shots;
 					if (edit) episode.edit = edit;
 					if (fx) episode.fx = fx;
 					if (overlays) episode.overlays = overlays;
+					if (transitions) episode.transitions = transitions;
+					if (grades) episode.grades = grades;
+					if (finish !== undefined) episode.finish = finish;
 					if (lead !== undefined) episode.lead = lead;
 					if (tail !== undefined) episode.tail = tail;
 					writeEpisode(slug, episode, { rootDir });

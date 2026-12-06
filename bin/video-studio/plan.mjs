@@ -1,5 +1,6 @@
 // Word-cued timeline compiler, pace/anti-monotony auditor, and shotlist generator.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { compileFxPlan, fxShotlistLines } from "./fx-spec.mjs";
 import { aspectDimensions, DEFAULT_FPS, DEFAULT_LEAD_FRAMES, DEFAULT_TAIL_SEC, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { compileActs, renderActsMarkdown } from "./acts.mjs";
 import { lengthProfile } from "./length.mjs";
@@ -130,9 +131,7 @@ function renderShotlistMarkdown(timeline) {
 			return `| ${seg.id} | ${seg.shot} | ${seg.set} | ${seg.startSec.toFixed(2)}–${seg.endSec.toFixed(2)}s | ${seg.durationSec.toFixed(2)}s | ${framing} | \`${seg.cue}\` | ${spoken} |`;
 		}),
 	];
-	if (timeline.fx.length) {
-		lines.push("", "## Post-FX Cues", "", ...timeline.fx.map((fx) => `- \`f:${fx.frame}\` (${fx.sec.toFixed(2)}s) **${fx.type}**${fx.durationFrames ? ` (${fx.durationFrames}f)` : ""} ← \`${fx.cue}\``));
-	}
+	lines.push(...fxShotlistLines(timeline));
 	if (timeline.pace.warnings.length) {
 		lines.push("", "## Pace & Framing Warnings", "", ...timeline.pace.warnings.map((w) => `- ⚠ ${w}`));
 	}
@@ -244,25 +243,22 @@ export function planEpisode({ slug, rootDir } = {}) {
 		}
 	}
 
-	const fx = (Array.isArray(episode.fx) ? episode.fx : []).map((item, idx) => {
-		const frame = resolveCue(item.at, words, { fps, prevFrame: 0, lead: 0, shotStarts });
-		return {
-			id: `fx${String(idx + 1).padStart(2, "0")}`, type: String(item.type || "flash"), cue: String(item.at ?? "start"),
-			frame, sec: Number((frame / fps).toFixed(3)),
-			durationFrames: Number.isFinite(Number(item.durationFrames)) ? Number(item.durationFrames) : (item.type === "flash" ? 2 : 6),
-			...(item.strength !== undefined ? { strength: Number(item.strength) } : {}),
-			...(item.color ? { color: String(item.color) } : {}),
-		};
-	});
+	// editing effects, transitions, grades, the film finish and particle cues (fx-spec.mjs)
+	const fxPlan = compileFxPlan({ episode, segments, resolved, shotMap, fps, totalFrames, resolveFrame: (cue) => resolveCue(cue, words, { fps, prevFrame: 0, lead: 0, shotStarts }) });
+	for (const shot of shotsById.values()) {
+		const effects = fxPlan.particles.filter((p) => p.shot === shot.id);
+		if (effects.length) shot.effects = effects;
+	}
 
 	const overlays = resolveOverlays(episode.overlays, words, { fps, shotStarts, totalFrames, segments });
 	const profile = lengthProfile(episode);
 	const acts = compileActs(episode.acts, segments, { fps });
 	const pace = auditPace(segments, { fps, profile, acts });
+	pace.warnings.push(...fxPlan.warnings);
 	const timeline = {
 		schema: "cozyclay.timeline.v1", slug: paths.slug, title: episode.title || paths.slug,
 		lang: episode.lang || "fr", format: profile.format, targetSec: profile.targetSec, aspect: episode.aspect || "9:16", width, height, fps, totalFrames, durationSec,
-		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, acts, fx, overlays,
+		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, acts, fx: fxPlan.fx, transitions: fxPlan.transitions, grades: fxPlan.grades, finish: fxPlan.finish, particles: fxPlan.particles, overlays,
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
 		pace,
 	};

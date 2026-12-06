@@ -63,10 +63,13 @@ function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
 		}
 		if (!cameraKeys) {
 			const { target, groupSpan, facingDeg } = sceneTarget(scene, shot.subject);
-			const { start, end } = computeShotFraming({ size: shot.size, view: shot.view, move: shot.move, target, aspect, groupSpan, facingDeg, obstacles: wallBoxes(scene) });
-			cameraKeys = start === end
-				? [{ frame: startFrame, framing: start }]
-				: [{ frame: startFrame, framing: start }, { frame: endFrame, framing: end }];
+			const { start, end, mid = [] } = computeShotFraming({ size: shot.size, view: shot.view, move: shot.move, target, aspect, groupSpan, facingDeg, obstacles: wallBoxes(scene), frames: len, seed: shot.id });
+			cameraKeys = [{ frame: startFrame, framing: start }];
+			for (const m of mid) {
+				const frame = startFrame + Math.round(m.t * (len - 1));
+				if (frame > cameraKeys.at(-1).frame && frame < endFrame) cameraKeys.push({ frame, framing: m.framing });
+			}
+			if (cameraKeys.length > 1 || start !== end) cameraKeys.push({ frame: endFrame, framing: end });
 		}
 
 		syncedShots.push({

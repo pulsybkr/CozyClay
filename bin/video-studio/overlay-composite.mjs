@@ -32,21 +32,24 @@ export function loadOverlayFrames(paths, timeline) {
 }
 
 /**
- * ffmpeg args (inputs, filter graph, output map) that read the concat list, lay each overlay run over it at its start
- * time and finish with `finalFilter` (the ASS burn, or "null"). The caller adds the encoder args and the output file.
- * Frames drawn at another size than the master's are scaled to it.
+ * The ffmpeg inputs (numbered from `first`) and filter chains that lay each overlay run over the stream `from` at its start
+ * time; `last` is the label of the result. Frames drawn at another size than the master's are scaled to it.
  */
-export function overlayEditArgs({ concatList, manifest, width, height, fps, finalFilter = "null" }) {
-	const inputs = ["-f", "concat", "-safe", "0", "-i", concatList];
-	const chains = [];
-	let last = "0:v";
+export function overlayChains(manifest, { width, height, fps, first = 1, from = "0:v" }) {
+	const inputs = [], chains = [];
+	let last = from;
 	manifest.runs.forEach((run, i) => {
 		inputs.push("-framerate", String(fps), "-start_number", "1", "-i", join(run.dir, "%05d.png"));
 		const scale = manifest.width !== width || manifest.height !== height ? `scale=${width}:${height}:flags=bicubic,` : "";
-		chains.push(`[${i + 1}:v]format=rgba,${scale}setpts=PTS+${(run.start / fps).toFixed(5)}/TB[o${i}]`);
-		chains.push(`[${last}][o${i}]overlay=format=auto:eof_action=pass:repeatlast=0[v${i}]`);
-		last = `v${i}`;
+		chains.push(`[${first + i}:v]format=rgba,${scale}setpts=PTS+${(run.start / fps).toFixed(5)}/TB[o${i}]`);
+		chains.push(`[${last}][o${i}]overlay=format=auto:eof_action=pass:repeatlast=0[ov${i}]`);
+		last = `ov${i}`;
 	});
-	chains.push(`[${last}]${finalFilter}[vout]`);
-	return [...inputs, "-filter_complex", chains.join(";"), "-map", "[vout]"];
+	return { inputs, chains, last };
+}
+
+/** ffmpeg args (inputs, graph, map) that read the concat list, lay the overlays over it and end with `finalFilter`. */
+export function overlayEditArgs({ concatList, manifest, width, height, fps, finalFilter = "null" }) {
+	const { inputs, chains, last } = overlayChains(manifest, { width, height, fps });
+	return ["-f", "concat", "-safe", "0", "-i", concatList, ...inputs, "-filter_complex", [...chains, `[${last}]${finalFilter}[vout]`].join(";"), "-map", "[vout]"];
 }

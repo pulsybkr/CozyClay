@@ -1,6 +1,6 @@
 // video_plan { merge: true }: a long episode is planned act by act, one call per act, instead of one call carrying 150+ shots.
-// What a call sends is added to what episode.json already holds: sets by id, shots and acts by id, edit cues, fx and
-// overlays appended (a cue already there, same shot at the same moment, is not doubled). Without merge, video_plan replaces as before.
+// What a call sends is added to what episode.json already holds: sets by id, shots and acts by id, edit cues, fx,
+// overlays, transitions and grades appended (a cue already there, same shot at the same moment, is not doubled). Without merge, video_plan replaces as before.
 const byId = (current, incoming) => {
 	const out = [...(current ?? [])];
 	for (const item of incoming) {
@@ -15,9 +15,9 @@ const appended = (current, incoming, key) => {
 	return [...(current ?? []), ...incoming.filter((item) => !seen.has(key(item)))];
 };
 
-/** { sets, shots, edit, fx, overlays, acts } as video_plan should store them: the caller's own (merge false) or merged onto the episode's (merge true). */
-export function mergePlanFields(episode, { sets, shots, edit, fx, overlays, acts }, merge) {
-	if (!merge) return { sets, shots, edit, fx, overlays, acts };
+/** { sets, shots, edit, fx, overlays, transitions, grades, acts } as video_plan should store them: the caller's own (merge false) or merged onto the episode's (merge true). */
+export function mergePlanFields(episode, { sets, shots, edit, fx, overlays, transitions, grades, acts }, merge) {
+	if (!merge) return { sets, shots, edit, fx, overlays, transitions, grades, acts };
 	const cue = (entry) => `${entry?.shot}@${entry?.at ?? entry?.atWord ?? entry?.time ?? entry?.atSec ?? entry?.frame ?? ""}`;
 	return {
 		sets: sets ? { ...(episode.sets ?? {}), ...sets } : sets,
@@ -25,6 +25,8 @@ export function mergePlanFields(episode, { sets, shots, edit, fx, overlays, acts
 		edit: edit ? appended(episode.edit, edit, cue) : edit,
 		fx: fx ? appended(episode.fx, fx, (item) => JSON.stringify(item)) : fx,
 		overlays: overlays ? appended(episode.overlays, overlays, (item) => JSON.stringify(item)) : overlays,
+		transitions: transitions ? appended(episode.transitions, transitions, (item) => JSON.stringify(item)) : transitions,
+		grades: grades ? appended(episode.grades, grades, (item) => JSON.stringify(item)) : grades,
 		acts: acts ? byId(episode.acts, acts) : acts,
 	};
 }

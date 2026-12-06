@@ -11,6 +11,7 @@ export default [
 			"**/node_modules/**",
 			"public/**",
 			"mcp/runtime/**",
+			".claude/**", // agents' worktrees: copies of the repo, not its code
 		],
 	},
 	{
