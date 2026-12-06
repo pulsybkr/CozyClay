@@ -219,6 +219,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 			shotsById.set(seg.shot, {
 				id: seg.shot, set: seg.set, size: seg.size, view: seg.view, move: seg.move,
 				subject: def.subject ?? null, action: def.action ?? null,
+				...(def.faces && typeof def.faces === "object" ? { faces: def.faces } : {}), // { <name>: "nervous > shy" }: the cast's expressions (cast-skins.mjs)
 				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
 			});
 		} else {

@@ -7,7 +7,8 @@
 // Two lanes (« 2 décors en parallèle »): the tab that starts the director runs the main lane and opens a second Studio
 // tab (?videoHelper=<slug>) that runs the helping lane (director-help.mjs) with its own Agent box. Each tab is known to
 // the server by a tab id kept in sessionStorage (a reload keeps it); a step marked reload first opens the saved project
-// in this tab, so the sets the other tab made are there. The helping lane's status is kept per tab (sessionStorage).
+// in this tab, so the sets the other tab made are there. A step marked cast first puts the episode's anime figures and
+// faces on the characters (dressCast), then opens the project again. The helping lane's status is kept per tab (sessionStorage).
 import { studioAgent, watchStudioAgent } from "./agent-bus.js";
 
 const STORAGE_KEY = "cozyclay.video.director";
@@ -85,6 +86,20 @@ async function reopenProject(slug, sceneId) {
 	await sleep(SETTLE_MS); // the Agent box reads the opened document's identity (host, epoch) before the turn goes
 }
 
+/**
+ * The cast's figures onto this tab's characters (a step marked cast): the live project goes into the episode file first, so
+ * nothing made since the last save is lost, then the server puts each figure and the plan's faces on it. True: it changed.
+ */
+async function dressCast(slug) {
+	const project = globalThis.window?.__cozyclayProject;
+	if (!project?.export) return false;
+	const at = `/agent/video/episodes/${encodeURIComponent(slug)}`, detail = await fetch(at).then(r => r.json()).catch(() => null);
+	const text = await project.export(detail?.title || slug);
+	const saved = await fetch(`${at}/project`, { method: "PUT", headers: { "content-type": "application/json" }, body: typeof text === "string" ? text : JSON.stringify(text) });
+	if (!saved.ok) throw new Error("Le projet n'a pas pu être enregistré avant la pose des personnages.");
+	return (await post(`${at}/director/cast`)).changed === true;
+}
+
 const paused = (note, retry = false) => { update({ state: "paused", note, retry }); return false; };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -109,6 +124,7 @@ async function step(slug, force) {
 	agent = studioAgent();
 	if (!agent) return paused("Le panneau Agent s'est fermé : rouvre-le, puis Reprendre.");
 	await until(agent.store, (state) => !state.streaming); // a message typed meanwhile went first
+	if (unsent.cast && await dressCast(slug)) unsent.reload = true;
 	if (unsent.reload) await reopenProject(slug, unsent.sceneId);
 	if (unsent.fresh) agent.store.newSession?.();
 	agent.send(unsent.message, unsent.agent ? { ...unsent.agent, attachments: [] } : null); // the chef's or the set worker's model (Video Studio)

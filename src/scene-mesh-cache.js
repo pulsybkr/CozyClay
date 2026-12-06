@@ -13,10 +13,18 @@ import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { getAsset, isMeshAssetId, isSupportedMeshType, openAssetDb } from "./scene-assets.js";
 import { decodeObjText } from "./scene-mesh.js";
 import { arrayBufferOf } from "./scene-fbx.js";
+import { readVrmFace } from "./vrm-face.js";
 
 // three.js owns the bundled decoder URLs, including the Vite-emitted WASM.
 // Reuse one Draco worker pool for every imported asset.
 const gltfLoader = new GLTFLoader().setDRACOLoader(new DRACOLoader()).setMeshoptDecoder(MeshoptDecoder);
+
+/** node index -> the name of the object three made for it (GLTFLoader associations). */
+function nodeNames(parser) {
+	const names = new Map();
+	for (const [object, at] of parser.associations ?? []) if (object?.isObject3D && Number.isInteger(at?.nodes)) names.set(at.nodes, object.name);
+	return i => names.get(i) ?? parser.json.nodes?.[i]?.name ?? "";
+}
 
 /** A mesh scene cache; the options are seams that tests replace. */
 export function createMeshSceneCache({
@@ -61,7 +69,12 @@ export function createMeshSceneCache({
 				let scene;
 				if (type === "model/obj") scene = await parseObj(decodeObjText(asset.bytes));
 				else if (type === "model/fbx") scene = await parseFbx(asset.bytes);
-				else if (type === "model/gltf-binary") scene = (await parseGlb(asset.bytes))?.scene ?? null;
+				else if (type === "model/gltf-binary") {
+					const gltf = await parseGlb(asset.bytes);
+					scene = gltf?.scene ?? null;
+					// a VRM's face expressions, by the names its nodes and materials take here (vrm-face.js)
+					if (scene && gltf.parser?.json?.extensions?.VRMC_vrm) scene.userData.vrmFace = readVrmFace(gltf.parser.json, nodeNames(gltf.parser));
+				}
 				else return null;
 				if (!scene || entry.evicted || entry.generation !== generation) return null;
 				entry.scene = scene;

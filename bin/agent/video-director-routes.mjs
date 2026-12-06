@@ -6,6 +6,8 @@
 //   POST /agent/video/episodes/<slug>/director/next { retry?, reply?, tab?, force? } -> { ok, done, step?, notes?, busy?, wait?, failed? }
 //        (call it when the last step's turn ended; tab: the asking tab's id, the lane's owner)
 //   POST /agent/video/episodes/<slug>/director/help { retry?, reply?, tab } -> the same, for the second tab's lane (director-help.mjs)
+//   POST /agent/video/episodes/<slug>/director/cast   -> { ok, changed, skinned, unmatched }: the cast's figures and faces onto
+//        the saved project (cast-skins.mjs), after the page saved its live project there (a step marked cast)
 //   POST /agent/video/episodes/<slug>/director/stop   -> { ok, director }
 //   GET  /agent/video/settings  -> { ok, settings: { chef?, worker?, motion? } }; PUT the same shape (settings.mjs)
 import { nextDirectorStep, readDirector, startDirector, stopDirector } from "../video-studio/director.mjs";
@@ -13,11 +15,27 @@ import { helpDirectorStep } from "../video-studio/director-help.mjs";
 import { validateSlug } from "../video-studio/episode.mjs";
 import { assertVideoFound } from "../video-studio/video-source.mjs";
 import { applyMotionSettings, readVideoSettings, writeVideoSettings } from "../video-studio/settings.mjs";
+import { applyCastSkins } from "../video-studio/cast-skins.mjs";
 
 // The motion writer's choice made in an earlier run holds from the sidecar's start (settings.mjs).
 applyMotionSettings();
 
-const ROUTE = /^\/agent\/video\/episodes\/([^/]+)\/director(?:\/(next|help|stop))?$/;
+/**
+ * A step after the setup's whose characters lack their cast figure or their plan's faces in the saved project
+ * (cast-skins.mjs, a dry run): step.cast asks the page to save its live project, call director/cast, then open the
+ * project again when that changed it.
+ */
+function dressed(out, slug, rootDir) {
+	if (!out?.step || out.step.kind === "setup") return out;
+	try {
+		if (applyCastSkins({ slug, rootDir, dry: true }).changed) out.step = { ...out.step, cast: true };
+	} catch (error) {
+		console.warn(`[video] the cast of ${slug} could not be read: ${error.message}`);
+	}
+	return out;
+}
+
+const ROUTE = /^\/agent\/video\/episodes\/([^/]+)\/director(?:\/(next|help|stop|cast))?$/;
 
 export async function handleDirectorRoute(req, res, path, { rootDir, json, readBody }) {
 	if (path === "/agent/video/settings") {
@@ -40,8 +58,9 @@ export async function handleDirectorRoute(req, res, path, { rootDir, json, readB
 	else if ((m[2] === "next" || m[2] === "help") && req.method === "POST") {
 		const body = JSON.parse((await readBody()) || "{}");
 		const args = { slug, rootDir, retry: body.retry === true, reply: typeof body.reply === "string" ? body.reply.slice(-6000) : null, tab: typeof body.tab === "string" ? body.tab.slice(0, 64) : null };
-		json(res, 200, { ok: true, ...(m[2] === "help" ? helpDirectorStep(args) : nextDirectorStep({ ...args, force: body.force === true })) });
+		json(res, 200, { ok: true, ...dressed(m[2] === "help" ? helpDirectorStep(args) : nextDirectorStep({ ...args, force: body.force === true }), slug, rootDir) });
 	}
+	else if (m[2] === "cast" && req.method === "POST") json(res, 200, { ok: true, ...applyCastSkins({ slug, rootDir }) });
 	else if (m[2] === "stop" && req.method === "POST") json(res, 200, { ok: true, director: stopDirector({ slug, rootDir }) });
 	else json(res, 405, { error: "Method not allowed." });
 	return true;

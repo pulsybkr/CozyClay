@@ -26,7 +26,7 @@ export const agentToolCategory = (name, args) => {
 	if (["inspect_studio", "verify_result", "describe_scene", "describe_shot", "asset_library_search", "asset_library_kit", "video_shot_scene", "video_sfx_library", "video_mixcheck", "video_check_shots"].includes(name)) return "scene_read";
 	if (name === "operate_studio") return "view";
 	if (["motion", "motion_result", "design_motion", "video_animate_shot"].includes(name)) return "motion";
-	if (["plan", "video_create_episode", "video_voice", "video_plan", "video_direct"].includes(name)) return "planning";
+	if (["plan", "video_create_episode", "video_voice", "video_plan", "video_cast", "video_direct"].includes(name)) return "planning";
 	if (name === "script") return "scripting";
 	if (name === "run_workflow") return "workflow_run";
 	if (name === "describe_workflow" || name === "focus_workflow_node") return "workflow_read";

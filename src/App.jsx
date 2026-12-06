@@ -237,8 +237,9 @@ import {
 	shotAtFrame,
 	shotIndexAtFrame,
 } from "./cuts.js";
-import { playbackFrame } from "./motion/playback-frame-store.js";
+import { playbackFrame, withDrawnFrame } from "./motion/playback-frame-store.js";
 import { LowvisSkin } from "./lowvis/studio/skin.jsx";
+import { VroidSkin } from "./vroid-skin.jsx";
 import { FIGURE, bodyScale, lookBody } from "./lowvis/studio/figure.js";
 import { TRACK_RIG } from "./lowvis/studio/take.js";
 import { LOWVIS_ID, installClip } from "./lowvis/studio/install.js";
@@ -2909,8 +2910,8 @@ export default function App() {
 				node.rotation.y = proxyYaw(placement.rot, placement.posture);
 				node.updateMatrixWorld(true);
 			}
-			const plate = applyExportFrame(frame);
-			return render ? render(plate) : plate;
+			// a skin's face reads the frame drawn, not the playhead (vroid-skin.jsx)
+			return withDrawnFrame(frame, () => { const plate = applyExportFrame(frame); return render ? render(plate) : plate; });
 		} catch (error) {
 			throw Object.assign(new Error(error?.message || String(error), { cause: error }), { exportFailureCode: exportFailureCode(error, "render_failed") });
 		} finally {
@@ -4545,8 +4546,8 @@ export default function App() {
 								/>
 							)}
 
-							{/* Every X Bot character draws in the launch's figure look (cube unless named); its own meshes hide. Y Bots and imported rigs keep their mesh. */}
-							{characterViews.map((view) => view.model === TRACK_RIG && rigs[view.id] && <LowvisSkin key={`${view.id}:${rigMountEpoch}`} rig={rigs[view.id]} tint={view.tint} colour={view.colour} scale={view.scale} pickId={view.pickId} />)}
+							{/* Every X Bot character draws in the launch's figure look (cube unless named), or its skin (an anime figure of the cast); its own meshes hide. Y Bots and imported rigs keep their mesh. */}
+							{characterViews.map((view) => view.model === TRACK_RIG && rigs[view.id] && (view.entry.skin ? <VroidSkin key={`${view.id}:${rigMountEpoch}`} rig={rigs[view.id]} skin={view.entry.skin} faces={view.entry.faces} seed={view.id} scale={view.scale} /> : <LowvisSkin key={`${view.id}:${rigMountEpoch}`} rig={rigs[view.id]} tint={view.tint} colour={view.colour} scale={view.scale} pickId={view.pickId} />))}
 							<group>
 							{characterViews.map((view) => (
 								// Always wrapped, grouped or not: giving or taking a parent

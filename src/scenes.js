@@ -7,7 +7,7 @@ import { normalizeStableItems } from "./stable-items.js"; import { noteLayerFiel
 
 import { elementByPath } from "./studio-elements.js";
 import { wrapAngle } from "./scene-objects.js"; import { retireObjectKind } from "./retired-kinds.js";
-import { normalizeTakeSource } from "./domains/motion/take-source.js"; import { importedRigOf, isImportedCharacter } from "./character-rig.js";
+import { normalizeTakeSource } from "./domains/motion/take-source.js"; import { importedRigOf, isImportedCharacter } from "./character-rig.js"; import { facesOf, skinOf } from "./character-skin.js";
 import { createKeyLight, normalizeLighting } from "./stage-lighting.js";
 // The timeline clock lives in timeline-fps.js (three-free, so the agent
 // sidecar can import it); re-exported here for every scene-side caller.
@@ -165,6 +165,8 @@ export function createCharacterEntry(source = null, index = 0) {
 		ikEdits: normalizeIkEdits(s.ikEdits),
 		// A compiled take v3 saves its source; the motion layer compiles it again on load.
 		motionTake: normalizeTakeSource(s.motionTake), ...importedRigOf(s),
+		// a body drawn over it (an anime figure of the video studio's cast) and the expressions its face plays
+		...skinOf(s), ...facesOf(s),
 	};
 }
 

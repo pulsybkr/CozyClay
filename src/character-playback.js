@@ -86,16 +86,33 @@ export function playTakeFrame(rig, take, frame) {
 	// a built-in body's take on an imported character (its body swapped after the motion was made): carried across below
 	const hit = own ?? (rig && isTakeV3(take) && !isImportedModel(take.rig) && rig.name?.startsWith(IMPORTED) ? planFor(rig.name.slice(IMPORTED.length)) : null);
 	if (!hit) return isImportedModel(take?.rig) ? null : applyTakeFrame(rig, take, frame);
-	const { sk, plan } = hit, from = own ? sk : skeletonFor(take.rig), B = take.bones.length, f = Math.max(0, Math.min(take.frameCount - 1, Math.round(frame) || 0));
+	const { sk } = hit, from = own ? sk : skeletonFor(take.rig), B = take.bones.length, f = Math.max(0, Math.min(take.frameCount - 1, Math.round(frame) || 0));
 	let order = orders.get(hit);
 	if (order?.bones !== take.bones || order.from !== from) orders.set(hit, order = { bones: take.bones, from, at: from.names.map(name => take.bones.indexOf(name)) });
 	const r = take.rot, h = take.hips, quats = order.at.map(b => { const i = (f * B + b) * 4; return b < 0 ? [0, 0, 0, 1] : [r[i], r[i + 1], r[i + 2], r[i + 3]]; });
 	const hips = [h[f * 3], h[f * 3 + 1], h[f * 3 + 2]];
-	const pose = retargetPose(plan, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips));
-	bonesOf(rig, take.rig, hit.sources).forEach((bone, i) => {
+	writeImported(rig, hit, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips));
+}
+
+/** The canonical pose `state` ({ P, R } of the adapted rig) onto the file's own bones of `rig`. */
+function writeImported(rig, hit, state) {
+	const pose = retargetPose(hit.plan, state);
+	bonesOf(rig, hit.sk.model, hit.sources).forEach((bone, i) => {
 		if (!bone) return;
 		bone.quaternion.fromArray(pose.quats[i] ?? hit.raw.bones[i].localQuat);
 		bone.position.fromArray(i === pose.hips.bone ? pose.hips.position : hit.raw.bones[i].localPos);
 	});
 	rig.updateMatrixWorld(true);
+}
+
+/**
+ * A pose of the built-in body `from` (its model id; quats: each canonical bone's local rotation in skeletonFor(from)'s
+ * order, hips in metres) onto `rig`, the rig root of the imported `model` (a VRoid skin over that body, vroid-skin.jsx).
+ * False when the model is not registered.
+ */
+export function carryPoseOnto(rig, model, from, quats, hips) {
+	const hit = planFor(model);
+	if (!rig || !hit) return false;
+	writeImported(rig, hit, carryAcross(skeletonFor(from), hit.sk, quats, hips));
+	return true;
 }

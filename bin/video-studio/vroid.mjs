@@ -1,0 +1,98 @@
+// The VRoid character service (a local API, COZYCLAY_VROID_URL, default http://127.0.0.1:8787): anime figures built
+// from a recipe (gender, height, skin, face, hair, outfit), exported as VRM 1.0 with their face expressions. The video
+// studio's cast (cast.mjs) asks it for one figure per character of the bible. A .vrm comes with 2048 px textures (about
+// 16 MB); shrinkGlb brings each picture to 1024 px with ffmpeg, rewriting the binary chunk and keeping the JSON (the
+// VRM extensions: bones, expressions, springs) as it was, so a project stays light enough to open and save quickly.
+import { execFileSync } from "node:child_process";
+
+const DEFAULT_URL = "http://127.0.0.1:8787";
+const GENERATE_TIMEOUT_MS = 240_000;
+const MAX_TEXTURE = 1024;
+const JSON_CHUNK = 0x4e4f534a, BIN_CHUNK = 0x004e4942;
+
+const vroidUrl = (env = process.env) => String(env.COZYCLAY_VROID_URL || DEFAULT_URL).replace(/\/+$/, "");
+
+/** True when the service answers (COZYCLAY_VROID=off: never). */
+export async function vroidAvailable({ env = process.env, fetchImpl = fetch } = {}) {
+	if (String(env.COZYCLAY_VROID ?? "").toLowerCase() === "off") return false;
+	try {
+		const res = await fetchImpl(`${vroidUrl(env)}/api/schema`, { signal: AbortSignal.timeout(2000) });
+		return res.ok;
+	} catch {
+		return false;
+	}
+}
+
+async function call(path, { env, fetchImpl, method = "GET", body, timeoutMs = 30_000, raw = false }) {
+	const res = await fetchImpl(`${vroidUrl(env)}${path}`, {
+		method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
+	});
+	if (!res.ok) throw new Error(`VRoid ${method} ${path}: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
+	return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
+}
+
+/** One catalogue category as short lines "id | label" (gender: female | male narrows it; unisex items stay). */
+export async function catalogLines(category, { gender = null, env = process.env, fetchImpl = fetch } = {}) {
+	const query = new URLSearchParams({ category, limit: "200" });
+	if (gender) query.set("gender", gender);
+	const data = await call(`/api/catalog?${query}`, { env, fetchImpl });
+	const items = Array.isArray(data) ? data : data.items ?? data.results ?? [];
+	return items.map((item) => `${item.id} | ${item.label ?? item.name ?? ""}${item.gender && item.gender !== "unisex" ? ` (${item.gender})` : ""}`);
+}
+
+/** A figure made from `recipe`: { id, vrm: Buffer (textures at 1024 px), portrait: Buffer | null }. About 45 s. */
+export async function generateFigure({ name, recipe }, { env = process.env, fetchImpl = fetch } = {}) {
+	const made = await call("/api/characters", { env, fetchImpl, method: "POST", body: { name, formats: ["vrm"], previews: true, recipe }, timeoutMs: GENERATE_TIMEOUT_MS });
+	const id = made.id ?? made.character?.id;
+	if (!id) throw new Error(`VRoid n'a pas rendu d'identifiant pour ${name}.`);
+	const vrm = await call(`/api/characters/${encodeURIComponent(id)}/download.vrm`, { env, fetchImpl, raw: true, timeoutMs: 120_000 });
+	const portrait = await call(`/api/characters/${encodeURIComponent(id)}/preview_portrait.png`, { env, fetchImpl, raw: true }).catch(() => null);
+	return { id, vrm: shrinkGlb(vrm), portrait };
+}
+
+const scaled = (png) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-frames:v", "1", "-vf", `scale=w='min(${MAX_TEXTURE},iw)':h='min(${MAX_TEXTURE},ih)':force_original_aspect_ratio=decrease`, "-f", "image2pipe", "-vcodec", "png", "-"], { input: png, maxBuffer: 256 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"] });
+
+/** A .glb / .vrm with every embedded picture larger than 1024 px brought down to 1024 px; the JSON is kept as it was. */
+export function shrinkGlb(bytes, { resize = scaled } = {}) {
+	const buf = Buffer.from(bytes);
+	if (buf.toString("ascii", 0, 4) !== "glTF") throw new Error("Ce fichier n'est pas un glTF binaire.");
+	const chunks = new Map();
+	for (let at = 12; at + 8 <= buf.length;) {
+		const length = buf.readUInt32LE(at), type = buf.readUInt32LE(at + 4);
+		chunks.set(type, buf.subarray(at + 8, at + 8 + length));
+		at += 8 + length;
+	}
+	const gltf = JSON.parse(chunks.get(JSON_CHUNK).toString("utf8")), bin = chunks.get(BIN_CHUNK) ?? Buffer.alloc(0);
+	const views = gltf.bufferViews ?? [];
+	const blobs = views.map((v) => bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength));
+	for (const image of gltf.images ?? []) {
+		if (!Number.isInteger(image.bufferView) || image.mimeType !== "image/png") continue;
+		const before = blobs[image.bufferView], size = pictureSize(before);
+		if (!size || Math.max(size.width, size.height) <= MAX_TEXTURE) continue;
+		blobs[image.bufferView] = resize(before);
+		image.mimeType = "image/png";
+	}
+	const parts = [];
+	let length = 0;
+	views.forEach((view, i) => {
+		const pad = (4 - (length % 4)) % 4;
+		if (pad) { parts.push(Buffer.alloc(pad)); length += pad; }
+		Object.assign(view, { buffer: 0, byteOffset: length, byteLength: blobs[i].length });
+		parts.push(blobs[i]);
+		length += blobs[i].length;
+	});
+	if (length % 4) { parts.push(Buffer.alloc((4 - (length % 4)) % 4)); length += (4 - (length % 4)) % 4; }
+	gltf.buffers = [{ byteLength: length }];
+	let json = Buffer.from(JSON.stringify(gltf), "utf8");
+	if (json.length % 4) json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
+	const header = Buffer.alloc(12), jsonHead = Buffer.alloc(8), binHead = Buffer.alloc(8);
+	header.write("glTF", 0, "ascii");
+	header.writeUInt32LE(2, 4);
+	header.writeUInt32LE(12 + 8 + json.length + 8 + length, 8);
+	jsonHead.writeUInt32LE(json.length, 0); jsonHead.writeUInt32LE(JSON_CHUNK, 4);
+	binHead.writeUInt32LE(length, 0); binHead.writeUInt32LE(BIN_CHUNK, 4);
+	return Buffer.concat([header, jsonHead, json, binHead, ...parts]);
+}
+
+/** { width, height } of a PNG, else null. */
+const pictureSize = (bytes) => (bytes.length > 24 && bytes.readUInt32BE(0) === 0x89504e47 ? { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) } : null);

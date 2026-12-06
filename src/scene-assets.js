@@ -295,7 +295,7 @@ export function referencedAssetIds(scenes) {
 	// A scene's HDR environment file is held by its stage look (stage.lighting.hdr).
 	for (const scene of Array.isArray(scenes) ? scenes : []) {
 		// and an imported character's file by the character (character-rig.js rigImport.assetId)
-		if (isHdrAssetId(scene?.stage?.lighting?.hdr)) ids.add(scene.stage.lighting.hdr); for (const c of Array.isArray(scene?.stage?.characters) ? scene.stage.characters : []) if (isMeshAssetId(c?.rigImport?.assetId)) ids.add(c.rigImport.assetId);
+		if (isHdrAssetId(scene?.stage?.lighting?.hdr)) ids.add(scene.stage.lighting.hdr); for (const c of Array.isArray(scene?.stage?.characters) ? scene.stage.characters : []) { if (isMeshAssetId(c?.rigImport?.assetId)) ids.add(c.rigImport.assetId); if (isMeshAssetId(c?.skin?.rigImport?.assetId)) ids.add(c.skin.rigImport.assetId); } // a skin's file too (character-skin.js)
 	}
 	return ids;
 }

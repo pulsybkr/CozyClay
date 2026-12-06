@@ -15,6 +15,10 @@ const CHROME_CANDIDATES = [
 	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].filter(Boolean);
 
+// A cast's anime figures (src/vroid-skin.jsx) load their .vrm after the project opens: no frame is drawn before they stand.
+const SKINS_READY = "!(window.__cozySkinsPending?.() > 0)";
+const SKINS_TIMEOUT_MS = 240_000;
+
 const MIME = Object.freeze({
 	".html": "text/html; charset=utf-8",
 	".js": "application/javascript; charset=utf-8",
@@ -221,6 +225,8 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 				}
 				if (!res?.ok) throw new Error(`Failed to open project in Studio: ${res?.reason || "unknown"}`);
 				await until("!!window.__cozyclay?.shotCam && typeof window.__captureFrame === 'function' && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 15_000);
+				await pause(600); // the skins mount a render after the rigs
+				await until(SKINS_READY, SKINS_TIMEOUT_MS);
 				await pause(300);
 				return res;
 			},
@@ -231,6 +237,8 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 				if (res?.ok === false) throw new Error(`scene.switch(${sceneId}) refused: ${res.message || res.code || "unknown"}`);
 				currentSceneId = sceneId;
 				await until("!!window.__cozyclay?.shotCam && (!window.__cozyclay.characters?.length || !!window.__cozyclay.rigA)", 10_000);
+				await pause(600); // the skins mount a render after the rigs
+				await until(SKINS_READY, SKINS_TIMEOUT_MS);
 				await pause(280);
 			},
 			async scrub(frame, settleMs = 120) {

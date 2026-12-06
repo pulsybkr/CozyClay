@@ -149,7 +149,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 		}
 
 		if (sub === "project" && req.method === "PUT") {
-			const raw = await readTextBody(req);
+			const raw = await readTextBody(req, 256 * 1024 * 1024); // a project carries its cast's .vrm files
 			const parsed = readProjectDocument(raw);
 			if (!parsed.ok) { json(res, 400, { error: `Invalid .cclayproject (${parsed.reason}).` }); return true; }
 			const p = episodePaths(slug, { rootDir });

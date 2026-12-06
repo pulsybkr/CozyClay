@@ -13,6 +13,7 @@ import { renderMotionGrid } from "../video-studio/motiongrid.mjs";
 import { createVideoStudioFinishTools } from "./video-studio-finish-tools.mjs";
 import { createVideoDirectorTool } from "./video-director-tool.mjs";
 import { createVideoCheckTool } from "./video-check-tool.mjs";
+import { createVideoCastTool } from "./video-cast-tool.mjs";
 
 const fn = (name, description, properties, required, handler) => ({
 	type: "function",
@@ -228,5 +229,6 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		...createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }),
 		createVideoDirectorTool({ fn, rootDir }),
 		createVideoCheckTool({ fn, rootDir, live }),
+		createVideoCastTool({ fn, rootDir }),
 	];
 }

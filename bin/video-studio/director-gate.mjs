@@ -6,6 +6,8 @@ import { readProjectDocument } from "../../src/project.js";
 import { episodePaths } from "./episode.mjs";
 import { assessSet } from "./set-quality.mjs";
 import { checksFile } from "./judge.mjs";
+import { plannedNames, readCast } from "./cast.mjs";
+import { isCastMember, unknownFaces } from "./cast-skins.mjs";
 
 const MIN_ENVIRONMENT_CHARS = 40;
 
@@ -20,7 +22,7 @@ export function episodeFacts(slug, rootDir) {
 		const parsed = readProjectDocument(readFileSync(paths.projectFile, "utf8"));
 		if (parsed.ok) scenes = parsed.project.scenesDocument?.scenes ?? [];
 	}
-	return { timeline, scenes, hasProject: existsSync(paths.projectFile), paths };
+	return { timeline, scenes, hasProject: existsSync(paths.projectFile), paths, cast: readCast(slug, rootDir) };
 }
 
 /** Sets in the order the edit first visits them. */
@@ -92,6 +94,18 @@ function cutIssues(timeline) {
 	return issues;
 }
 
+/** The setup's cast: a figure for each planned character (unless the service was away) and faces the figures have. */
+function castIssues(facts) {
+	if (String(process.env.COZYCLAY_VROID ?? "").toLowerCase() === "off" || facts.cast?.unavailable) return [];
+	const made = Object.keys(facts.cast?.members ?? {}), missing = plannedNames(facts.timeline).filter((n) => !made.includes(n));
+	const issues = missing.length ? [`sans figure anime : ${missing.join(", ")} ; appelle video_cast { characters } pour eux`] : [];
+	const unknown = unknownFaces(facts.timeline);
+	if (unknown.length) issues.push(`expressions inconnues dans faces : ${unknown.join(", ")} ; prends-les dans la liste donnée`);
+	const shots = (facts.timeline?.shots ?? []).filter((shot) => shot.subject), bare = shots.filter((shot) => !Object.keys(shot.faces ?? {}).length);
+	if (bare.length > shots.length / 2) issues.push(`${bare.length} plans sur ${shots.length} n'ont pas de faces : donne à chaque personnage visible l'expression de ce moment (video_plan shots[].faces)`);
+	return issues;
+}
+
 /** What a finished step left unmet, read from the saved episode. Empty: the step passes. */
 export function gate(step, facts, sentAt) {
 	if (step.kind === "setup") {
@@ -102,7 +116,7 @@ export function gate(step, facts, sentAt) {
 			if (text(meta?.environment).length < MIN_ENVIRONMENT_CHARS) issues.push(`sets.${id}.environment manque ou est trop court : décris le lieu concrètement (meubles, objets, matières, lumière)`);
 		}
 		if (!facts.hasProject) issues.push("le projet 3D n'existe pas : appelle video_sync_scene");
-		return [...issues, ...cutIssues(facts.timeline)];
+		return [...issues, ...cutIssues(facts.timeline), ...castIssues(facts)];
 	}
 	if (step.kind === "finish") {
 		const fresh = existsSync(facts.paths.finalMp4) && (!sentAt || statSync(facts.paths.finalMp4).mtimeMs >= Date.parse(sentAt));
@@ -115,6 +129,8 @@ export function gate(step, facts, sentAt) {
 	if (step.kind !== "shoot") return [];
 	const still = (view.scene.stage?.characters ?? []).filter((c) => !c.hidden && !c.motionTake).map((c) => c.subject || c.id);
 	const issues = still.length ? [`sans animation : ${still.join(", ")} ; lance l'outil motion pour eux`] : [];
+	const names = Object.keys(facts.cast?.members ?? {}), nameless = names.length ? (view.scene.stage?.characters ?? []).filter((c) => !c.hidden && !names.some((n) => isCastMember(c, n))).map((c) => c.id) : [];
+	if (nameless.length) issues.push(`${nameless.join(", ")} ne porte aucun nom du cast (${names.join(", ")}) : donne-lui le sien avec patch_elements character.subject, sinon il reste une figure sans visage`);
 	issues.push(...cameraIssues(view.scene.shotDocument?.shots ?? []));
 	return [...issues, ...checkIssues(facts, view.scene.id, sentAt, "video_check_shots n'a pas été lancé après le cadrage de ce décor : lance-le et corrige ce qu'il signale")];
 }

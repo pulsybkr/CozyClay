@@ -11,6 +11,19 @@ export function playbackFrame() {
 	return currentFrame;
 }
 
+// The frame being drawn when it is not the playhead's (an export or a capture at a named frame poses the rigs there).
+let drawnFrame = null;
+
+/** The frame the scene is being drawn at: the export's while one draws, else the playhead's. */
+export const drawingFrame = () => drawnFrame ?? currentFrame;
+
+/** run() with `frame` as the frame being drawn. */
+export function withDrawnFrame(frame, run) {
+	const was = drawnFrame;
+	drawnFrame = frame;
+	try { return run(); } finally { drawnFrame = was; }
+}
+
 export function setPlaybackFrame(next) {
 	const frame = typeof next === "function" ? next(currentFrame) : next;
 	if (!Number.isFinite(frame) || frame === currentFrame) return currentFrame;

@@ -65,6 +65,12 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
 - Writes `timeline.json` and `out/shotlist.md` with pace & anti-monotony audit:
   - Target **≥ 24 cuts/min** in the opening 15 s (shots **1.5–3.5 s**).
   - Never place two consecutive segments with the exact same `set + size + view`.
+- Each shot may carry `faces: { "<cast name>": "nervous > shy+blush" }`: the figure's expressions across the shot (`>` steps through them, `+` mixes two). Names: `neutral happy angry sad relaxed surprised excited shocked smug shy determined skeptical thinking nervous laughing cat_smile star_eyes blush sweat_drop anger_vein sparkle gloom crying heart_eyes spiral_eyes`. Blinks come by themselves.
+
+### 3b. Anime cast (`video_cast`, VRoid on `:8787`)
+- After `video_plan`, `video_cast { slug, browse: ["hairSets","tops","bottoms","shoes"], gender }` lists catalogue ids, then `video_cast { slug, characters: [{ name, recipe }] }` makes one `.vrm` figure per bible character (~45 s each, 2 at a time) into `episodes/<slug>/cast/`, and returns portraits to compare with the bible (make a name again to fix it).
+- Name each Studio character with its cast name (`character.subject`, and the same name in `motion`): between steps the director dresses every named character in its figure (a *skin*: the X Bot still carries the motion, the figure follows its bones) and writes its `faces` keys. The renders wait for the figures to load.
+- `COZYCLAY_VROID=off` (or the service down) keeps the Studio's figures; the setup gate then skips the cast checks.
 
 ### 4. Sync Multi-Scene Project & Author Live in Studio (`video_sync_scene` → Native Studio Tools)
 - `video_sync_scene { slug }` builds `episodes/<slug>/project.cclayproject` (`9:16` or `16:9`) with one CozyClay scene per set (`set-<id>`) AND opens the multi-scene project directly in the live WebUI Studio viewport.
