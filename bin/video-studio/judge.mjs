@@ -40,6 +40,30 @@ const QUESTIONS = {
 	readability: { type: "score", instructions: "Following `style`, how clearly does `frame` show who is acting and what they are doing?", criteria: ["Unreadable", "Poor", "Acceptable", "Good", "Excellent"] },
 };
 
+// A B-roll or insert shot is judged on its focus (a place, an object), not on a character: the focus is read to the model.
+const FOCUS_QUESTIONS = {
+	problem: {
+		type: "choice",
+		instructions: "Following `style`, `frame` is a cutaway shot meant to show `focus`. What is its main problem as a film shot?",
+		criteria: {
+			none: "No real problem: `focus` is clearly visible and well framed",
+			foreground_blocker: "A body or object very close to the camera covers a big part of the frame",
+			lost: "`focus` is tiny, far away or hard to find in the frame",
+			cut: "`focus` is cut by the frame edges so that we cannot tell what it is",
+			empty: "Most of the frame is bare sky, floor, a wall or a void with nothing to look at",
+		},
+	},
+	any_problem: { type: "noul", instructions: "Following `style`, `frame` does not show `focus` well: it is hidden, lost, cut by the edges, or the frame is mostly bare." },
+	readability: { type: "score", instructions: "Following `style`, how clearly and attractively does `frame` show `focus`?", criteria: ["Unreadable", "Poor", "Acceptable", "Good", "Excellent"] },
+};
+
+const FOCUS_PROBLEM_FR = {
+	foreground_blocker: "un corps ou un objet tout près de la caméra cache une grande partie de l'image : change d'angle ou de côté pour dégager le focus",
+	lost: "le focus est trop petit ou trop loin dans l'image : rapproche la caméra ou serre la focale",
+	cut: "le focus est coupé par le cadre : recule, ou recentre-le",
+	empty: "l'image montre surtout du ciel nu, le sol ou un mur : recadre sur le focus, ou ajoute-lui de quoi regarder autour",
+};
+
 const PROBLEM_FR = {
 	foreground_blocker: "un corps ou un objet tout près de la caméra cache une grande partie de l'image : change d'angle ou de côté pour dégager le sujet",
 	subject_too_close: "le sujet est trop près ou trop coupé par le cadre : on ne comprend pas ce qu'il fait ; recule ou élargis",
@@ -61,12 +85,12 @@ function readKey(env = process.env) {
 export const checksFile = (paths, sceneId) => join(paths.outDir, "checks", `${sceneId}.json`);
 
 /** One picture, one set of questions: Jev's whole answer ({ model, answers }). */
-async function ask(id, png, questions, { key, fetchImpl, style = STYLE }) {
+async function ask(id, png, questions, { key, fetchImpl, style = STYLE, focus = null }) {
 	const ref = `${id}-frame`;
 	const res = await fetchImpl(ENDPOINT, {
 		method: "POST",
 		headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "TypeSafe-Danger-Zone-Images": "true" },
-		body: JSON.stringify({ model: "jev-latest", state: { style, frame: ref }, assets: { [ref]: { type: "image", format: "png", data_base64: png.toString("base64") } }, questions }),
+		body: JSON.stringify({ model: "jev-latest", state: { style, frame: ref, ...(focus ? { focus } : {}) }, assets: { [ref]: { type: "image", format: "png", data_base64: png.toString("base64") } }, questions }),
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	const data = await res.json().catch(() => ({}));
@@ -75,25 +99,26 @@ async function ask(id, png, questions, { key, fetchImpl, style = STYLE }) {
 }
 
 async function judgeOne(id, png, options) {
-	const data = await ask(id, png, QUESTIONS, options);
+	const data = await ask(id, png, options.focus ? FOCUS_QUESTIONS : QUESTIONS, options);
 	const a = data.answers ?? {};
 	return {
 		problem: a.problem?.choice ?? "none",
 		confidence: Number(a.problem?.confidence ?? 0),
 		anyProblem: Number(a.any_problem?.noul ?? 0),
 		readability: Number(a.readability?.score ?? 2),
+		...(options.focus ? { focus: true } : {}),
 		model: data.model ?? null,
 	};
 }
 
 /**
- * judgeStills([{ id, png }]) -> { available, model?, verdicts: { [id]: { problem, confidence, anyProblem, readability } | { error } } }
+ * judgeStills([{ id, png, focus? }]) -> { available, model?, verdicts: { [id]: { problem, confidence, anyProblem, readability } | { error } } }
  * PNG buffers between 280 and 1568 px a side (a 9:16 still at half size, 540x960, fits).
  */
 export async function judgeStills(frames, { env = process.env, fetchImpl = globalThis.fetch } = {}) {
 	const key = readKey(env);
 	if (!key) return { available: false, verdicts: {} };
-	const settled = await Promise.allSettled(frames.map(({ id, png }) => judgeOne(id, png, { key, fetchImpl })));
+	const settled = await Promise.allSettled(frames.map(({ id, png, focus }) => judgeOne(id, png, { key, fetchImpl, focus })));
 	const verdicts = {};
 	settled.forEach((outcome, i) => { verdicts[frames[i].id] = outcome.status === "fulfilled" ? outcome.value : { error: outcome.reason?.message || String(outcome.reason) }; });
 	return { available: true, model: Object.values(verdicts).find((v) => v.model)?.model ?? null, verdicts };
@@ -106,14 +131,19 @@ const RICHNESS_QUESTIONS = {
 	richness: { type: "score", instructions: "Following `style`, how furnished, detailed and lived-in does the place in `frame` look (furniture, props, decorations, textures), ignoring the characters?", criteria: ["Bare: empty walls and floor, almost nothing", "Sparse: a few pieces of furniture, little detail", "Furnished: the main furniture is there", "Detailed: furniture plus several props and decorations", "Rich: a lived-in place full of meaningful details"] },
 	bare: { type: "noul", instructions: "Following `style`, the place in `frame` looks bare or unfinished: large empty walls or floor areas with no furniture, props or decoration." },
 };
+// An open-air place is furnished by buildings, trees, props and its ground, not by furniture and walls.
+const OPEN_RICHNESS_QUESTIONS = {
+	richness: { type: "score", instructions: "Following `style`, how detailed and lived-in does the outdoor place in `frame` look (buildings, trees, props, ground, sky, depth), ignoring the characters?", criteria: ["Bare: a flat ground and an empty sky, almost nothing", "Sparse: a few objects, little depth", "Furnished: the main elements of the place are there", "Detailed: several kinds of elements at several distances", "Rich: a lived-in place with foreground, middle ground and background details"] },
+	bare: { type: "noul", instructions: "Following `style`, the outdoor place in `frame` looks bare or unfinished: large flat empty ground or sky, a visible edge of the ground, or no buildings, trees or props at several distances." },
+};
 const BARE = 0.7;
 const POOR = 1.3;
 
 /** judgeRichness([{ id, png }]) -> { available, verdicts: { [id]: { richness, bare } | { error } } } */
-export async function judgeRichness(frames, { env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export async function judgeRichness(frames, { env = process.env, fetchImpl = globalThis.fetch, open = false } = {}) {
 	const key = readKey(env);
 	if (!key) return { available: false, verdicts: {} };
-	const settled = await Promise.allSettled(frames.map(({ id, png }) => ask(id, png, RICHNESS_QUESTIONS, { key, fetchImpl, style: DECOR_STYLE })));
+	const settled = await Promise.allSettled(frames.map(({ id, png }) => ask(id, png, open ? OPEN_RICHNESS_QUESTIONS : RICHNESS_QUESTIONS, { key, fetchImpl, style: DECOR_STYLE })));
 	const verdicts = {};
 	settled.forEach((outcome, i) => {
 		const a = outcome.value?.answers ?? {};
@@ -123,9 +153,12 @@ export async function judgeRichness(frames, { env = process.env, fetchImpl = glo
 }
 
 /** The set looks bare on one of its widest shots: a sentence for the build correction, or none. */
-export function richnessIssues(verdicts) {
+export function richnessIssues(verdicts, { open = false } = {}) {
+	const how = open
+		? "ajoute des éléments à plusieurs distances là où ce plan regarde (bâtiments, arbres, haies, mobilier urbain, véhicules, détails au premier plan : asset_library_search avec preview: true), vérifie que le bord du sol n'apparaît pas, et varie hauteurs et écarts"
+		: "ajoute des meubles et des accessoires reconnaissables de la bibliothèque (asset_library_search avec preview: true) là où ce plan regarde, et habille les murs";
 	return Object.entries(verdicts ?? {}).filter(([, v]) => v && !v.error && (v.bare >= BARE || v.richness < POOR))
-		.map(([id, v]) => `le lieu paraît nu sur le plan ${id} (richesse ${v.richness.toFixed(1)}/4, « vide » ${Math.round(v.bare * 100)} %) : ajoute des meubles et des accessoires reconnaissables de la bibliothèque (asset_library_search avec preview: true) là où ce plan regarde, et habille les murs`);
+		.map(([id, v]) => `le lieu paraît nu sur le plan ${id} (richesse ${v.richness.toFixed(1)}/4, « vide » ${Math.round(v.bare * 100)} %) : ${how}`);
 }
 
 /** What the director sends back (fix) and what it only keeps (notes), as French sentences per shot. */
@@ -134,7 +167,7 @@ export function verdictIssues(verdicts) {
 	for (const [id, v] of Object.entries(verdicts ?? {})) {
 		if (!v || v.error) continue;
 		// The kind of problem is only named when the judge is sure of it (measured: an unreadable close-up got "empty" at 0.15).
-		const what = (v.confidence >= KIND_SURE && PROBLEM_FR[v.problem]) || "le plan se lit mal : on ne voit pas clairement qui agit ni ce qu'il fait ; recadre";
+		const what = (v.confidence >= KIND_SURE && (v.focus ? FOCUS_PROBLEM_FR : PROBLEM_FR)[v.problem]) || (v.focus ? "le focus se lit mal dans ce plan de coupe : recadre-le" : "le plan se lit mal : on ne voit pas clairement qui agit ni ce qu'il fait ; recadre");
 		const line = `${id} : ${what} (juge : ${Math.round(v.anyProblem * 100)} %, lisibilité ${v.readability.toFixed(1)}/4)`;
 		if (v.anyProblem >= JUDGE_FIX || v.readability < UNREADABLE) fix.push(line);
 		else if (v.anyProblem >= JUDGE_REVIEW && v.problem !== "none") notes.push(line);

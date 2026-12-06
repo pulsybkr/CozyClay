@@ -16,6 +16,7 @@ import { validateSlug } from "../video-studio/episode.mjs";
 import { assertVideoFound } from "../video-studio/video-source.mjs";
 import { applyMotionSettings, readVideoSettings, writeVideoSettings } from "../video-studio/settings.mjs";
 import { applyCastSkins } from "../video-studio/cast-skins.mjs";
+import { seedFocusCameras } from "../video-studio/focus.mjs";
 
 // The motion writer's choice made in an earlier run holds from the sidecar's start (settings.mjs).
 applyMotionSettings();
@@ -23,12 +24,14 @@ applyMotionSettings();
 /**
  * A step after the setup's whose characters lack their cast figure or their plan's faces in the saved project
  * (cast-skins.mjs, a dry run): step.cast asks the page to save its live project, call director/cast, then open the
- * project again when that changed it.
+ * project again when that changed it. The same mark carries the B-roll cameras (focus.mjs): before a set's shoot step (not its
+ * correction) its cutaway and insert shots are aimed on their focus, in the set as the build left it.
  */
 function dressed(out, slug, rootDir) {
 	if (!out?.step || out.step.kind === "setup") return out;
 	try {
-		if (applyCastSkins({ slug, rootDir, dry: true }).changed) out.step = { ...out.step, cast: true };
+		const focus = out.step.kind === "shoot" && !out.step.fix && seedFocusCameras({ slug, rootDir, dry: true }).changed;
+		if (focus || applyCastSkins({ slug, rootDir, dry: true }).changed) out.step = { ...out.step, cast: true };
 	} catch (error) {
 		console.warn(`[video] the cast of ${slug} could not be read: ${error.message}`);
 	}
@@ -60,7 +63,10 @@ export async function handleDirectorRoute(req, res, path, { rootDir, json, readB
 		const args = { slug, rootDir, retry: body.retry === true, reply: typeof body.reply === "string" ? body.reply.slice(-6000) : null, tab: typeof body.tab === "string" ? body.tab.slice(0, 64) : null };
 		json(res, 200, { ok: true, ...dressed(m[2] === "help" ? helpDirectorStep(args) : nextDirectorStep({ ...args, force: body.force === true }), slug, rootDir) });
 	}
-	else if (m[2] === "cast" && req.method === "POST") json(res, 200, { ok: true, ...applyCastSkins({ slug, rootDir }) });
+	else if (m[2] === "cast" && req.method === "POST") {
+		const skins = applyCastSkins({ slug, rootDir }), cameras = seedFocusCameras({ slug, rootDir }).seeded;
+		json(res, 200, { ok: true, ...skins, changed: skins.changed || cameras.length > 0, cameras });
+	}
 	else if (m[2] === "stop" && req.method === "POST") json(res, 200, { ok: true, director: stopDirector({ slug, rootDir }) });
 	else json(res, 405, { error: "Method not allowed." });
 	return true;

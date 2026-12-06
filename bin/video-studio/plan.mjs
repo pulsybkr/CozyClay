@@ -5,6 +5,7 @@ import { compileActs, renderActsMarkdown } from "./acts.mjs";
 import { lengthProfile } from "./length.mjs";
 import { longPaceWarnings } from "./pace-long.mjs";
 import { normToken, normalizedWords, wordsBetween } from "./plan-words.mjs";
+import { kindFields } from "./shot-kind.mjs";
 
 /** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
 export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {} } = {}) {
@@ -230,6 +231,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 				id: seg.shot, set: seg.set, size: seg.size, view: seg.view, move: seg.move,
 				subject: def.subject ?? null, action: def.action ?? null,
 				...(def.faces && typeof def.faces === "object" ? { faces: def.faces } : {}), // { <name>: "nervous > shy" }: the cast's expressions (cast-skins.mjs)
+				...kindFields(def), // kind "broll" | "insert" + focus: shots with no character as their subject (shot-kind.mjs)
 				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
 			});
 		} else {

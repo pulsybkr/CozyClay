@@ -109,7 +109,7 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 			rightBadge: `${shot.neededSec.toFixed(2)}s`,
 			metaLine: [shot.size, shot.view, shot.move].filter(Boolean).join(" · ") || "default framing",
 			cueLine: `segments: ${(shot.segmentIds ?? []).join(", ")}`,
-			spoken: shot.action || shot.subject || "",
+			spoken: shot.action || shot.subject || shot.focus || "",
 		}))
 		: (timeline.segments ?? []).map((seg) => {
 			const hitFx = fxByFrame.filter((f) => f.frame >= seg.startFrame && f.frame < seg.endFrame).map((f) => f.type.toUpperCase());

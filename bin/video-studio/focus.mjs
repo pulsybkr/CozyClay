@@ -1,0 +1,112 @@
+// Cameras for the shots that frame a place or an object instead of a character (shot-kind.mjs: broll, insert). A shot's
+// `focus` is a few words naming something of the set ("la façade de la banque", "le téléphone", "le lampadaire") or a
+// point (focusAt { x, y, z }); resolveFocus finds it among the set's objects by name and answers the point to aim at,
+// how big it is and which way it faces, so computeShotFraming puts the camera at the right distance for a phone or a
+// building. seedFocusCameras re-aims those shots on the BUILT set (the plan's first sync had an empty set to read).
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { episodePaths } from "./episode.mjs";
+import { computeShotFraming } from "./framing.mjs";
+import { isFocusShot } from "./shot-kind.mjs";
+import { isWallLike } from "./set-quality.mjs";
+
+const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+const PRIMITIVES = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "plane"]);
+const norm = (text) => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+const STOP = new Set(["the", "les", "des", "une", "dans", "sur", "avec", "pour", "from", "and", "that", "this", "cette", "leur", "ses", "son", "aux", "par"]);
+const tokens = (text) => norm(text).split(/[^a-z0-9]+/).filter((t) => t.length > 2 && !STOP.has(t));
+const singular = (token) => token.replace(/(x|s)$/, "");
+
+/** The set's walls as floor boxes (a cube's pivot is its base centre; its turn widens the box it covers). */
+export function wallBoxes(scene) {
+	return (scene.objects ?? []).filter(isWallLike).map((o) => {
+		const a = (num(o.rot) * Math.PI) / 180, hx = num(o.scaleX, 1) / 2, hz = num(o.scaleZ, 1) / 2;
+		const ex = Math.abs(Math.cos(a)) * hx + Math.abs(Math.sin(a)) * hz, ez = Math.abs(Math.sin(a)) * hx + Math.abs(Math.cos(a)) * hz;
+		const x = num(o.x), z = num(o.z);
+		return { minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez };
+	});
+}
+
+/** Size in metres of one scene object: a primitive's scale; anything else (a model, a sculpt) is read as 1 m times its scale. */
+function dims(o) {
+	const own = PRIMITIVES.has(o.renderer) ? 1 : 1.2;
+	return { x: num(o.scaleX, 1) * own, y: num(o.scaleY, 1) * own, z: num(o.scaleZ, 1) * own };
+}
+
+/** Ground, lights and hidden things are never what a shot is about. */
+const framable = (o) => o && !o.hidden && o.renderer !== "light" && !((o.renderer === "plane" || num(o.scaleY, 1) <= 0.6) && Math.max(num(o.scaleX, 1), num(o.scaleZ, 1)) >= 12);
+
+function boxOf(objects) {
+	const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+	for (const o of objects) {
+		const d = dims(o), r = Math.max(d.x, d.z) / 2;
+		lo.x = Math.min(lo.x, num(o.x) - r); hi.x = Math.max(hi.x, num(o.x) + r);
+		lo.z = Math.min(lo.z, num(o.z) - r); hi.z = Math.max(hi.z, num(o.z) + r);
+		lo.y = Math.min(lo.y, num(o.y)); hi.y = Math.max(hi.y, num(o.y) + d.y);
+	}
+	return { lo, hi, centre: { x: (lo.x + hi.x) / 2, y: (lo.y + hi.y) / 2, z: (lo.z + hi.z) / 2 }, extent: Math.max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z) };
+}
+
+/** The objects whose name shares the most words with the focus (all those tied at the top: "les maisons" is the whole row). */
+function matches(objects, focus) {
+	const wanted = tokens(focus).map(singular);
+	if (!wanted.length) return [];
+	const scored = objects.map((o) => {
+		const have = new Set(tokens(`${o.name ?? ""} ${o.id ?? ""}`).map(singular));
+		return { o, score: wanted.filter((t) => have.has(t) || [...have].some((h) => h.length > 3 && (h.includes(t) || t.includes(h)))).length };
+	});
+	const best = Math.max(0, ...scored.map((s) => s.score));
+	return best ? scored.filter((s) => s.score === best).map((s) => s.o) : [];
+}
+
+/**
+ * resolveFocus(scene, shot) -> { target, groupSpan, facingDeg, extent, found } for a B-roll or insert shot.
+ * An explicit focusAt wins; then the objects named by the focus; else the set as a whole (its middle and its spread).
+ */
+export function resolveFocus(scene, shot) {
+	if (shot?.focusAt) return { target: { x: shot.focusAt.x, y: shot.focusAt.y, z: shot.focusAt.z }, groupSpan: 0, facingDeg: 0, extent: num(shot.focusSize, 3), found: true };
+	const objects = (scene.objects ?? []).filter(framable);
+	const named = matches(objects, shot?.focus);
+	const group = named.length ? named : objects;
+	if (!group.length) return { target: { x: 0, y: 1.2, z: 0 }, groupSpan: 0, facingDeg: 0, extent: num(shot?.focusSize, 6), found: false };
+	const box = boxOf(group);
+	const lookingAtOne = named.length === 1;
+	const extent = num(shot?.focusSize, named.length ? Math.max(box.extent, 0.1) : Math.min(40, Math.max(6, box.extent * 0.6)));
+	return {
+		target: { x: box.centre.x, y: named.length ? box.centre.y : Math.min(2, Math.max(1.2, box.centre.y)), z: box.centre.z },
+		groupSpan: 0, facingDeg: lookingAtOne ? num(named[0].rot) : 0, extent, found: named.length > 0,
+	};
+}
+
+/** The camera keys for a focus shot on its row (frames startFrame..endFrame), or null when the shot is not a focus shot. */
+export function focusCameraKeys(scene, shot, { startFrame, endFrame, aspect }) {
+	if (!isFocusShot(shot)) return null;
+	const { target, groupSpan, facingDeg, extent } = resolveFocus(scene, shot);
+	const { start, end } = computeShotFraming({ size: shot.size, view: shot.view, move: shot.move, target, aspect, groupSpan, facingDeg, focusExtent: extent, obstacles: wallBoxes(scene) });
+	return start === end ? [{ frame: startFrame, framing: start }] : [{ frame: startFrame, framing: start }, { frame: endFrame, framing: end }];
+}
+
+/**
+ * seedFocusCameras({ slug, rootDir, dry? }) -> { changed, seeded: [shot ids] }: the saved project's B-roll and insert
+ * shots re-aimed on their focus in the set as it now stands (the director calls it before a set's shoot step; dry: nothing written).
+ */
+export function seedFocusCameras({ slug, rootDir, dry = false }) {
+	const paths = episodePaths(slug, { rootDir });
+	if (!existsSync(paths.projectFile) || !existsSync(paths.timelineFile)) return { changed: false, seeded: [] };
+	const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
+	const planned = new Map((timeline.shots ?? []).filter(isFocusShot).map((shot) => [shot.id, shot]));
+	if (!planned.size) return { changed: false, seeded: [] };
+	const project = JSON.parse(readFileSync(paths.projectFile, "utf8"));
+	const seeded = [];
+	for (const scene of project.scenes?.scenes ?? []) {
+		for (const row of scene.shotDocument?.shots ?? []) {
+			const shot = planned.get(row.id);
+			if (!shot) continue;
+			const keys = focusCameraKeys(scene, shot, { startFrame: row.startFrame, endFrame: row.endFrame, aspect: timeline.aspect || "9:16" });
+			if (JSON.stringify(keys) === JSON.stringify(row.cameraKeys)) continue;
+			row.cameraKeys = keys;
+			seeded.push(row.id);
+		}
+	}
+	if (seeded.length && !dry) writeFileSync(paths.projectFile, `${JSON.stringify(project, null, 2)}\n`, "utf8");
+	return { changed: seeded.length > 0, seeded };
+}
