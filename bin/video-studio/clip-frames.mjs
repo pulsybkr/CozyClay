@@ -30,6 +30,17 @@ export function sampleFraming(shotRow, frame) {
 	return last.framing;
 }
 
+// A rail or follow camera (shot.setCameraRail) has no keys: the Studio places it from the rail, the subject and the frame.
+// Its shot camera, read after the scrub, is the one the Studio itself shows (the keys path stays the keys' own framing).
+const STUDIO_CAMERA = `(() => { const c = window.__cozyclay.shotCam; c.updateMatrixWorld(true); const d = c.getWorldDirection(c.position.clone());
+	return { pos: { x: c.position.x, y: c.position.y, z: c.position.z }, yaw: Math.atan2(-d.x, -d.z), pitch: Math.asin(Math.max(-1, Math.min(1, d.y))), rollDeg: 0, fovDeg: c.fov }; })()`;
+const placedByStudio = (shotRow) => (shotRow?.camera?.mode && shotRow.camera.mode !== "keys") || !shotRow?.cameraKeys?.length;
+
+/** The shot's camera at `frame` in a Studio already scrubbed there: its keys, or the Studio's own rail or follow camera. */
+export async function shotFraming(studio, shotRow, frame) {
+	return placedByStudio(shotRow) ? studio.evaluate(STUDIO_CAMERA) : sampleFraming(shotRow, frame);
+}
+
 function encodePngSequence(framesDir, outMp4, fps) {
 	execFileSync("ffmpeg", [
 		"-y", "-v", "error",
@@ -58,7 +69,7 @@ export async function renderClipTasks(studio, tasks, { fps, captureOut = null, s
 		for (let idx = 0; idx < task.frameCount; idx += 1) {
 			const f = task.startF + idx;
 			await studio.scrub(f, 20);
-			const png = await studio.captureFraming(sampleFraming(task.shotRow, f), captureOut);
+			const png = await studio.captureFraming(await shotFraming(studio, task.shotRow, f), captureOut);
 			writeFileSync(join(shotDir, `f_${String(idx).padStart(5, "0")}.png`), png);
 		}
 		encodePngSequence(shotDir, task.outMp4, fps);

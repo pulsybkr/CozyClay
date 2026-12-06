@@ -11,6 +11,9 @@ import { isCastMember, unknownFaces } from "./cast-skins.mjs";
 import { longSetupIssues } from "./director-long.mjs";
 import { declaredOpenAir } from "./open-air.mjs";
 import { isCharacterShot, kindIssues } from "./shot-kind.mjs";
+import { lightIssues } from "./director-light.mjs";
+import { propIssues } from "./director-props.mjs";
+import { openingIssues } from "./video-cues.mjs";
 
 const MIN_ENVIRONMENT_CHARS = 40;
 
@@ -119,7 +122,7 @@ export function gate(step, facts, sentAt) {
 			if (text(meta?.environment).length < MIN_ENVIRONMENT_CHARS) issues.push(`sets.${id}.environment manque ou est trop court : décris le lieu concrètement (meubles, objets, matières, lumière)`);
 		}
 		if (!facts.hasProject) issues.push("le projet 3D n'existe pas : appelle video_sync_scene");
-		return [...issues, ...cutIssues(facts.timeline), ...kindIssues(facts.timeline), ...longSetupIssues(facts), ...castIssues(facts)];
+		return [...issues, ...cutIssues(facts.timeline), ...kindIssues(facts.timeline), ...openingIssues(facts.timeline), ...longSetupIssues(facts), ...castIssues(facts)];
 	}
 	if (step.kind === "finish") {
 		const fresh = existsSync(facts.paths.finalMp4) && (!sentAt || statSync(facts.paths.finalMp4).mtimeMs >= Date.parse(sentAt));
@@ -128,7 +131,7 @@ export function gate(step, facts, sentAt) {
 	if (!step.set) return [];
 	const view = setView(facts, step.set);
 	if (!view.scene) return ["la scène de ce décor n'est pas dans le projet sauvegardé : termine par video_save_project"];
-	if (step.kind === "build") return [...assessSet(view.scene, facts.scenes, { open: view.set.open, acting: view.shots.some(isCharacterShot) || !view.shots.length }).issues, ...checkIssues(facts, `${view.scene.id}.decor`, sentAt, "video_check_shots { decor: true } n'a pas été lancé à la fin de la construction : lance-le et enrichis le décor s'il le demande")];
+	if (step.kind === "build") return [...assessSet(view.scene, facts.scenes, { open: view.set.open, acting: view.shots.some(isCharacterShot) || !view.shots.length }).issues, ...lightIssues(view.scene), ...checkIssues(facts, `${view.scene.id}.decor`, sentAt, "video_check_shots { decor: true } n'a pas été lancé à la fin de la construction : lance-le et enrichis le décor s'il le demande")];
 	if (step.kind !== "shoot") return [];
 	// A set whose shots are all B-roll or inserts animates no character: only its cameras are checked.
 	const acting = view.shots.some(isCharacterShot);
@@ -137,6 +140,7 @@ export function gate(step, facts, sentAt) {
 	const names = Object.keys(facts.cast?.members ?? {}), nameless = names.length && acting ? (view.scene.stage?.characters ?? []).filter((c) => !c.hidden && !names.some((n) => isCastMember(c, n))).map((c) => c.id) : [];
 	if (nameless.length) issues.push(`${nameless.join(", ")} ne porte aucun nom du cast (${names.join(", ")}) : donne-lui le sien avec patch_elements character.subject, sinon il reste une figure sans visage`);
 	issues.push(...cameraIssues(view.scene.shotDocument?.shots ?? []));
+	issues.push(...propIssues(view.scene, view.shots));
 	return [...issues, ...checkIssues(facts, view.scene.id, sentAt, "video_check_shots n'a pas été lancé après le cadrage de ce décor : lance-le et corrige ce qu'il signale")];
 }
 

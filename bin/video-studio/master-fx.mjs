@@ -6,7 +6,8 @@ import { FINISH_DEFAULT, FX_TYPES } from "./fx-spec.mjs";
 import { GRADE_LOOKS } from "./fx-grades.mjs";
 import { overlayChains } from "./overlay-composite.mjs";
 
-const vignetteOf = (finish) => `vignette=angle=${q(1.35 - 0.6 * finish.vignette)}`;
+// a soft edge: 0.45 rad at the default 0.5, 0.7 at 1 (ffmpeg's own PI/5 is 0.63); a larger angle is a darker edge
+const vignetteOf = (finish) => `vignette=angle=${q(0.2 + 0.5 * finish.vignette)}`;
 
 const LOOK_FILTERS = Object.freeze({
 	flash_warm: "eq=saturation=1.18:contrast=1.06,colorbalance=rs=0.06:gs=0.02:bs=-0.05",

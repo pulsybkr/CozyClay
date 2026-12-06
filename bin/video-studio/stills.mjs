@@ -7,6 +7,7 @@ import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
+import { shotFraming } from "./clip-frames.mjs";
 
 const MOCK_STILL_PY = `
 import json, sys
@@ -27,31 +28,6 @@ d.text((32, 60), cfg["framingLabel"], fill=(170, 195, 235))
 if cfg.get("action"): d.text((32, h - 56), cfg["action"][:64], fill=(220, 228, 242))
 img.save(cfg["outPath"], "PNG")
 `;
-
-function lerp(a, b, t) { return a + (b - a) * t; }
-
-function sampleShotFraming(shotRow, frame) {
-	const keys = Array.isArray(shotRow?.cameraKeys) ? shotRow.cameraKeys : [];
-	if (!keys.length) return { pos: { x: 0, y: 1.5, z: 3.2 }, yaw: 0, pitch: -0.06, fovDeg: 42 };
-	if (keys.length === 1 || frame <= keys[0].frame) return keys[0].framing;
-	const last = keys[keys.length - 1];
-	if (frame >= last.frame) return last.framing;
-	for (let i = 1; i < keys.length; i += 1) {
-		const a = keys[i - 1], b = keys[i];
-		if (frame <= b.frame) {
-			const span = Math.max(1, b.frame - a.frame);
-			const t = (frame - a.frame) / span;
-			return {
-				pos: { x: lerp(a.framing.pos.x, b.framing.pos.x, t), y: lerp(a.framing.pos.y, b.framing.pos.y, t), z: lerp(a.framing.pos.z, b.framing.pos.z, t) },
-				yaw: lerp(a.framing.yaw, b.framing.yaw, t),
-				pitch: lerp(a.framing.pitch, b.framing.pitch, t),
-				rollDeg: lerp(a.framing.rollDeg ?? 0, b.framing.rollDeg ?? 0, t),
-				fovDeg: lerp(a.framing.fovDeg, b.framing.fovDeg, t),
-			};
-		}
-	}
-	return last.framing;
-}
 
 /** The size a still is drawn at for this aspect and scale (0.25-1 of the delivery size). */
 export function stillOutput(aspect, scale = 0.5) {
@@ -151,8 +127,7 @@ export async function renderEpisodeStills({
 					activeSceneId = task.scene.id;
 				}
 				await studio.scrub(task.frame);
-				const framing = sampleShotFraming(task.shotRow, task.frame);
-				const png = await studio.captureFraming(framing, output);
+				const png = await studio.captureFraming(await shotFraming(studio, task.shotRow, task.frame), output);
 				writeFileSync(task.outPath, png);
 				manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "cozyclay-headless" };
 			}

@@ -10,6 +10,7 @@ import { readEpisode } from "../video-studio/episode.mjs";
 import { checksFile, judgeRichness, judgeStills, richnessIssues, verdictIssues } from "../video-studio/judge.mjs";
 import { normalizeSizeKey } from "../video-studio/framing.mjs";
 import { declaredOpenAir, isOpenAir } from "../video-studio/open-air.mjs";
+import { exposureIssues } from "../video-studio/exposure.mjs";
 import { isFocusShot } from "../video-studio/shot-kind.mjs";
 import { stillOutput, stillTarget } from "../video-studio/stills.mjs";
 import { saveEpisodeFromLiveStudio } from "./video-studio-live-bridge.mjs";
@@ -36,11 +37,11 @@ async function checkDecor({ scene, rows, planned, output, capture, paths, open }
 	const frames = [];
 	for (const row of widest) frames.push({ id: row.id, png: await capture(stillTarget({ scene, shotRow: row, shot: planned.get(row.id), output }).frame) });
 	const judged = await judgeRichness(frames, { open });
-	const fix = richnessIssues(judged.verdicts, { open });
+	const fix = [...richnessIssues(judged.verdicts, { open }), ...exposureIssues(frames)];
 	writeRecord(paths, `${scene.id}.decor`, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, verdicts: judged.verdicts, fix, notes: [] });
 	return {
 		ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, issues: fix,
-		next: !judged.available ? "Juge indisponible : vérifie le décor avec une capture." : fix.length ? "Enrichis le décor là où ces plans regardent, puis relance video_check_shots { decor: true }." : "Le décor paraît habité sur ses plans les plus larges.",
+		next: !judged.available && !fix.length ? "Juge indisponible : vérifie le décor avec une capture." : fix.length ? "Enrichis (ou éclaire, s'il est trop sombre) le décor là où ces plans regardent, puis relance video_check_shots { decor: true }." : "Le décor paraît habité sur ses plans les plus larges.",
 	};
 }
 
@@ -89,7 +90,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			writeRecord(paths, scene.id, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, model: judged.model ?? null, verdicts: judged.verdicts, fix, notes });
 			return {
 				ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, issues: fix, notes,
-				next: !judged.available ? "Juge indisponible (pas de TYPESAFE_API_KEY) : vérifie les plans avec verify_result." : fix.length ? "Corrige ces plans avec frame_shot, puis relance video_check_shots." : "Les plans de ce décor passent le contrôle.",
+				next: fix.length ? "Corrige ces plans (frame_shot pour le cadrage, la lumière du décor pour un plan trop sombre), puis relance video_check_shots." : !judged.available ? "Juge indisponible (pas de TYPESAFE_API_KEY) : vérifie les plans avec verify_result." : "Les plans de ce décor passent le contrôle.",
 			};
 		},
 	);

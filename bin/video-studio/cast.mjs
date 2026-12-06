@@ -56,6 +56,19 @@ async function skinOfFile(bytes, name) {
 	return { assetId, skin: adaptCharacterScene(gltf.scene, { assetId, name }) };
 }
 
+// The VRoid service's browser can crash under memory (HTTP 500 "Target crashed"); it starts a fresh one on the next
+// call, so a figure lost that way is asked once more after a short pause, never in a loop.
+const CRASHED = /crash|Target closed|Browser has been closed|HTTP 50[0-3]/i;
+async function madeOnce(args, options, { pauseMs = 3000 } = {}) {
+	try {
+		return await generateFigure(args, options);
+	} catch (error) {
+		if (!CRASHED.test(String(error?.message))) throw error;
+		await new Promise((resolve) => setTimeout(resolve, pauseMs));
+		return generateFigure(args, options);
+	}
+}
+
 /**
  * generateCast({ slug, rootDir, characters: [{ name, recipe }] }) -> { members: [{ name, ok, portrait?, error? }] }
  * Each figure is made (about 45 s, two at a time), kept in cast/ and recorded; a name made again replaces its figure.
@@ -71,7 +84,7 @@ export async function generateCast({ slug, rootDir, characters, env = process.en
 			try {
 				// the Studio character's scale already gives the stature (the motion is made for it): the figure stays at 100 %
 				const recipe = { ...next.recipe, proportions: { ...(next.recipe.proportions ?? {}), heightScale: 100 } };
-				const figure = await generateFigure({ name, recipe }, { env, fetchImpl });
+				const figure = await madeOnce({ name, recipe }, { env, fetchImpl });
 				writeFileSync(join(dir, `${key}.vrm`), figure.vrm);
 				if (figure.portrait) writeFileSync(join(dir, `${key}.png`), figure.portrait);
 				const { assetId, skin } = await skinOfFile(figure.vrm, name);

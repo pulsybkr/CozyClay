@@ -119,9 +119,9 @@ try {
 	assert.ok(shootLiving.includes("outil motion") && shootLiving.includes("frame_shot") && shootLiving.includes("plan d'insert sur le téléphone"));
 	const buildStreet = buildMessage({ slug, set: rueView.set, k: 1, n: 2, shots: rueView.shots, otherNames: ["Salon"], bible: null });
 	for (const word of ["builtin:overcast-field", "builtin:night-street", "stage.applyLighting", "floor: false", "fog 0,15", "bande grise", "asset_library_search", "object.duplicate"]) assert.ok(buildStreet.includes(word), `the exterior build guidance covers ${word}`);
-	assert.ok(!buildStreet.includes("lumière principale à 0,6"), "no closed-room lighting recipe for a street");
+	assert.ok(!buildStreet.includes("glow sur les écrans et les lampes") && buildStreet.includes("range 0"), "no closed-room lighting recipe for a street, a light that reaches its target");
 	const buildSalon = buildMessage({ slug, set: salonView.set, k: 2, n: 2, shots: salonView.shots, otherNames: ["Rue"], bible: null });
-	assert.ok(buildSalon.includes("lumière principale à 0,6") && !buildSalon.includes("builtin:night-street"), "a room keeps its own recipe");
+	assert.ok(buildSalon.includes("glow sur les écrans et les lampes") && buildSalon.includes("exposure 1 à 1,2") && !buildSalon.includes("builtin:night-street"), "a room keeps its own recipe");
 	assert.ok(reviewMessage({ slug, sets: [] }).includes("se juge sur son focus"));
 
 	// 5. The picture judge reads a B-roll shot on its focus.

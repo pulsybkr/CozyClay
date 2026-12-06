@@ -8,7 +8,7 @@ export function fxDirection() {
      * video_plan fx = [{ at, type, durationFrames?, strength? }], at = « S3+2 » (2 images après le début de S3), un mot de la narration ou « w:12 ». Types : flash (flash d'impact, 2 images), impact (l'image d'impact : flash + secousse + coup de zoom, sur un coup, une chute, une explosion), shake, zoom_punch (coup de zoom sur la chute d'une phrase), crash_zoom (zoom éclair sur une révélation), push_in (poussée lente numérique sur un plan tenu ; sans durationFrames, jusqu'à la fin du plan), handheld (caméra à l'épaule, plan tendu), slowmo { rate: 0.35 } et speed_ramp { rate } (ralenti sur le moment fort), freeze (image figée), glitch (séparation RVB) et vhs (lignes de cassette : un pouvoir sur le temps, un souvenir).
      * transitions = [{ at: "S4", kind, frames?, dir? }] sur le début d'un plan : hard_cut (par défaut, c'est presque toujours la bonne), whip (balayage flou, dir: left | right | up | down, pour passer d'un personnage à l'autre), dip_black (changement de lieu ou d'heure), dip_white, flash (coupe flash), smash_zoom (zoom qui écrase la coupe, sur une chute), glitch, vhs.
      * grades = [{ look, shots: ["S5", "S6"] }] (ou from / to : « S5 » / « S8 ») : power (un pouvoir : désaturé, dur, la caméra tremble), turn (le retournement : rouge et bleu-vert), night, flashback (sépia), dread, warm, cold, noir, neon ; strength 0 à 1. finish: false coupe le grain et la vignette de finition (activés par défaut).
-     * Dose : de l'énergie dès les 5 premières secondes (un impact, un push_in ou un zoom_punch), un impact sur chaque coup ou chute, une transition seulement quand on change de lieu ou de moment (au plus une coupe sur quatre), un grade pour chaque pouvoir ou retournement, des particules là où l'histoire en a. Pas de transition sur chaque coupe, pas deux effets lourds dans le même plan.
+     * Dose : de l'énergie dès la première image (le hook : un impact ou un crash_zoom sur le premier mot, puis un push_in ou un zoom_punch avant 5 s), un impact sur chaque coup ou chute, une transition seulement quand on change de lieu ou de moment (au plus une coupe sur quatre), un grade pour chaque pouvoir ou retournement, des particules là où l'histoire en a. Pas de transition sur chaque coupe, pas deux effets lourds dans le même plan.
      * Particules : shots[].effects = [{ preset, at: <images après le début du plan>, durationFrames?, target: « la main de Noé », pos: [x, y, z]? }], presets : smoke, exhale, steam, fire, sparks, dust, rain, snow, magic (lueur qui monte), confetti, burst (flash d'impact, 3 à 6 images), embers (braises). L'étape d'animation les pose dans le décor.
      * Caméra : move d'un plan = static, push, pull, orbitl, orbitr, panl, panr, tiltup, tiltdown, handheld, crash_zoom, push_fast (poussée rapide sur la chute), creep (poussée très lente), whip_pan (balayage vers le sujet), swing_l, swing_r (arc autour du sujet).`;
 }
@@ -55,4 +55,11 @@ export function effectsMessage(shots) {
 	}
 	if (!lines.length) return "";
 	return `   Particules : pose chaque effet comme un objet du décor (object.add kind "effect", object.effect { preset, color? }), à l'endroit indiqué, et nomme-le dans l'appel motion avec ses images : le mouvement le porte (sur la main, la bouche, un objet) et ne le montre que dans cette fenêtre, comme le montre un effet de kit. Un émetteur caché émet zéro hors de sa fenêtre.\n${lines.join("\n")}`;
+}
+
+/** The setup gate's opening check: the first seconds are a visual hook, so a title card does not start before 3 s. */
+export function openingIssues(timeline) {
+	const fps = Number(timeline?.fps) || 24;
+	return (timeline?.overlays ?? []).filter((o) => o?.type === "title" && Number(o.startFrame) < 3 * fps)
+		.map((o) => `la carte-titre ${o.id} s'ouvre à ${(Number(o.startFrame) / fps).toFixed(1).replace(".", ",")} s : l'ouverture est un hook visuel (l'image la plus forte, serrée et en mouvement) ; retire ce titre ou place-le après 3 s`);
 }

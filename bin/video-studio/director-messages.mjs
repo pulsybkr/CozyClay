@@ -7,6 +7,8 @@ import { FACES } from "./cast-skins.mjs";
 import { longFinishNote, longPlanRules, longScriptRequest } from "./director-long.mjs";
 import { BROLL_PLAN, BROLL_REVIEW, brollCameras, EXTERIOR_PLAN, interiorOnly, NO_MOTION, shellGuide } from "./director-kinds.mjs";
 import { isCharacterShot, shotWhat } from "./shot-kind.mjs";
+import { lightGuide } from "./director-light.mjs";
+import { PROPS_FIRST } from "./director-props.mjs";
 import { cameraMovesMessage, effectsMessage, fxDirection } from "./video-cues.mjs";
 
 const sec = (frames) => (frames / 24).toFixed(1).replace(".", ",");
@@ -39,11 +41,12 @@ export function setupMessage({ slug, videoId, idea, aspect, voice, format = "sho
 ${EXTERIOR_PLAN}
      cast : les personnages présents (nom court, âge, taille relative, couleur de tenue). light : l'ambiance lumineuse voulue.
 ${BROLL_PLAN}
+   - L'ouverture (les 2 premières secondes, S1) est un hook visuel : l'image la plus forte ou la plus intrigante de l'histoire (l'action qui démarre, un gros plan qui pose la question, un plan bas et serré sur le conflit), cadrée serrée et en mouvement, sur les premiers mots. Jamais un plan large posé, jamais un titre.
    - Pour chaque plan de scène : subject = le nom d'un personnage du cast, action = une action physique visible (verbe + main, objet ou direction : « pose le sac sur la chaise », « tend la tasse à Marc »), jamais seulement « réagir » ou « hocher la tête ». Deux plans qui se suivent n'ont pas le même cadrage (size, view).
    - Le découpage (edit) : chaque coupe (edit.at) tombe au début d'une phrase de la narration, jamais au milieu (« Même avec un | compliment » est une coupe ratée) ; aucun plan de moins de 1,2 s : une phrase très courte reste dans le plan d'avant ou d'après.
    - Des actions que l'animation sait jouer. ${GESTURES}${long ? `\n${longPlanRules({ slug, targetSec })}` : ""}
    - Les visages : pour chaque plan de scène, faces = { "<nom>": "<expression>" } pour chaque personnage visible, d'après ce qu'il ressent à ce moment de l'histoire ; « a > b » change d'expression au milieu du plan, « a+b » les mêle. Expressions : ${FACES.join(", ")}. Varie-les avec l'histoire, pas neutral partout.
-   - Les éléments à l'écran (overlays de video_plan), avec parcimonie, comme dans le genre : une carte-titre à l'ouverture { type: "title", line1 (petite), line2 (grande, la prémisse), accent (un mot qui pulse) }, une pastille { type: "chip", label, icon } tant qu'un pouvoir agit, un cadran ou une jauge (dial, gauge, tag, float, toast) pour un chiffre ou un compte à rebours, et pour l'explication scientifique un plan pur graphique : un plan { id, kind: "schematic" } sans subject ni action (le décor n'est pas construit), coupé dans edit comme les autres, avec overlays: [{ type: "schematic", at: "<id du plan>", title, items: [{ k: "label" | "count" | "arrow" | "line" | "icon", x, y, ... }] }] (x, y en fractions du cadre). Chaque overlay se place comme une coupe : at = mot, « w:<n> », « s:4.2 », « f:96 » ou plan (« S3+4 »), et dur en secondes ou until. Pas de bulles de dialogue, pas de légende de la voix, et la zone du bas reste aux sous-titres.
+   - Les éléments à l'écran (overlays de video_plan), avec parcimonie, comme dans le genre : jamais de carte-titre en ouverture : la vidéo s'ouvre sur un hook visuel (voir « L'ouverture » plus haut) ; une carte-titre { type: "title", line1 (petite), line2 (grande, la prémisse), accent (un mot qui pulse) } n'arrive, si elle sert, qu'après ce hook, pas avant 3 s ; une pastille { type: "chip", label, icon } tant qu'un pouvoir agit, un cadran ou une jauge (dial, gauge, tag, float, toast) pour un chiffre ou un compte à rebours, et pour l'explication scientifique un plan pur graphique : un plan { id, kind: "schematic" } sans subject ni action (le décor n'est pas construit), coupé dans edit comme les autres, avec overlays: [{ type: "schematic", at: "<id du plan>", title, items: [{ k: "label" | "count" | "arrow" | "line" | "icon", x, y, ... }] }] (x, y en fractions du cadre). Chaque overlay se place comme une coupe : at = mot, « w:<n> », « s:4.2 », « f:96 » ou plan (« S3+4 »), et dur en secondes ou until. Pas de bulles de dialogue, pas de légende de la voix, et la zone du bas reste aux sous-titres.
 ${fxDirection()}
 4. video_cast { slug: "${slug}" } : les personnages en figures anime, une fois. D'abord browse (hairSets, tops, bottoms, shoes, avec gender), puis characters = une recette par personnage du cast, d'après son apparence (coiffure, couleur des cheveux, peau, tenue). Regarde les portraits rendus et refais un personnage qui ne ressemble pas. S'il répond vroid_unavailable, passe.
 5. video_sync_scene { slug: "${slug}" }.
@@ -61,8 +64,9 @@ Construis ce lieu en détail, comme un vrai plateau de tournage :
 ${shellGuide(set.open)}
 - Au moins ${MIN_SET_OBJECTS} objets, dont 6 à 10 accessoires qui racontent ce lieu et habillent les murs (cadres, étagères garnies, plantes, lampes, textiles, objets du quotidien). Cherche-les d'abord dans la bibliothèque : asset_library_search avec preview: true pour chaque famille d'objets, regarde les vignettes, importe ce qui correspond ; object.sculpt pour ce qu'elle n'a pas ; les primitives seulement pour le sol, les murs et les dalles. Matières variées (wood, fabric, metal, glass, ceramic, brick, concrete, foliage).
 - Ce décor ne ressemble à aucun autre décor de l'épisode${others} : autre forme de pièce, autres couleurs, autres meubles. Ne recopie pas leur coquille.
-- Le look de la bible, dans ce décor : murs (ou sol, en extérieur) peints dans sa palette (color, et material : concrete, brick, wood, fabric, foliage…), jamais laissés gris ; chaque personnage dans la couleur de sa tenue (patch_elements character.tint) ; en intérieur, stage.lighting.ambient vers 0,35–0,5 avec hemiSky et hemiGround accordés à l'heure.
-${interiorOnly(set.open) ? "- Lumière contrastée : en intérieur, lumière principale à 0,6 ou moins et 2 à 3 lumières pratiques (point-light ou spot-light, shadow: true, portée 2 à 4 m), une chaude et une froide ; glow sur les écrans et les lampes.\n" : ""}- Place chaque personnage à l'endroit de sa première action, tourné vers ce qu'il regarde, à au moins 0,8 m des autres, jamais tous au centre ; donne à chacun son nom de la bible (patch_elements character.subject), c'est ce nom qui lui donne son apparence.
+- Le look de la bible, dans ce décor : murs (ou sol, en extérieur) peints dans sa palette (color, et material : concrete, brick, wood, fabric, foliage…), jamais laissés gris ; chaque personnage dans la couleur de sa tenue (patch_elements character.tint) ; hemiSky et hemiGround accordés à l'heure.
+${lightGuide({ interior: interiorOnly(set.open) })}
+- Place chaque personnage à l'endroit de sa première action, tourné vers ce qu'il regarde, à au moins 0,8 m des autres, jamais tous au centre ; donne à chacun son nom de la bible (patch_elements character.subject), c'est ce nom qui lui donne son apparence.
 Vérifie quand tout est posé, pas après chaque objet : verify_result { checks: ["placement"], visual: "plan" } (le plan vu de dessus) et corrige ce qui flotte ou se chevauche ; puis video_check_shots { slug: "${slug}", decor: true }, qui juge sur les plans les plus larges si le lieu paraît habité : s'il le demande, enrichis là où ces plans regardent et relance-le une fois.
 N'anime rien et ne cadre rien dans ce tour. ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;
@@ -73,6 +77,7 @@ export function shootMessage({ slug, set, k, n, shots, frameCount, bible, actsNo
 	const acting = shots.some(isCharacterShot), withCast = shots.filter(isCharacterShot);
 	const motion = acting ? `1. Anime-le en un seul appel à l'outil motion, sur toute sa durée (${frameCount} images à 24 fps, ${sec(frameCount)} s), avec les personnages là où ils sont et les objets du décor ; chaque personnage y porte son nom de la bible (« Noé », pas « person1 ») :
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${motionNote}
+${PROPS_FIRST}
    Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Les plans de coupe (sans personnage) ne demandent aucun geste : le moteur les laisse. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».${particles ? `\n${particles}` : ""}` : `${NO_MOTION}
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}`;
 	const camera = acting ? `2. Cadre ensuite chaque plan de scène (${withCast.map((shot) => shot.id).join(", ")}) sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.${moves ? `\n${moves}` : ""}` : "2. Contrôle les caméras des plans de ce décor, une par une.";
@@ -97,11 +102,12 @@ Ensuite seulement : video_save_project, video_stills { slug: "${slug}" } (les pl
 ${KEEP_STUDIO}`;
 }
 
-export function finishMessage({ slug, long = false }) {
+export function finishMessage({ slug, long = false, resolution = null }) {
+	const size = resolution && resolution !== "1080p" ? `, resolution: "${resolution}"` : "";
 	return `${header("finitions")} Son et export de « ${slug} ».
 1. Bruitages : video_sfx_library pour voir les sons en cache, puis écris le son de l'épisode : video_sfx { slug: "${slug}", dry: true, sound: { clips: { <nom>: { prompt, duration } }, events: [{ at: "w:<n° de mot>", clip, gain }], ambiences: { <id du décor>: { clip, gain: 0.12 } } } } avec une ambiance par décor et 4 à 8 bruits sur les actions visibles (porte, pas, vaisselle, sac posé…), puis le même appel sans dry. Les bruits doivent s'entendre nettement sous la voix : gain 0,7 à 1 pour un bruit d'action, 0,2 à 0,3 pour une ambiance ; jamais moins de 0,5 pour un bruit.
 2. video_mixcheck { slug: "${slug}", marginDb: 3 } ; si une fenêtre parlée est signalée, baisse seulement le bruit fautif (de 0,1 à 0,2) et recommence ; ne baisse pas les autres.
-3. video_render_clips { slug: "${slug}" }, puis video_subtitles { slug: "${slug}" }, puis video_master { slug: "${slug}" } : trois appels d'outil directs, un à la fois, jamais dans script (le rendu dure plusieurs minutes et script coupe à 2 minutes).
+3. video_render_clips { slug: "${slug}"${size} }, puis video_subtitles { slug: "${slug}" }, puis video_master { slug: "${slug}" } : trois appels d'outil directs, un à la fois, jamais dans script (le rendu dure plusieurs minutes et script coupe à 2 minutes).
 Donne le chemin du MP4 final.${long ? longFinishNote() : ""}`;
 }
 

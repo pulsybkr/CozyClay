@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
-import { sampleFraming } from "./clip-frames.mjs";
+import { shotFraming } from "./clip-frames.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 
 const GRID_PY = `
@@ -126,7 +126,7 @@ export async function renderMotionGrid({
 				let imagePath = null;
 				if (!mock) {
 					await studio.scrub(smp.frame);
-					const png = await studio.captureFraming(sampleFraming(item.shotRow, smp.frame), captureOut);
+					const png = await studio.captureFraming(await shotFraming(studio, item.shotRow, smp.frame), captureOut);
 					imagePath = join(scratchDir, `${item.shot.id}_${smp.index}.png`);
 					writeFileSync(imagePath, png);
 				}
