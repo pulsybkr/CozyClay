@@ -1518,8 +1518,12 @@ const { mcpToolCategory, mcpToolName, startWorkflowExecution } = await import(".
 	// tool_name is the live tool list, live_status (it has a category, mcpToolCategory) and "other"; the lists cannot drift.
 	// Before 3.3.7 live_status had a category but was sent as "other".
 	const handlers = readFileSync(new URL("../mcp/tool-handlers.mjs", import.meta.url), "utf8");
-	const liveTools = [...handlers.match(/const liveWorkspaceTools = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/"([a-z_]+)"/g)].map(([, name]) => name);
-	assert.equal(liveTools.length, 26);
+	const named = [...handlers.match(/const liveWorkspaceTools = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/"([a-z_]+)"/g)].map(([, name]) => name);
+	assert.equal(named.length, 26);
+	// the set also spreads mcp/extra-tools.mjs EXTRA_LIVE_TOOLS (the motion and asset-library tools that write to the editor)
+	const { EXTRA_LIVE_TOOLS } = await import("../mcp/extra-tools.mjs");
+	assert.equal(EXTRA_LIVE_TOOLS.length, 4);
+	const liveTools = [...named, ...EXTRA_LIVE_TOOLS];
 	assert.deepEqual([...analytics.MCP_TOOL_NAMES].sort(), [...liveTools, "live_status", "other"].sort());
 	for (const name of [...liveTools, "live_status"]) assert.equal(mcpToolName(name), name);
 	assert.equal(mcpToolCategory("live_status"), "read");

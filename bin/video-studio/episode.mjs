@@ -140,8 +140,13 @@ export function createEpisode({
 	science = [],
 	format = null,
 	targetSec = null,
+	overwrite = false,
 } = {}) {
 	const paths = episodePaths(slug, { rootDir });
+	// An existing episode is never emptied by accident: only overwrite: true starts it again from nothing.
+	if (existsSync(paths.episodeFile) && overwrite !== true) {
+		throw Object.assign(new Error(`L'épisode « ${paths.slug} » existe déjà (${paths.episodeFile}) : rien n'a été écrit. Pour le continuer, passe à video_plan { slug: "${paths.slug}" } (ou à l'étape suivante). Pour repartir de zéro, rappelle video_create_episode avec overwrite: true : episode.json sera remis à vide (plan, plans et découpage effacés).`), { code: "EPISODE_EXISTS", slug: paths.slug });
+	}
 	ensureEpisodeDirs(paths);
 	const normAspect = normalizeAspect(aspect);
 	const cleanLang = String(lang || "fr").trim().toLowerCase().slice(0, 2) === "en" ? "en" : "fr";

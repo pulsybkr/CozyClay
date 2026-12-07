@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./video-studio.css";
 import VideoDirectorBox from "./VideoDirectorBox.jsx";
 import { listenDirectorEvents } from "../workflow/video-director-client.js";
+import { liveSyncAction, openLiveProject } from "./video-live-sync.js";
 
 async function apiJson(url, options) {
 	const res = await fetch(url, options);
@@ -24,38 +25,39 @@ export default function VideoStudioPanel({ open, onClose }) {
 	const [rev, setRev] = useState(0);
 	const [liveSync, setLiveSync] = useState(true);
 
-	// Always-on SSE listener: when the Agent updates any episode set/animation, load it straight into the live 3D viewport on that scene.
+	// The listener reads the panel's state through refs: its closure lives as long as the event stream.
+	const openRef = useRef(open), slugRef = useRef(slug);
+	useEffect(() => { openRef.current = open; slugRef.current = slug; }, [open, slug]);
+
+	// Live sync: an Agent update of the episode shown in this open panel reloads its project in the viewport (video-live-sync.js).
 	useEffect(() => {
 		if (!liveSync || typeof EventSource === "undefined") return undefined;
 		let alive = true;
 		let inFlight = false;
 		let pending = null;
 		const applyLive = async (ev) => {
-			if (!alive || !ev?.slug || !window.__cozyclayProject?.open) return;
+			if (!alive || liveSyncAction({ open: openRef.current, slug: slugRef.current, ev }).kind !== "open") return; // decided again when it runs
 			if (inFlight) { pending = ev; return; }
 			inFlight = true;
 			try {
-				const res = await fetch(`/agent/video/episodes/${encodeURIComponent(ev.slug)}/project`);
-				if (!res.ok || !alive) return;
-				const parsed = await res.json();
-				if (ev.sceneId && parsed?.scenes) parsed.scenes.activeSceneId = ev.sceneId;
-				await window.__cozyclayProject.open(JSON.stringify(parsed));
-				if (alive) {
-					setSlug(ev.slug);
-					setRev((r) => r + 1);
-				}
-			} catch { /* ignore transient sync error */ } finally {
+				await openLiveProject({ slug: ev.slug, sceneId: ev.sceneId });
+				if (alive) setRev((r) => r + 1);
+			} catch (e) { if (alive) setErr(e.message || String(e)); } finally {
 				inFlight = false;
 				if (pending && alive) { const next = pending; pending = null; applyLive(next); }
 			}
 		};
 		const es = new EventSource("/agent/video/events");
 		es.onmessage = (m) => {
-			try {
-				const ev = JSON.parse(m.data);
-				if (ev?.type === "project.updated") applyLive(ev);
-				else if (ev?.type === "episode.saved" && ev.slug && alive) { setSlug(ev.slug); setRev((r) => r + 1); }
-			} catch { /* ignore */ }
+			let ev;
+			try { ev = JSON.parse(m.data); } catch { return; }
+			const action = liveSyncAction({ open: openRef.current, slug: slugRef.current, ev });
+			if (action.kind === "open") applyLive(ev);
+			else if (action.kind === "refresh" && alive) {
+				setRev((r) => r + 1);
+				if (action.select) setSlug(action.select);
+				apiJson("/agent/video/episodes").then((data) => { if (alive) setEpisodes(data.episodes || []); }).catch((e) => { if (alive) setErr(e.message); });
+			}
 		};
 		return () => { alive = false; es.close(); };
 	}, [liveSync]);

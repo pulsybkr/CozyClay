@@ -1,7 +1,9 @@
 // The shot judge: TypeSafe's Jev (a fast "System One" model that answers typed questions about a picture with
 // probabilities) reads each shot's still and says whether it shows a real problem: a body in the foreground hiding the
-// view, a subject cut or too close, a subject seen from behind, a mostly empty frame. ~0.4 s a picture, all in
-// parallel, and the pictures never enter the Studio agent's context: the director gets sentences back.
+// view, a subject cut or too close, a subject seen from behind, a mostly empty frame. ~0.4 s a picture, four at a time
+// (more drew 429s), a 429 or a timeout asked once more, and the pictures never enter the Studio agent's context: the
+// director gets sentences back. A picture the judge did not answer for is "non jugé", never passed: verdictIssues and
+// richnessIssues put it in fix.
 // Off without TYPESAFE_API_KEY (environment or the repository's .env), or with COZYCLAY_JUDGE=off: judgeStills answers
 // { available: false }.
 // The questions and thresholds were measured on a real episode's 11 stills (docs: https://docs.typesafe.ai).
@@ -17,12 +19,21 @@ const JUDGE_FIX = 0.8;
 const JUDGE_REVIEW = 0.65;
 const KIND_SURE = 0.4;
 const UNREADABLE = 1.2; // readability score (0-4) under which the shot is redone whatever the problem is
+const AT_ONCE = 4; // pictures asked at the same time
+const RETRY_PAUSE_MS = 1500; // before asking a picture again after a 429 or a timeout
 
-// Without it the model reads the box figures' two-line faces as no face at all (measured: much worse answers).
-const STYLE = "Stylized 3D animation: characters are simple blocky mannequins made of boxes; a face is two short dark lines on the front of the box head.";
-// The decor question's own wording (the shot verdicts above were measured with STYLE alone: one more clause there made
-// them stricter, flagging a back three-quarter the plan asked for).
-const DECOR_STYLE = `${STYLE} Furniture and props are simple stylized shapes.`;
+// What the characters look like. Without it the model reads the box figures' two-line faces as no face at all
+// (measured: much worse answers). The cast's anime figures (VRoid skins, cast.mjs) replace the boxes once an episode has
+// them; look: "anime" | "mannequin" when the caller knows which, else a sentence for both.
+const STYLES = {
+	mannequin: "Stylized 3D animation: characters are simple blocky mannequins made of boxes; a face is two short dark lines on the front of the box head.",
+	anime: "Stylized 3D anime animation: characters are anime figures with a drawn anime face (large eyes, small mouth), coloured hair and clothes.",
+	either: "Stylized 3D animation: characters are either anime figures with a drawn anime face (large eyes, small mouth), or simple blocky mannequins made of boxes whose face is two short dark lines on the front of the box head.",
+};
+const styleOf = (look) => STYLES[look] ?? STYLES.either;
+// The decor question's own wording (the shot verdicts above were measured with the style alone: one more clause there
+// made them stricter, flagging a back three-quarter the plan asked for).
+const decorStyleOf = (look) => `${styleOf(look)} Furniture and props are simple stylized shapes.`;
 
 const QUESTIONS = {
 	problem: {
@@ -85,7 +96,7 @@ function readKey(env = process.env) {
 export const checksFile = (paths, sceneId) => join(paths.outDir, "checks", `${sceneId}.json`);
 
 /** One picture, one set of questions: Jev's whole answer ({ model, answers }). */
-async function ask(id, png, questions, { key, fetchImpl, style = STYLE, focus = null }) {
+async function askOnce(id, png, questions, { key, fetchImpl, style, focus = null }) {
 	const ref = `${id}-frame`;
 	const res = await fetchImpl(ENDPOINT, {
 		method: "POST",
@@ -94,8 +105,47 @@ async function ask(id, png, questions, { key, fetchImpl, style = STYLE, focus = 
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	const data = await res.json().catch(() => ({}));
-	if (!res.ok) throw new Error(`Jev ${res.status}: ${JSON.stringify(data).slice(0, 200)}`);
+	if (!res.ok) throw Object.assign(new Error(`Jev ${res.status}: ${JSON.stringify(data).slice(0, 200)}`), { status: res.status });
 	return data;
+}
+
+const timedOut = (error) => error?.name === "TimeoutError" || error?.name === "AbortError";
+
+/** One picture asked, and asked once more after a pause when Jev was busy (429) or did not answer in time. */
+async function ask(id, png, questions, options) {
+	try {
+		return await askOnce(id, png, questions, options);
+	} catch (error) {
+		if (error?.status !== 429 && !timedOut(error)) throw error;
+		await new Promise((resolve) => setTimeout(resolve, options.pauseMs ?? RETRY_PAUSE_MS));
+		return askOnce(id, png, questions, options);
+	}
+}
+
+/** Why a picture went unjudged, in a few words for the agent. */
+function shortReason(error) {
+	if (timedOut(error)) return `délai dépassé (${TIMEOUT_MS / 1000} s)`;
+	if (error?.status === 429) return "Jev 429, trop de demandes";
+	if (error?.status === 401 || error?.status === 403) return `Jev ${error.status}, clé refusée`;
+	if (error?.status) return `Jev ${error.status}`;
+	return String(error?.message || error).slice(0, 80);
+}
+
+/** work(item) for each item, AT_ONCE at a time: { [id]: value | { error } } in the items' order. */
+async function settleEach(items, work) {
+	const results = new Array(items.length);
+	let next = 0;
+	const lane = async () => {
+		for (let i = next++; i < items.length; i = next++) {
+			try {
+				results[i] = await work(items[i]);
+			} catch (error) {
+				results[i] = { error: shortReason(error) };
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, lane));
+	return Object.fromEntries(items.map((item, i) => [item.id, results[i]]));
 }
 
 async function judgeOne(id, png, options) {
@@ -112,17 +162,22 @@ async function judgeOne(id, png, options) {
 }
 
 /**
- * judgeStills([{ id, png, focus? }]) -> { available, model?, verdicts: { [id]: { problem, confidence, anyProblem, readability } | { error } } }
- * PNG buffers between 280 and 1568 px a side (a 9:16 still at half size, 540x960, fits).
+ * judgeStills([{ id, png, focus? }], { look? }) -> { available, model?, verdicts: { [id]: { problem, confidence, anyProblem, readability } | { error } } }
+ * PNG buffers between 280 and 1568 px a side (a 9:16 still at half size, 540x960, fits). look: "anime" | "mannequin"
+ * (what the characters are drawn as), else both are described. error: why Jev gave no verdict, in a few words.
  */
-export async function judgeStills(frames, { env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export async function judgeStills(frames, { env = process.env, fetchImpl = globalThis.fetch, look = null, pauseMs } = {}) {
 	const key = readKey(env);
 	if (!key) return { available: false, verdicts: {} };
-	const settled = await Promise.allSettled(frames.map(({ id, png, focus }) => judgeOne(id, png, { key, fetchImpl, focus })));
-	const verdicts = {};
-	settled.forEach((outcome, i) => { verdicts[frames[i].id] = outcome.status === "fulfilled" ? outcome.value : { error: outcome.reason?.message || String(outcome.reason) }; });
+	const options = { key, fetchImpl, style: styleOf(look), pauseMs };
+	const verdicts = await settleEach(frames, ({ id, png, focus }) => judgeOne(id, png, { ...options, focus }));
 	return { available: true, model: Object.values(verdicts).find((v) => v.model)?.model ?? null, verdicts };
 }
+
+/** The pictures the judge gave no verdict for: [{ id, reason }]. */
+export const unjudged = (verdicts) => Object.entries(verdicts ?? {}).filter(([, v]) => !v || v.error).map(([id, v]) => ({ id, reason: v?.error || "pas de réponse" }));
+
+const unjudgedLine = ({ id, reason }, again) => `${id} : non jugé (${reason}) : le juge n'a pas répondu, ce plan n'est pas validé ; relance ${again}`;
 
 // How furnished the set looks on its widest shots, the characters aside. Measured on two runs of one episode: the
 // richer sets averaged 2.1, the barer ones 1.7, and the two shots a viewer would call bare scored 1.0 and 1.5 with
@@ -139,15 +194,14 @@ const OPEN_RICHNESS_QUESTIONS = {
 const BARE = 0.7;
 const POOR = 1.3;
 
-/** judgeRichness([{ id, png }]) -> { available, verdicts: { [id]: { richness, bare } | { error } } } */
-export async function judgeRichness(frames, { env = process.env, fetchImpl = globalThis.fetch, open = false } = {}) {
+/** judgeRichness([{ id, png }], { open?, look? }) -> { available, verdicts: { [id]: { richness, bare } | { error } } } */
+export async function judgeRichness(frames, { env = process.env, fetchImpl = globalThis.fetch, open = false, look = null, pauseMs } = {}) {
 	const key = readKey(env);
 	if (!key) return { available: false, verdicts: {} };
-	const settled = await Promise.allSettled(frames.map(({ id, png }) => ask(id, png, open ? OPEN_RICHNESS_QUESTIONS : RICHNESS_QUESTIONS, { key, fetchImpl, style: DECOR_STYLE })));
-	const verdicts = {};
-	settled.forEach((outcome, i) => {
-		const a = outcome.value?.answers ?? {};
-		verdicts[frames[i].id] = outcome.status === "fulfilled" ? { richness: Number(a.richness?.score ?? 2), bare: Number(a.bare?.noul ?? 0) } : { error: outcome.reason?.message || String(outcome.reason) };
+	const options = { key, fetchImpl, style: decorStyleOf(look), pauseMs };
+	const verdicts = await settleEach(frames, async ({ id, png }) => {
+		const a = (await ask(id, png, open ? OPEN_RICHNESS_QUESTIONS : RICHNESS_QUESTIONS, options)).answers ?? {};
+		return { richness: Number(a.richness?.score ?? 2), bare: Number(a.bare?.noul ?? 0) };
 	});
 	return { available: true, verdicts };
 }
@@ -157,13 +211,14 @@ export function richnessIssues(verdicts, { open = false } = {}) {
 	const how = open
 		? "ajoute des éléments à plusieurs distances là où ce plan regarde (bâtiments, arbres, haies, mobilier urbain, véhicules, détails au premier plan : asset_library_search avec preview: true), vérifie que le bord du sol n'apparaît pas, et varie hauteurs et écarts"
 		: "ajoute des meubles et des accessoires reconnaissables de la bibliothèque (asset_library_search avec preview: true) là où ce plan regarde, et habille les murs";
-	return Object.entries(verdicts ?? {}).filter(([, v]) => v && !v.error && (v.bare >= BARE || v.richness < POOR))
+	const bare = Object.entries(verdicts ?? {}).filter(([, v]) => v && !v.error && (v.bare >= BARE || v.richness < POOR))
 		.map(([id, v]) => `le lieu paraît nu sur le plan ${id} (richesse ${v.richness.toFixed(1)}/4, « vide » ${Math.round(v.bare * 100)} %) : ${how}`);
+	return [...bare, ...unjudged(verdicts).map((miss) => unjudgedLine(miss, "video_check_shots { decor: true }"))];
 }
 
-/** What the director sends back (fix) and what it only keeps (notes), as French sentences per shot. */
+/** What the director sends back (fix) and what it only keeps (notes), as French sentences per shot; an unjudged shot is a fix. */
 export function verdictIssues(verdicts) {
-	const fix = [], notes = [];
+	const fix = unjudged(verdicts).map((miss) => unjudgedLine(miss, "video_check_shots")), notes = [];
 	for (const [id, v] of Object.entries(verdicts ?? {})) {
 		if (!v || v.error) continue;
 		// The kind of problem is only named when the judge is sure of it (measured: an unreadable close-up got "empty" at 0.15).

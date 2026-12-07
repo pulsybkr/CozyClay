@@ -1,5 +1,5 @@
 // HTTP routes under /agent/video/* for the WebUI Video Studio panel (create, status, sync, load/save project, run step, export/download MP4).
-import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { createEpisode, ensureEpisodeDirs, episodePaths, listEpisodes, readEpisode, validateSlug } from "../video-studio/episode.mjs";
@@ -13,6 +13,7 @@ import { runEpisodeMixcheck } from "../video-studio/mixcheck.mjs";
 import { renderEpisodeClips } from "../video-studio/render-clips.mjs";
 import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
 import { masterEpisode } from "../video-studio/master.mjs";
+import { episodeMarkOf, markProjectText, writeProjectSafely } from "./video-studio-live-bridge.mjs";
 import { handleDirectorRoute } from "./video-director-routes.mjs";
 
 const json = (res, status, value) => {
@@ -29,13 +30,18 @@ export function emitVideoStudioEvent(event) {
 	}
 }
 
-async function readTextBody(req, limit = 64 * 1024 * 1024) {
-	let text = "";
+/** The request body as UTF-8 text: its bytes are gathered and counted as they come, then decoded once (a character split
+ * between two chunks stays whole). Over limit bytes: an error, code PAYLOAD_TOO_LARGE. */
+export async function readTextBody(req, limit = 64 * 1024 * 1024) {
+	const chunks = [];
+	let bytes = 0;
 	for await (const chunk of req) {
-		text += chunk;
-		if (Buffer.byteLength(text) > limit) throw new Error("Payload too large.");
+		const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+		bytes += part.length;
+		if (bytes > limit) throw Object.assign(new Error("Payload too large."), { code: "PAYLOAD_TOO_LARGE" });
+		chunks.push(part);
 	}
-	return text;
+	return Buffer.concat(chunks, bytes).toString("utf8");
 }
 
 function episodeDetail(slug, rootDir) {
@@ -121,11 +127,18 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 				script = imported.script;
 			}
 			const rawSlug = body.slug || (videoId ? `ep-${videoId.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}` : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")) || `ep-${Date.now().toString(36)}`;
-			const { episode } = createEpisode({
-				rootDir, slug: rawSlug.slice(0, 64), title, topic: title, lang,
-				aspect: body.aspect || "9:16", videoId, voice: body.voice ? { voiceId: body.voice } : null, script, targetSec: body.targetSec, format: body.format,
-			});
-			json(res, 201, episodeDetail(episode.slug, rootDir));
+			let created;
+			try {
+				created = createEpisode({
+					rootDir, slug: rawSlug.slice(0, 64), title, topic: title, lang,
+					aspect: body.aspect || "9:16", videoId, voice: body.voice ? { voiceId: body.voice } : null, script, targetSec: body.targetSec, format: body.format, overwrite: body.overwrite === true,
+				});
+			} catch (error) {
+				if (error?.code !== "EPISODE_EXISTS") throw error;
+				json(res, 409, { ok: false, code: error.code, error: error.message });
+				return true;
+			}
+			json(res, 201, episodeDetail(created.episode.slug, rootDir));
 			return true;
 		}
 
@@ -144,7 +157,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			const p = episodePaths(slug, { rootDir });
 			if (!existsSync(p.projectFile)) { json(res, 404, { error: "No project.cclayproject yet. Sync the episode first." }); return true; }
 			res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-			res.end(readFileSync(p.projectFile, "utf8"));
+			res.end(markProjectText(readFileSync(p.projectFile, "utf8"), slug));
 			return true;
 		}
 
@@ -152,9 +165,11 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			const raw = await readTextBody(req, 256 * 1024 * 1024); // a project carries its cast's .vrm files
 			const parsed = readProjectDocument(raw);
 			if (!parsed.ok) { json(res, 400, { error: `Invalid .cclayproject (${parsed.reason}).` }); return true; }
+			const held = episodeMarkOf(parsed.project);
+			if (held && held !== slug) { json(res, 409, { ok: false, error: `Ce projet appartient à l'épisode « ${held} », pas à « ${slug} » : rien n'a été écrit.` }); return true; }
 			const p = episodePaths(slug, { rootDir });
 			ensureEpisodeDirs(p);
-			writeFileSync(p.projectFile, raw, "utf8");
+			writeProjectSafely(p.projectFile, raw);
 			json(res, 200, { ok: true, slug, projectFile: p.projectFile, bytes: Buffer.byteLength(raw) });
 			return true;
 		}
@@ -203,7 +218,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 		json(res, 405, { error: "Method not allowed." });
 		return true;
 	} catch (error) {
-		json(res, 500, { ok: false, error: error?.message || String(error) });
+		json(res, error?.code === "PAYLOAD_TOO_LARGE" ? 413 : 500, { ok: false, error: error?.message || String(error) });
 		return true;
 	}
 }

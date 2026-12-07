@@ -6,7 +6,7 @@ import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } f
 import { planEpisode } from "../video-studio/plan.mjs";
 import { syncEpisodeScene } from "../video-studio/sync-scene.mjs";
 import { dressEpisodeSet } from "../video-studio/dress-set.mjs";
-import { openEpisodeInLiveStudio, saveEpisodeFromLiveStudio } from "./video-studio-live-bridge.mjs";
+import { keepStudioWork, openEpisodeInLiveStudio, saveEpisodeFromLiveStudio } from "./video-studio-live-bridge.mjs";
 import { renderEpisodeStills } from "../video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../video-studio/board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../video-studio/motion-shots.mjs";
@@ -15,6 +15,8 @@ import { createVideoStudioFinishTools } from "./video-studio-finish-tools.mjs";
 import { createVideoDirectorTool } from "./video-director-tool.mjs";
 import { createVideoCheckTool } from "./video-check-tool.mjs";
 import { createVideoCastTool } from "./video-cast-tool.mjs";
+import { createVideoManualTool } from "./video-manual-tool.mjs";
+import { READ_VIDEO_MANUAL_FIRST } from "../video-studio/manual.mjs";
 
 const fn = (name, description, properties, required, handler) => ({
 	type: "function",
@@ -31,16 +33,12 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		return saveEpisodeFromLiveStudio({ slug, rootDir, ...live });
 	};
 	// A tool that edits the episode file and then reopens it in the Studio first takes what the Studio holds (motion takes,
-	// sculpts, cameras made live): otherwise that reopening would replace the live work with the older file.
-	const keepLiveWork = async (slug) => {
-		if (!liveHub?.command || !workspaceHandle) return;
-		try { await saveEpisodeFromLiveStudio({ slug, rootDir, ...live }); }
-		catch (error) { throw new Error(`Le Studio n'a pas pu être sauvegardé avant cette modification (${error.message}). Rien n'a été écrit : fais la modification avec les outils natifs du Studio, puis video_save_project.`); }
-	};
+	// sculpts, cameras made live): otherwise that reopening would replace the live work with the older file (keepStudioWork).
+	const keepLiveWork = (slug, replace = null) => (liveHub?.command && workspaceHandle ? keepStudioWork({ slug, rootDir, ...live, replace }) : null);
 	return [
 		fn(
 			"video_create_episode",
-			"Create a 3D animated video episode (9:16 Short or 16:9). Pass videoId to import the narration script, title, and language from the local :8005 server, or pass script beats directly.",
+			`Create a 3D animated video episode (9:16 Short or 16:9). Pass videoId to import the narration script, title, and language from the local :8005 server, or pass script beats directly. ${READ_VIDEO_MANUAL_FIRST}`,
 			{
 				slug: { type: "string", description: "Episode folder slug (lowercase letters, digits, - or _)" },
 				videoId: { type: "string", description: "Optional :8005 video ID to import script/title/lang and link TTS" },
@@ -51,19 +49,24 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				script: { type: "array", items: { type: "string" }, description: "Narration beat lines (optional when videoId is given)" },
 				targetSec: { type: "number", description: "Target length in seconds. Over 120 s the episode is long form (acts, many sets and cuts); omit for a short" },
 				format: { type: "string", enum: ["short", "long"], description: "'long' alone means a 6-minute target" },
+				overwrite: { type: "boolean", description: "Default false: an existing episode is refused (code EPISODE_EXISTS) and left as it is. true: start the existing episode again from nothing (its episode.json is emptied: sets, shots, edit)" },
 			},
 			[],
-			async ({ slug, videoId, title, lang, aspect, voice, script, targetSec, format }) => {
+			async ({ slug, videoId, title, lang, aspect, voice, script, targetSec, format, overwrite }) => {
 				let t = title || "", l = lang || "fr", s = script ?? [];
 				if (videoId && (!Array.isArray(s) || !s.length)) {
 					const imp = await importProposalFromNouveau({ videoId });
 					t = t || imp.title; l = lang || imp.lang; s = imp.script;
 				}
 				const resolvedSlug = slug || (videoId ? String(videoId).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-") : "");
-				const { episode, paths } = createEpisode({
-					rootDir, slug: resolvedSlug, title: t, topic: t, lang: l, aspect: aspect || "9:16",
-					videoId: videoId ?? null, voice: voice ? { voiceId: voice } : null, script: s, targetSec, format,
-				});
+				let created;
+				try {
+					created = createEpisode({
+						rootDir, slug: resolvedSlug, title: t, topic: t, lang: l, aspect: aspect || "9:16",
+						videoId: videoId ?? null, voice: voice ? { voiceId: voice } : null, script: s, targetSec, format, overwrite: overwrite === true,
+					});
+				} catch (error) { if (error?.code !== "EPISODE_EXISTS") throw error; return { ok: false, code: error.code, slug: error.slug, error: error.message }; }
+				const { episode, paths } = created;
 				return { ok: true, slug: episode.slug, title: episode.title, lang: episode.lang, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length, script: episode.script, episodeFile: paths.episodeFile };
 			},
 		),
@@ -135,9 +138,11 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 			{
 				slug: { type: "string" },
 				resetCameras: { type: "boolean" },
+				replaceOpenProject: { type: "boolean", description: "Default false: when the Studio holds another project than this episode (objects or characters in a scene), nothing is synced and the call is refused (code OTHER_PROJECT_OPEN), so its unsaved work is not lost. true: replace that project anyway. The Studio's work on this same episode is always saved into the episode first" },
 			},
 			["slug"],
-			async ({ slug, resetCameras }) => {
+			async ({ slug, resetCameras, replaceOpenProject }) => {
+				await keepLiveWork(slug, replaceOpenProject === true);
 				const res = syncEpisodeScene({ slug, rootDir, resetCameras: resetCameras === true });
 				const studio = await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sets?.[0]?.sceneId ?? null, ...live });
 				return {
@@ -247,5 +252,6 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		createVideoDirectorTool({ fn, rootDir }),
 		createVideoCheckTool({ fn, rootDir, live }),
 		createVideoCastTool({ fn, rootDir }),
+		createVideoManualTool({ fn }),
 	];
 }

@@ -49,7 +49,10 @@ export function createAssetLibraryStudioTools({ env = process.env, runAction, cl
 		description:
 			"Search external low-poly 3D GLB models and themed kits (Polyfork first, automatic fallback to Poly Pizza when Polyfork has no match). " +
 			"Pass preview: true to attach up to 6 thumbnail images so you can visually inspect candidates BEFORE importing. " +
-			"Import a chosen model with asset_library_import, then place extra copies with object.duplicate.",
+			"Import a chosen model with asset_library_import, then place extra copies with object.duplicate. " +
+			"Use the library for recognizable props, furniture, vehicles, trees, buildings and themed sets (kits first: asset_library_kit, or includeKits: true with limit 6-10); keep CozyClay primitives for ground, roads, walls and room shells, and object.createKit for held props. " +
+			"Read each candidate's title and description: never a movie-set facade when the building is seen from the side. When nothing fits, search again with source \"polypizza\" or broader English keywords before sculpting. " +
+			"After importing, look at the model on a capture: adjust it, or remove it and import a better one, when it looks wrong.",
 		parameters: {
 			type: "object",
 			properties: {

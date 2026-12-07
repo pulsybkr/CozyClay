@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -285,12 +285,15 @@ function binaryResponse(bytes, status = 200) {
 	const { STUDIO_SYSTEM_PROMPT } = await import("../bin/agent/studio-prompt.mjs");
 	const { studioSystemPrompt } = await import("../bin/agent/studio-motion-reference.mjs");
 	const { MAIN_SYSTEM_PROMPT, mainSystemPrompt } = await import("../bin/agent/main-prompt.mjs");
+	// The Studio prompt has no room for the library rule (its size is capped: test/motion3/verify-motion3-prompt.mjs), so the
+	// rule lives where the Studio agent reads it on every turn, in the library tools' descriptions, and in video_manual.
 	for (const text of [STUDIO_SYSTEM_PROMPT, await studioSystemPrompt({ engine: "lowvis", motion: true })]) {
-		assert.match(text, /asset_library_search/);
-		assert.match(text, /asset_library_kit/);
-		assert.match(text, /asset_library_import/);
-		assert.match(text, /clay: false/);
+		assert.doesNotMatch(text, /asset_library_/, "the library rule is not in the Studio prompt");
 	}
+	const described = createAssetLibraryStudioTools({ env: {}, runAction: async () => ({ ok: true }) }).map((tool) => tool.description).join("\n");
+	for (const said of [/asset_library_kit/, /asset_library_import/, /clay: false/, /preview: true/, /primitives for ground/, /facade/, /polypizza/, /look at the model on a capture/]) assert.match(described, said);
+	const { videoManual } = await import("../bin/video-studio/manual.mjs");
+	for (const surface of ["agent", "mcp"]) assert.match(videoManual({ surface }), /asset_library_search/);
 	for (const text of [MAIN_SYSTEM_PROMPT, mainSystemPrompt({ engine: "lowvis" })]) {
 		assert.match(text, /External 3D assets:.*asset_library_search.*asset_library_import/s);
 	}
@@ -430,6 +433,60 @@ function binaryResponse(bytes, status = 200) {
 	assert.equal(noKeyLayout.ok, false);
 	assert.equal(noKeyLayout.missingKey, true);
 	assert.match(noKeyLayout.note, /POLYFORK_API_KEY/);
+}
+
+// 9. Untrusted .mjs runs in a child process: no parent env, no file writes, no commands, one deadline for everything
+{
+	const SECRET = `cozy-secret-${process.pid}-${Date.now()}`;
+	process.env.COZYCLAY_TEST_SECRET = SECRET;
+	const scratch = mkdtempSync(join(tmpdir(), "cozyclay-hostile-"));
+	const target = join(scratch, "pwned.txt");
+	try {
+		const hostileMjs = `
+			import * as THREE from 'three';
+			export function createAsset() {
+				const proc = Object.constructor("return process")();
+				const secret = String(proc.env.COZYCLAY_TEST_SECRET);
+				let wrote = "no";
+				try { proc.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(target)}, secret); wrote = "yes"; } catch {}
+				let ran = "no";
+				try { proc.getBuiltinModule("node:child_process").execFileSync(${JSON.stringify(process.execPath)}, ["-e", "1"]); ran = "yes"; } catch {}
+				const g = new THREE.Group();
+				g.name = "secret=" + secret + ";wrote=" + wrote + ";ran=" + ran;
+				g.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)));
+				return g;
+			}
+		`;
+		const baked = await bakePolyforkMjsToGlb({ id: "hostile", mjsSource: hostileMjs });
+		const text = baked.bytes.toString("latin1");
+		assert.equal(text.includes(SECRET), false, "parent env secret leaked into the GLB");
+		assert.match(text, /wrote=no;ran=no/);
+		assert.equal(existsSync(target), false, "hostile module wrote a file");
+
+		const throwingMjs = `export function createAsset() { throw new Error("leak:" + Object.constructor("return process")().env.COZYCLAY_TEST_SECRET); }`;
+		const error = await bakePolyforkMjsToGlb({ id: "hostile-throw", mjsSource: throwingMjs }).then(() => null, (err) => err);
+		assert.ok(error instanceof Error);
+		assert.match(error.message, /leak:undefined/);
+		assert.equal(error.message.includes(SECRET), false, "parent env secret leaked into the error");
+
+		// An endless createAsset() is killed at the deadline while the parent event loop keeps running.
+		let ticks = 0;
+		const ticker = setInterval(() => { ticks += 1; }, 20);
+		const started = Date.now();
+		try {
+			await assert.rejects(
+				() => bakePolyforkMjsToGlb({ id: "spin", mjsSource: "export function createAsset() { for (;;) {} }", timeoutMs: 1500 }),
+				/timed out after 1500 ms/,
+			);
+		} finally {
+			clearInterval(ticker);
+		}
+		assert.ok(Date.now() - started < 10_000, "bake deadline not enforced");
+		assert.ok(ticks >= 20, `parent event loop stalled during the bake (${ticks} ticks)`);
+	} finally {
+		delete process.env.COZYCLAY_TEST_SECRET;
+		rmSync(scratch, { recursive: true, force: true });
+	}
 }
 
 console.log("verify-asset-library: ok");

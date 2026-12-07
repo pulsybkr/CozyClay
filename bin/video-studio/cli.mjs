@@ -67,6 +67,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			script,
 			targetSec: flags["target-sec"] ? Number(flags["target-sec"]) : null,
 			format: flags.format || null,
+			overwrite: flags.overwrite === true,
 		});
 		return { ok: true, slug: episode.slug, episodeFile: paths.episodeFile, beatCount: episode.script.length, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, lang: episode.lang };
 	}
@@ -219,7 +220,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 	return {
 		ok: true,
 		usage: [
-			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--target-sec N|--format long] [--video-id <id>] [--script ...|--script-file ...]",
+			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--target-sec N|--format long] [--video-id <id>] [--script ...|--script-file ...] [--overwrite]",
 			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea] [--tempo 1.3] [--mock] [--force]",
 			"node bin/video-studio/cli.mjs plan <slug>",
 			"node bin/video-studio/cli.mjs sync <slug> [--reset-cameras] [--no-cast]",
@@ -243,6 +244,6 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 if (import.meta.url === `file://${process.argv[1]}`) {
 	runVideoCli().then(
 		(result) => { console.log(JSON.stringify(result, null, 2)); },
-		(error) => { console.error(error?.message || error); process.exit(1); },
+		(error) => { console.error(error?.message || error); process.exitCode = 1; },
 	);
 }

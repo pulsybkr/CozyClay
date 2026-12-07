@@ -2,12 +2,14 @@
 // frame video_stills would draw, ~1 s a shot instead of a headless Chrome start) and judged by Jev (judge.mjs). The
 // captures go to out/stills with the hash video_stills checks, so the storyboard review finds them cached. The verdicts
 // go to out/checks/<sceneId>.json, which the director's gate reads; the agent gets sentences, never the pictures.
+// Every checked shot's brightness is measured too (exposure.mjs). Nothing passes unseen: a shot the judge gave no
+// verdict for, or a set with no planned shot to check, is a fix, not a pass.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { readEpisode } from "../video-studio/episode.mjs";
-import { checksFile, judgeRichness, judgeStills, richnessIssues, verdictIssues } from "../video-studio/judge.mjs";
+import { checksFile, judgeRichness, judgeStills, richnessIssues, unjudged, verdictIssues } from "../video-studio/judge.mjs";
 import { normalizeSizeKey } from "../video-studio/framing.mjs";
 import { declaredOpenAir, isOpenAir } from "../video-studio/open-air.mjs";
 import { exposureIssues } from "../video-studio/exposure.mjs";
@@ -33,18 +35,42 @@ function toStillSize(png, { width, height }) {
 const SIZE_ORDER = ["EWS", "WS", "MWS", "MS", "MCU", "CU", "ECU"];
 const DECOR_SHOTS = 2; // the set's widest shots, the ones that show the most of the place
 
+/** What the characters are drawn as in the pictures (judge.mjs style): the cast's anime figures once dressed in them (a skin, cast-skins.mjs), the box mannequins otherwise; null when mixed or unknown. */
+function figureLook(scene) {
+	const shown = (scene.stage?.characters ?? []).filter((c) => !c.hidden);
+	if (!shown.length) return null;
+	const skinned = shown.filter((c) => c.skin).length;
+	if (skinned === shown.length) return "anime";
+	return skinned || shown.some((c) => c.rigImport) ? null : "mannequin";
+}
+
+/** judged: true, "partiel" (some shots without a verdict), or false (no judge, or no verdict at all), with the shots left unjudged. */
+function judgedState(judged) {
+	const missing = judged.available ? unjudged(judged.verdicts) : [];
+	const total = Object.keys(judged.verdicts ?? {}).length;
+	return { judged: judged.available && (!missing.length ? true : missing.length < total ? "partiel" : false), unjudged: missing };
+}
+
 /** The decor check: the set's widest shots judged for how furnished the place looks (build step). */
 async function checkDecor({ scene, rows, planned, output, capture, paths, open }) {
 	const widest = [...rows].sort((a, b) => SIZE_ORDER.indexOf(normalizeSizeKey(planned.get(a.id)?.size)) - SIZE_ORDER.indexOf(normalizeSizeKey(planned.get(b.id)?.size))).slice(0, DECOR_SHOTS);
 	const frames = [];
 	for (const row of widest) frames.push({ id: row.id, png: await capture(stillTarget({ scene, shotRow: row, shot: planned.get(row.id), output }).frame) });
-	const judged = await judgeRichness(frames, { open });
+	const judged = await judgeRichness(frames, { open, look: figureLook(scene) });
+	const state = judgedState(judged);
 	const fix = [...richnessIssues(judged.verdicts, { open }), ...exposureIssues(frames)];
-	writeRecord(paths, `${scene.id}.decor`, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, verdicts: judged.verdicts, fix, notes: [] });
+	writeRecord(paths, `${scene.id}.decor`, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), ...state, verdicts: judged.verdicts, fix, notes: [] });
 	return {
-		ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, issues: fix,
-		next: !judged.available && !fix.length ? "Juge indisponible : vérifie le décor avec une capture." : fix.length ? "Enrichis (ou éclaire, s'il est trop sombre) le décor là où ces plans regardent, puis relance video_check_shots { decor: true }." : "Le décor paraît habité sur ses plans les plus larges.",
+		ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), ...state, issues: fix,
+		next: !judged.available && !fix.length ? "Juge indisponible : vérifie le décor avec une capture." : fix.length ? "Enrichis (ou éclaire, s'il est trop sombre) le décor là où ces plans regardent, puis relance video_check_shots { decor: true } (un plan « non jugé » se relance tel quel)." : "Le décor paraît habité sur ses plans les plus larges.",
 	};
+}
+
+/** No shot of the open set is in the timeline: nothing was checked, and the record says so (a fix, never a pass). */
+function nothingToCheck({ scene, paths, decor }) {
+	const fix = [`aucun plan de la timeline dans le décor « ${scene.name || scene.id} » : rien n'a été contrôlé ; vérifie que les plans de ce décor portent les ids de timeline.json (video_sync_scene, puis frame_shot) et que le bon décor est ouvert, puis relance video_check_shots${decor ? " { decor: true }" : ""}`];
+	writeRecord(paths, decor ? `${scene.id}.decor` : scene.id, { at: new Date().toISOString(), sceneId: scene.id, shots: [], judged: false, unjudged: [], verdicts: {}, fix, notes: [] });
+	return { ok: false, reason: "no_shots", sceneId: scene.id, shots: [], judged: false, issues: fix, notes: [], next: "Aucun plan contrôlé : ouvre le décor qui porte les plans de la timeline, puis relance video_check_shots." };
 }
 
 function writeRecord(paths, name, record) {
@@ -72,6 +98,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			const output = stillOutput(timeline.aspect, 0.5);
 			const rows = (scene.shotDocument?.shots ?? []).filter((row) => planned.has(row.id));
 			const capture = async (frame) => toStillSize(pngBytes((await live.liveHub.command("capture_framing_png", { frame }, live.workspaceHandle, { timeoutMs: CAPTURE_TIMEOUT_MS }))?.dataUrl), output);
+			if (!rows.length) return nothingToCheck({ scene, paths, decor: decor === true });
 			if (decor === true) return checkDecor({ scene, rows, planned, output, capture, paths, open: isOpenAir(scene, { open: declaredOpenAir(timeline.sets?.[String(scene.id).replace(/^set-/, "")]) }) });
 
 			const manifestPath = join(paths.stillsDir, "manifest.json");
@@ -87,8 +114,10 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			}
 			writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
-			const judged = await judgeStills(frames);
+			const judged = await judgeStills(frames, { look: figureLook(scene) });
+			const state = judgedState(judged);
 			const { fix, notes } = verdictIssues(judged.verdicts);
+			fix.push(...exposureIssues(frames)); // every shot's brightness, measured (no judge needed)
 			// what each camera really sees, measured on rays (no judge): the bare wall and the void, with where they are
 			try {
 				// a close shot (MCU and tighter) shows a plain wall behind a face: only the wide and medium ones are measured. A set with almost nothing in it is the dressing check's business (set-quality.mjs), not a view to measure
@@ -98,10 +127,13 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			} catch (error) {
 				notes.push(`mesure du vide indisponible (${error.message})`);
 			}
-			writeRecord(paths, scene.id, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, model: judged.model ?? null, verdicts: judged.verdicts, fix, notes });
+			writeRecord(paths, scene.id, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), ...state, model: judged.model ?? null, verdicts: judged.verdicts, fix, notes });
+			const others = fix.length - state.unjudged.length;
 			return {
-				ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), judged: judged.available, issues: fix, notes,
-				next: fix.length ? "Corrige ces plans (frame_shot pour le cadrage, la lumière du décor pour un plan trop sombre), puis relance video_check_shots." : !judged.available ? "Juge indisponible (pas de TYPESAFE_API_KEY) : vérifie les plans avec verify_result." : "Les plans de ce décor passent le contrôle.",
+				ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), ...state, issues: fix, notes,
+				next: others > 0 ? `Corrige ces plans (frame_shot pour le cadrage, la lumière du décor pour un plan trop sombre), puis relance video_check_shots${state.unjudged.length ? " (les plans « non jugé » seront jugés à nouveau)" : ""}.`
+					: state.unjudged.length ? `Le juge n'a pas répondu pour ${state.unjudged.map((miss) => miss.id).join(", ")} : ces plans ne sont pas validés ; relance video_check_shots.`
+						: !judged.available ? "Juge indisponible (pas de TYPESAFE_API_KEY) : vérifie les plans avec verify_result." : "Les plans de ce décor passent le contrôle.",
 			};
 		},
 	);

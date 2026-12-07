@@ -15,14 +15,25 @@ function rng(seed) {
 	};
 }
 
+/**
+ * The one place to tune how much the planned cameras move. gain scales the basic moves of framing.mjs (push, pull, orbit,
+ * pan, tilt/crane, the handheld drift): 1 is the old camera (a push 18 % closer, an orbit 18°), 1.3 reads on a phone. The
+ * handheld shake grows with the camera's distance: ~5 cm and ±0.01 rad at 3 m. { gain: 1, handheldPosPerM: 0.006,
+ * handheldAimPerM: 0 } is the camera as it was.
+ */
+export const CAMERA_MOVE_TUNING = Object.freeze({ gain: 1.3, handheldPosPerM: 0.016, handheldAimPerM: 0.0033 });
+
 const lerp = (a, b, t) => a + (b - a) * t;
 const round3 = (n) => Number(n.toFixed(3));
+const within = (lo, n, hi) => Math.min(hi, Math.max(lo, n));
 
 /** The shake of a camera held in the hands: small pushes in every axis, never the same twice in a row. */
 function handheldKeys({ start, end, baseDist, frames, seed }) {
 	const count = Math.max(2, Math.min(14, Math.round((frames || 48) / 6)));
 	const next = rng(seed);
-	const amp = Math.max(0.004, baseDist * 0.006);
+	// capped under framing.mjs's wall gap (0.25 m), so the shake never takes a camera through the wall it stands before
+	const amp = within(0.004, baseDist * CAMERA_MOVE_TUNING.handheldPosPerM, 0.15);
+	const aim = within(0.004, baseDist * CAMERA_MOVE_TUNING.handheldAimPerM, 0.02);
 	const mid = [];
 	for (let i = 1; i < count; i += 1) {
 		const t = i / count;
@@ -31,7 +42,7 @@ function handheldKeys({ start, end, baseDist, frames, seed }) {
 			y: round3(Math.max(0.3, lerp(start.pos.y, end.pos.y, t) + next() * amp * 0.7)),
 			z: round3(lerp(start.pos.z, end.pos.z, t) + next() * amp),
 		};
-		mid.push({ t, framing: { pos, yaw: Number((lerp(start.yaw, end.yaw, t) + next() * 0.004).toFixed(4)), pitch: Number((lerp(start.pitch, end.pitch, t) + next() * 0.003).toFixed(4)), fovDeg: start.fovDeg } });
+		mid.push({ t, framing: { pos, yaw: Number((lerp(start.yaw, end.yaw, t) + next() * aim).toFixed(4)), pitch: Number((lerp(start.pitch, end.pitch, t) + next() * aim * 0.75).toFixed(4)), fovDeg: start.fovDeg } });
 	}
 	return { mid, end };
 }

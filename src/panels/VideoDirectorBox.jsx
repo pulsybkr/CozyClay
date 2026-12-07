@@ -46,7 +46,7 @@ export default function VideoDirectorBox({ videoId, aspect, voice, onStarted }) 
 			{status && (
 				<small className="vs-director-status">
 					{status.lane === "help" ? "Aide au réalisateur" : "Réalisateur"} « {status.slug} » : {status.label || "…"}{progress}{status.note ? ` — ${status.note}` : ""}
-					{status.state === "done" && status.notes?.length ? ` — ${status.notes.length} étape(s) restée(s) imparfaite(s) (voir director.json)` : ""}
+					{status.state === "done" && status.notes?.length && !status.note ? ` — ${status.notes.length} étape(s) restée(s) imparfaite(s) (voir out/director-report.md)` : ""}
 				</small>
 			)}
 			{err && <small className="vs-director-status err">{err}</small>}

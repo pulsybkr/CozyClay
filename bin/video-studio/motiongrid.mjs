@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { requirePython } from "./preflight.mjs";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
@@ -140,6 +141,7 @@ export async function renderMotionGrid({
 
 			const outPath = join(paths.gridsDir, `${item.shot.id}.jpg`);
 			const durSec = ((item.shotRow.endFrame - item.shotRow.startFrame + 1) / fps).toFixed(2);
+			requirePython(["Pillow"], { step: "motion grid" });
 			const stdout = execFileSync("python3", ["-c", GRID_PY], {
 				input: JSON.stringify({
 					title: `Motion Grid — ${item.shot.id} [${item.shot.set}] (${durSec}s)`,

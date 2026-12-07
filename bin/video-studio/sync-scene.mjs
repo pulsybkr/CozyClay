@@ -10,6 +10,13 @@ import { isCharacterShot } from "./shot-kind.mjs";
 
 export { computeShotFraming };
 
+/**
+ * The episode a project belongs to, kept in the project's workspace envelope: the one top-level field the Studio carries
+ * through open and export unchanged (project.js reads it as is, the Studio spreads it over its default layout and writes it
+ * back). The live bridge refuses to save a Studio export that names another episode (video-studio-live-bridge.mjs).
+ */
+export const EPISODE_MARK = "videoEpisode";
+
 /** The facing several people share: the mean of their yaws as directions (two facing each other give their side). */
 function meanFacing(characters) {
 	const sx = characters.reduce((s, c) => s + Math.sin(((Number(c.rot) || 0) * Math.PI) / 180), 0);
@@ -164,7 +171,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 
 	const projectDoc = createProjectDocument({
 		scenesDocument: { version: SCENES_VERSION, activeSceneId: syncedScenes[0]?.id ?? null, scenes: syncedScenes },
-		workspaceLayout: existingProject?.workspaceLayout ?? null,
+		workspaceLayout: { ...(existingProject?.workspaceLayout ?? {}), [EPISODE_MARK]: paths.slug },
 		name: episode.title || paths.slug,
 		castStyle: existingProject?.castStyle,
 		assets: existingProject?.assets ?? [],

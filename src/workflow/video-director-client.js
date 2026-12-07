@@ -116,7 +116,7 @@ async function step(slug, force) {
 		if (next.busy) return paused(help ? "Un autre onglet aide déjà ce réalisateur." : "Ce réalisateur tourne dans un autre onglet. Reprendre le reprend ici.");
 		if (next.wait) { update({ label: next.label, note: "" }); await sleep(WAIT_MS); return status?.state === "running"; }
 		if (next.failed) { update({ state: "error", label: "Préparation impossible", note: next.error || "", notes: next.notes ?? [] }); return false; }
-		if (next.done) { update({ state: "done", label: help ? "2e onglet : plus aucun décor à prendre" : "Vidéo terminée", notes: next.notes ?? [], note: "" }); return false; }
+		if (next.done) { update({ state: "done", label: help ? "2e onglet : plus aucun décor à prendre" : "Vidéo terminée", notes: next.notes ?? [], note: help ? "" : next.summary ?? "" }); return false; }
 		unsent = { slug, ...next.step };
 		update({ label: unsent.label, index: unsent.index, total: unsent.total });
 	}

@@ -8,9 +8,11 @@ import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
 import { renderEpisodeStills } from "../bin/video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../bin/video-studio/board.mjs";
+import { READ_VIDEO_MANUAL_FIRST, videoManual } from "../bin/video-studio/manual.mjs";
 import { VIDEO_MOTION_TOOL_ANNOTATIONS, videoMotionTools } from "./video-studio-motion.mjs";
 import { VIDEO_AUDIO_TOOL_ANNOTATIONS, videoAudioTools } from "./video-studio-audio.mjs";
 import { VIDEO_RENDER_TOOL_ANNOTATIONS, videoRenderTools } from "./video-studio-render.mjs";
+import { VIDEO_CHECK_TOOL_ANNOTATIONS, videoCheckTools } from "./video-studio-check.mjs";
 
 export const VIDEO_STUDIO_TOOL_ANNOTATIONS = Object.freeze({
 	video_create_episode: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -22,11 +24,13 @@ export const VIDEO_STUDIO_TOOL_ANNOTATIONS = Object.freeze({
 	...VIDEO_MOTION_TOOL_ANNOTATIONS,
 	...VIDEO_AUDIO_TOOL_ANNOTATIONS,
 	...VIDEO_RENDER_TOOL_ANNOTATIONS,
+	...VIDEO_CHECK_TOOL_ANNOTATIONS,
+	video_manual: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
 
 export const VIDEO_STUDIO_LIVE_TOOLS = [];
 
-const errResult = (name, error) => ({ content: [{ type: "text", text: `${name} failed: ${error.message}` }], isError: true });
+const errResult = (name, error) => ({ content: [{ type: "text", text: `${name} failed${error.code ? ` (${error.code})` : ""}: ${error.message}` }], isError: true });
 
 export function videoStudioTools({ tool, text }) {
 	return [
@@ -36,7 +40,7 @@ export function videoStudioTools({ tool, text }) {
 				title: "Create a CozyClay 3D video episode",
 				description:
 					"Create episodes/<slug>/episode.json for a 3D animated short or episode (9:16 or 16:9, default 24 fps). " +
-					"Pass videoId to import the narration script, title, and language from the local :8005 server, or pass script beats directly.",
+					`Pass videoId to import the narration script, title, and language from the local :8005 server, or pass script beats directly. ${READ_VIDEO_MANUAL_FIRST}`,
 				inputSchema: {
 					slug: z.string().min(1).max(64).describe("Episode folder slug (lowercase letters, digits, - or _)"),
 					title: z.string().optional(),
@@ -50,10 +54,11 @@ export function videoStudioTools({ tool, text }) {
 					defaultSet: z.string().optional(),
 					targetSec: z.number().min(5).max(1800).optional().describe("Target length in seconds; over 120 s the episode is long form (acts, many sets and cuts). Omit for a short"),
 					format: z.enum(["short", "long"]).optional().describe("'long' alone means a 6-minute target"),
+					overwrite: z.boolean().optional().describe("Default false: an existing episode is refused (EPISODE_EXISTS) and left as it is. true: start the existing episode again from nothing (its episode.json is emptied: sets, shots, edit)"),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, title, topic, lang, aspect, fps, videoId, voice, script, defaultSet, targetSec, format, rootDir }) => {
+			async ({ slug, title, topic, lang, aspect, fps, videoId, voice, script, defaultSet, targetSec, format, overwrite, rootDir }) => {
 				try {
 					let resolvedTitle = title || "", resolvedLang = lang || "fr", resolvedScript = script ?? [];
 					if (videoId && (!script || (Array.isArray(script) && !script.length))) {
@@ -65,7 +70,7 @@ export function videoStudioTools({ tool, text }) {
 					const { episode, paths } = createEpisode({
 						rootDir, slug, title: resolvedTitle, topic: topic || resolvedTitle, lang: resolvedLang,
 						aspect: aspect || "9:16", fps: fps ?? 24, videoId: videoId ?? null, defaultSet: defaultSet || "main", targetSec, format,
-						voice: voice ? { voiceId: voice } : null, script: resolvedScript,
+						voice: voice ? { voiceId: voice } : null, script: resolvedScript, overwrite: overwrite === true,
 					});
 					return text(JSON.stringify({ ok: true, slug: episode.slug, episodeFile: paths.episodeFile, title: episode.title, lang: episode.lang, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, fps: episode.fps, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length }, null, 2));
 				} catch (error) { return errResult("video_create_episode", error); }
@@ -227,5 +232,18 @@ export function videoStudioTools({ tool, text }) {
 		...videoMotionTools({ tool, text }),
 		...videoAudioTools({ tool, text }),
 		...videoRenderTools({ tool, text }),
+
+		tool(
+			"video_manual",
+			{
+				title: "Video Studio manual",
+				description:
+					"Read the Video Studio manual: call it first, once, for any video, Short or episode request, before any other video_* tool. " +
+					"It gives the steps of this server's video tools and their order, set dressing, light, motion, cameras, the checks, sound levels and export.",
+				inputSchema: {},
+			},
+			async () => text(videoManual({ surface: "mcp" })),
+		),
+		...videoCheckTools({ tool, text }),
 	];
 }

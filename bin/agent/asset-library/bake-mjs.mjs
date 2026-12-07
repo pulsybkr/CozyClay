@@ -1,15 +1,22 @@
-// Sandboxed Polyfork parametric .mjs -> binary .glb baker + params/variant reader.
+// Polyfork parametric .mjs -> binary .glb baker (untrusted code runs in a child process) + params/variant reader.
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import vm from "node:vm";
-import * as THREE from "three";
-import * as BufferGeometryUtils from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isGlbMagic } from "../../../src/mesh-sniff.js";
+import { ASSET_MAX_SOURCE_BYTES } from "../../../src/scene-assets.js";
 import { polyforkDownloadHeaders } from "./polyfork.mjs";
 
 const POLYFORK_BASE = "https://polyfork.dev";
 const DEFAULT_TIMEOUT_MS = 15_000;
-const VM_TIMEOUT_MS = 5_000;
+const BAKE_TIMEOUT_MS = 20_000;
+const BAKE_HEAP_MB = 1024;
+// Base64 of the largest accepted GLB plus the JSON envelope.
+const BAKE_MAX_OUTPUT_BYTES = Math.ceil(ASSET_MAX_SOURCE_BYTES / 3) * 4 + 64 * 1024;
+// Resolved from this file so it still works when the MCP runtime copies bin/ elsewhere.
+const BAKE_WORKER_URL = new URL("./bake-worker.mjs", import.meta.url);
 
 function canonicalize(value) {
 	if (Array.isArray(value)) return value.map(canonicalize);
@@ -81,83 +88,89 @@ export async function resolvePolyforkVariant({ id, want, apiKey = null, fetchImp
 	};
 }
 
-function rewritePolyforkModule(mjsSource) {
-	if (typeof mjsSource !== "string" || !mjsSource.trim()) throw new Error("Empty Polyfork .mjs source.");
-	let body = mjsSource
-		.replace(/^\s*import\s+\*\s+as\s+(\w+)\s+from\s+["']three["'];?/gm, "const $1 = __THREE;")
-		.replace(/^\s*import\s+\{([^}]+)\}\s+from\s+["']three\/(?:addons|examples\/jsm)\/utils\/BufferGeometryUtils\.js["'];?/gm, "const {$1} = __BGU;")
-		.replace(/^\s*export\s+default\s+[^;\n]+;?/gm, "")
-		.replace(/^\s*export\s+(?=(?:function|const|let|var)\s+)/gm, "");
-	// Refuse any remaining static/dynamic imports so arbitrary external URLs or Node built-ins can never load.
-	if (/^\s*import\s+/m.test(body) || /\bimport\s*\(/.test(body)) {
-		throw new Error("Unsupported import statement in Polyfork .mjs module.");
+function sanitizeSizeM(value) {
+	if (!value || typeof value !== "object") return null;
+	const out = {};
+	for (const axis of ["x", "y", "z"]) {
+		const n = Number(value[axis]);
+		if (!Number.isFinite(n)) return null;
+		out[axis] = n;
 	}
-	return body;
+	return out;
 }
 
-function ensureNodeFileReader() {
-	if (typeof globalThis.FileReader !== "undefined") return;
-	globalThis.FileReader = class NodeFileReader {
-		readAsArrayBuffer(blob) {
-			Promise.resolve(blob.arrayBuffer()).then(
-				(buf) => {
-					this.result = buf;
-					this.onloadend?.();
-				},
-				(err) => {
-					this.error = err;
-					this.onerror?.(err);
-				},
-			);
-		}
-	};
+// Worker stderr is written by untrusted code: keep it short, single-line and printable.
+const cleanWorkerMessage = (text) => text.replace(/[^\x20-\x7e]+/g, " ").trim().slice(0, 500);
+
+function bakeWorkerArgs(workerPath) {
+	const args = [`--max-old-space-size=${BAKE_HEAP_MB}`];
+	if (process.allowedNodeEnvironmentFlags.has("--permission")) {
+		// Read-only access to the worker and the three package; no writes, child processes, workers or addons.
+		// On Node versions with --allow-net (25+), network access is denied too.
+		const threeRoot = fileURLToPath(new URL("..", import.meta.resolve("three")));
+		args.push("--permission", `--allow-fs-read=${workerPath}`, `--allow-fs-read=${join(threeRoot, "*")}`);
+	}
+	return [...args, workerPath];
 }
 
-function measureGroup(group) {
-	group.updateMatrixWorld(true);
-	const box = new THREE.Box3().setFromObject(group);
-	if (box.isEmpty()) return null;
-	const size = box.getSize(new THREE.Vector3());
-	return {
-		x: Number(size.x.toFixed(4)),
-		y: Number(size.y.toFixed(4)),
-		z: Number(size.z.toFixed(4)),
-	};
+function runBakeWorker(request, { cwd, timeoutMs }) {
+	return new Promise((resolve, reject) => {
+		const workerPath = fileURLToPath(BAKE_WORKER_URL);
+		const child = spawn(process.execPath, bakeWorkerArgs(workerPath), { cwd, env: {}, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+		const out = [];
+		let outBytes = 0;
+		let errText = "";
+		let failure = null;
+		const kill = (error) => {
+			failure ??= error;
+			child.kill("SIGKILL");
+		};
+		const timer = setTimeout(() => kill(new Error(`Polyfork bake for "${request.id}" timed out after ${timeoutMs} ms.`)), timeoutMs);
+		child.stdout.on("data", (chunk) => {
+			outBytes += chunk.byteLength;
+			if (outBytes > BAKE_MAX_OUTPUT_BYTES) kill(new Error(`Polyfork bake output for "${request.id}" exceeds ${BAKE_MAX_OUTPUT_BYTES} bytes.`));
+			else out.push(chunk);
+		});
+		child.stderr.on("data", (chunk) => {
+			if (errText.length < 4096) errText += chunk.toString("utf8");
+		});
+		child.stdin.on("error", () => { /* the worker may exit before reading its input; close reports why */ });
+		child.on("error", (error) => {
+			clearTimeout(timer);
+			reject(error);
+		});
+		child.on("close", (code, signal) => {
+			clearTimeout(timer);
+			if (failure) return reject(failure);
+			if (code !== 0) {
+				const reason = cleanWorkerMessage(errText) || `worker exited with ${signal ?? code}`;
+				return reject(new Error(`Polyfork bake failed for "${request.id}": ${reason}`));
+			}
+			resolve(Buffer.concat(out).toString("utf8"));
+		});
+		child.stdin.end(JSON.stringify(request));
+	});
 }
 
 /**
- * Execute a Polyfork parametric .mjs module inside an isolated vm context with ONLY Three.js + BufferGeometryUtils,
- * call createAsset(params), and bake the resulting THREE.Group into a standard binary GLB buffer.
+ * Bake a Polyfork parametric .mjs module (downloaded, untrusted code) into a binary GLB buffer.
+ * The module runs in a separate Node process (bake-worker.mjs) with an empty environment, an empty temporary cwd,
+ * the permission model when available, a heap cap, and one deadline covering definition, createAsset() and export.
  */
-export async function bakePolyforkMjsToGlb({ id, mjsSource, params = {} } = {}) {
-	const body = rewritePolyforkModule(mjsSource);
-	const sandbox = Object.assign(Object.create(null), {
-		__THREE: THREE,
-		__BGU: BufferGeometryUtils,
-		Math, Number, String, Boolean, Array, Object, Set, Map,
-		Float32Array, Uint16Array, Uint32Array, Int32Array, Int16Array, Uint8Array,
-		Error, TypeError, RangeError, isFinite, isNaN, parseInt, parseFloat,
-		console: { log() {}, warn() {}, error() {} },
-	});
-	const factory = vm.runInNewContext(
-		`(function(){\n"use strict";\n${body}\nreturn typeof createAsset === "function" ? createAsset : null;\n})()`,
-		sandbox,
-		{ timeout: VM_TIMEOUT_MS, filename: `polyfork:${id || "asset"}.mjs` },
-	);
-	if (typeof factory !== "function") throw new Error(`Polyfork module "${id}" did not define createAsset().`);
-	const group = factory(params ?? {});
-	if (!group || typeof group !== "object" || !group.isObject3D) {
-		throw new Error(`Polyfork createAsset() for "${id}" did not return a THREE.Object3D.`);
+export async function bakePolyforkMjsToGlb({ id, mjsSource, params = {}, timeoutMs = BAKE_TIMEOUT_MS } = {}) {
+	if (typeof mjsSource !== "string" || !mjsSource.trim()) throw new Error("Empty Polyfork .mjs source.");
+	const cwd = await mkdtemp(join(tmpdir(), "cozyclay-bake-"));
+	let raw;
+	try {
+		raw = await runBakeWorker({ id: String(id ?? ""), mjsSource, params: params ?? {} }, { cwd, timeoutMs });
+	} finally {
+		await rm(cwd, { recursive: true, force: true });
 	}
-	const sizeM = measureGroup(group);
-	ensureNodeFileReader();
-	const exporter = new GLTFExporter();
-	const arrayBuffer = await new Promise((resolve, reject) => {
-		exporter.parse(group, resolve, reject, { binary: true });
-	});
-	const bytes = Buffer.from(arrayBuffer);
+	let result;
+	try { result = JSON.parse(raw); } catch { throw new Error(`Polyfork bake for "${id}" returned malformed output.`); }
+	const bytes = typeof result?.glb === "string" ? Buffer.from(result.glb, "base64") : Buffer.alloc(0);
 	if (!bytes.byteLength || !isGlbMagic(bytes)) {
 		throw new Error(`GLTFExporter produced invalid GLB bytes for "${id}".`);
 	}
-	return { bytes, sizeM };
+	return { bytes, sizeM: sanitizeSizeM(result.sizeM) };
 }

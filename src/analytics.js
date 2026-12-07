@@ -14,6 +14,7 @@ export const MCP_TOOL_NAMES = Object.freeze([
 	"frame_shot", "add_character", "place_character", "remove_character", "focus_character", "place_object", "import_mesh",
 	"sculpt_object", "compare_sculpt", "group_objects", "update_object", "remove_object", "apply_batch", "add_scene",
 	"switch_scene", "open_project", "capture_frame", "studio_commands", "studio_run", "live_status", "other",
+	"motion_scene", "motion_install", "asset_library_import", "asset_library_import_composition",
 ]);
 // The Studio agent's families follow the Workflow ones (bin/agent/turn-telemetry.mjs agentToolCategory).
 export const AGENT_TOOL_CATEGORIES = Object.freeze([

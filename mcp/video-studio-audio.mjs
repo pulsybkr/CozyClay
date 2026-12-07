@@ -38,7 +38,7 @@ export function videoAudioTools({ tool, text }) {
 			{
 				title: "Generate ElevenLabs SFX and mix episode audio stems",
 				description:
-					"Optionally update episode.json sound (clips, events, ambiences, music), check local SFX cache, generate missing clips via ElevenLabs Sound Generation (ELEVENLABS_API_KEY in .env), and mix audio/sfx.wav (+ optional music.wav). Pass dry: true first to inspect cost before generating.",
+					"Optionally update episode.json sound (clips, events, ambiences, music), check local SFX cache, generate missing clips via ElevenLabs Sound Generation (ELEVENLABS_API_KEY in .env), and mix audio/sfx.wav (+ optional music.wav). Pass dry: true first to inspect cost before generating. Gains (clips are normalised to their peak): events 0.1-0.25 (15 to 20 a minute), ambiences 0.03-0.1 (one bed per set), music 0.05-0.08 (one track); the mixer lowers them under the voice. Run video_mixcheck until it answers ok before video_master.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					sound: z.record(z.string(), z.unknown()).optional().describe("Optional episode.json sound object { clips, events, ambiences, music, sfxVol, musicVol }"),

@@ -11,6 +11,11 @@ Read the detailed references when directing or mixing:
 - [references/directing-3d.md](references/directing-3d.md) — pacing, word-cued cuts, 3D sets, camera grammar, and short per-shot `lowvis` specs.
 - [references/sound-and-master.md](references/sound-and-master.md) — `:8005` voice synthesis, SFX cache/ElevenLabs, `mixcheck`, ASS captions, and `-14 LUFS` mastering.
 
+## Requirements
+
+- `python3` with `numpy` and `Pillow` (`python3 -m pip install numpy Pillow`): storyboard, motion grid, mock stills, SFX mix, mixcheck.
+- `ffmpeg` and `ffprobe` on the `PATH`, with `libass` (the `ass` filter) to burn the captions. A missing tool stops the step with a short message naming what to install.
+
 ## Whole video on request: `video_direct` (WebUI Studio Agent)
 
 When the user asks for a complete video ("fais la vidéo 1234", "réalise une vidéo sur …"), call
@@ -32,9 +37,10 @@ voice is synthesized in chunks, and the pace audit scales (opening 27+ cuts/min,
 Do exactly the step you are given and finish with `video_save_project`. Never call `video_dress_set`,
 `video_sync_scene` or `video_animate_shot` inside a step: they reopen the project under you (every later command answers
 `STALE_SCENE`). After each turn the director measures the saved project (≥ 15 objects, a shell not copied from another
-set, characters spread out, contrasted light, walls painted in the bible's palette rather than the default grey, an
-interior ambient no brighter than about 0.5, each character's `character.tint`, every character animated, every shot
-framed and different from the previous one, the last `video_check_shots` verdicts) and sends at most one
+set, characters spread out, practical lights in a closed room, each light's `range` 0 or at least 1.5× its distance to
+what it lights, walls painted in the bible's palette rather than the default grey, each character's `character.tint`,
+every character animated, every shot framed and different from the previous one, the last `video_check_shots` verdicts,
+every shot's picture bright enough) and sends at most one
 `[Réalisateur · correction]`; when a set's turn ran on a cheaper worker model and its correction fell short, the chef's
 model takes the same correction once (`· reprise par le chef`). The review starts from what the checks still flag. In
 the finish step, call `video_render_clips`, `video_subtitles` and `video_master` directly, one at a time, never inside
@@ -44,6 +50,7 @@ the finish step, call `video_render_clips`, `video_subtitles` and `video_master`
 `video_check_shots { slug }` captures the open set's shots in the Studio itself at their still frame (cached for
 `video_stills`) and, with `TYPESAFE_API_KEY` set (`COZYCLAY_JUDGE=off` turns it off), has TypeSafe's Jev judge each one
 (foreground body hiding the view, subject cut or too close, seen from behind, empty frame) in about half a second.
+Over MCP, `video_check_shots { slug, set?, decor? }` checks the stills `video_stills` drew instead (no Studio open; a missing or stale still is an issue: run `video_stills` and check again until it passes).
 The user can also start the director from **Video Studio → Réaliser toute la vidéo** (an idea or a `:8005` ID), and
 pause/resume it; a page reloaded during a step resumes it by itself. A `:8005` ID the server does not know is refused
 at once. **2 décors en parallèle** opens a second Studio tab that builds and animates sets from the end while the first
@@ -53,6 +60,8 @@ State: `episodes/<slug>/director.json`.
 ## Production Pipeline (8 Steps)
 
 Always work in order. Every stage persists cleanly under `episodes/<slug>/` and caches unchanged work by content hash.
+
+**First call `video_manual`** (Studio agent and MCP): it returns the current rules for your surface (who drives, step order, light, sound levels, checks). This file is the long reference.
 
 ### 1. Create Episode (`video_create_episode`)
 - From a local `:8005` `videoId` (imports selected translation/script, title, and language automatically):
@@ -92,14 +101,14 @@ All of it is optional, deterministic and sized from the frame (1080p, 2k and 4k 
 - The director is told to use them on purpose: energy in the first 5 s, an impact on every hit, a transition only at a change of place or time, a grade for a power, particles where the story has them, never on every cut.
 
 ### 3c. Anime cast (`video_cast`, VRoid on `:8787`)
-- After `video_plan`, `video_cast { slug, browse: ["hairSets","tops","bottoms","shoes"], gender }` lists catalogue ids, then `video_cast { slug, characters: [{ name, recipe }] }` makes one `.vrm` figure per bible character (~45 s each, 2 at a time) into `episodes/<slug>/cast/`, and returns portraits to compare with the bible (make a name again to fix it).
+- After `video_plan`, `video_cast { slug, browse: ["hairSets","tops","bottoms","shoes"], gender }` lists catalogue ids, then `video_cast { slug, characters: [{ name, recipe }] }` makes one `.vrm` figure per bible character (~45 s each, 2 at a time) into `episodes/<slug>/cast/`, and returns portraits to compare with the bible (make a name again to fix it). Over MCP the same `video_cast` exists, on files; `video_cast { slug, apply: true }` puts the made figures on the project's characters named with their cast name.
 - Name each Studio character with its cast name (`character.subject`, and the same name in `motion`): between steps the director dresses every named character in its figure (a *skin*: the X Bot still carries the motion, the figure follows its bones) and writes its `faces` keys. The renders wait for the figures to load.
 - `COZYCLAY_VROID=off` (or the service down) keeps the Studio's figures; the setup gate then skips the cast checks.
 
 ### 4. Sync Multi-Scene Project & Author Live in Studio (`video_sync_scene` → Native Studio Tools)
 - `video_sync_scene { slug }` builds `episodes/<slug>/project.cclayproject` (`9:16` or `16:9`) with one CozyClay scene per set (`set-<id>`) AND opens the multi-scene project directly in the live WebUI Studio viewport.
-- Build **2–4 distinct sets** whenever the story visits multiple rooms/locations, switching between them live with `run_action { action: "scene.switch", args: { sceneId: "set-<id>" } }`:
-  - **Dress & texture live**: use `asset_library_search({ preview: true })` (always inspect thumbnails before importing!), `asset_library_import`, `arrange_objects`, `patch_elements`. Ensure **zero empty void** (closed shells + ceiling on upward angles + backed doors/windows indoors; sky/fog + horizon buildings/trees/lamps outdoors), **6–10 cohesive props/accessories per set**, and mixed materials (`wood`, `brick`, `stone`, `concrete`, `fabric`, `metal`, `glass`, `ceramic`, `foliage`, `plastic/gloss` — never all-flat `clay`).
+- Build **one set per place the story really visits** (usually 2–4 in a short, 8–20 in a long video), switching between them live with `run_action { action: "scene.switch", args: { sceneId: "set-<id>" } }`:
+  - **Dress & texture live**: use `asset_library_search({ preview: true })` (always inspect thumbnails before importing!), `asset_library_import`, `arrange_objects`, `patch_elements`. Ensure **zero empty void** (closed shells + ceiling on upward angles + backed doors/windows indoors; sky/fog + horizon buildings/trees/lamps outdoors), **at least 15 objects per set** (furniture, props and lived-in details), and mixed materials (`wood`, `brick`, `stone`, `concrete`, `fabric`, `metal`, `glass`, `ceramic`, `foliage`, `plastic/gloss` — never all-flat `clay`).
   - **Exteriors are fine** (street, rooftop, park, beach, city at night): write "extérieur" in the set's `environment`. No walls or ceiling are needed; what counts is a sky (`stage.applyLighting { preset }` first, then `stage.set { lighting: { hdr: "builtin:overcast-field" | "builtin:night-street", hdrBackground: true, fog } }`; applying a look erases an HDR set before it; `builtin:studio-softbox` is not a sky), a ground that runs far past every camera (90 x 50 m or more, `stage.set { floor: false }` when you replace the Studio floor, coloured and textured for the place), a closed horizon (fog 0.15-0.3, buildings/trees/hills 20-70 m behind the shots) and lamps after dusk. `assessSet` / `video_dress_set` judge open-air sets on exactly that. Keep every exterior its own place; there is no fixed kit.
   - **Bright, readable lighting (anime-bright, never murky)**: use `stage.applyLighting` + `stage.set`. Keep `exposure` `1.2–1.4` and `ambient` `0.7–0.9` in every set, night and concert included, with mid-to-light walls and floors; the mood comes from colour (blues, neons, warm/cool contrast, rim lights), never from a dark picture. Add **2–3 practical lights** (`point-light`/`spot-light`, `intensity: 3–6`, `range: 0` or at least 1.5× their distance to what they light) + a soft front light where the cast plays + `glow` surfaces. Every shot's capture should read at a mean luma of 100–130 (`video_check_shots` flags under 80); the master lifts what stays dark, but a lift cannot replace light.
   - **Mandatory 2D plan + frame self-check**: run `verify_result({ targets, checks: ["placement"], visual: "plan" })` (2D top-down map!) AND `verify_result({ targets, checks: ["framing", "lighting"], visual: "frame" })` and fix any out-of-frame furniture, floating prop, void, or flat lighting immediately.
@@ -117,6 +126,7 @@ All of it is optional, deterministic and sized from the frame (1080p, 2k and 4k 
 - Check `video_sfx_library` first to reuse cached/local SFX (`~/.cache/cozyclay/sfx` and `COZYCLAY_SFX_DIR`).
 - Run `video_sfx { slug, sound, dry: true }` first to verify cost before calling ElevenLabs Sound Generation (`ELEVENLABS_API_KEY`).
 - Always run `video_mixcheck { slug, marginDb: 3 }`: if any spoken window is flagged, lower the offending event/ambience gain in `episode.json` and re-run `video_sfx` until `ok: true`.
+- Levels (clips are normalised to their peak): one music track, gain 0.05–0.08; one ambience bed per set, 0.03–0.1; sound effects on the visible actions, 15–20 a minute, 0.1–0.25 each. The mixer lowers them under the voice.
 
 ### 8. Render 3D Clips, Subtitles & `-14 LUFS` Master (`video_render_clips` → `video_subtitles` → `video_master`)
 - Final resolution (clips only; stills, storyboard and motion grid keep theirs): `video_render_clips { resolution: "1080p" | "2k" | "4k" }`, default `COZYCLAY_FINAL_RESOLUTION` or 1080p (2k = 1440×2560, 4k = 2160×3840 in 9:16). The master keeps the clips' resolution; the ASS captions scale with it. 4k costs ~3× a 1080p frame: send it to the cloud GPUs.

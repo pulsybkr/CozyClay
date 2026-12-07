@@ -10,43 +10,64 @@ const GENERATE_TIMEOUT_MS = 240_000;
 const MAX_TEXTURE = 1024;
 const JSON_CHUNK = 0x4e4f534a, BIN_CHUNK = 0x004e4942;
 
-const vroidUrl = (env = process.env) => String(env.COZYCLAY_VROID_URL || DEFAULT_URL).replace(/\/+$/, "");
+const AVAILABLE_TRIES = 3;
+const PAUSE_MS = 1500;
 
-/** True when the service answers (COZYCLAY_VROID=off: never). */
-export async function vroidAvailable({ env = process.env, fetchImpl = fetch } = {}) {
+export const vroidUrl = (env = process.env) => String(env.COZYCLAY_VROID_URL || DEFAULT_URL).replace(/\/+$/, "");
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const refused = (error) => /ECONNREFUSED/.test(`${error?.cause?.code ?? ""} ${error?.code ?? ""} ${error?.message ?? ""}`);
+
+/** True when the service answers (COZYCLAY_VROID=off: never): up to `tries` asks of 2 s, `pauseMs` apart (a service still starting). */
+export async function vroidAvailable({ env = process.env, fetchImpl = fetch, tries = AVAILABLE_TRIES, pauseMs = PAUSE_MS } = {}) {
 	if (String(env.COZYCLAY_VROID ?? "").toLowerCase() === "off") return false;
-	try {
-		const res = await fetchImpl(`${vroidUrl(env)}/api/schema`, { signal: AbortSignal.timeout(2000) });
-		return res.ok;
-	} catch {
-		return false;
+	for (let attempt = 1; attempt <= tries; attempt += 1) {
+		try {
+			if ((await fetchImpl(`${vroidUrl(env)}/api/schema`, { signal: AbortSignal.timeout(2000) })).ok) return true;
+		} catch { /* not up (yet): asked again below */ }
+		if (attempt < tries) await sleep(pauseMs);
+	}
+	return false;
+}
+
+/**
+ * One request to the service. A read (GET) is asked once more after a network error, a timeout or a 5xx; a creation
+ * (POST) only when the connection was refused, so a figure is never made twice.
+ */
+async function call(path, { env, fetchImpl, method = "GET", body, timeoutMs = 30_000, raw = false, pauseMs = PAUSE_MS }) {
+	for (let attempt = 0; ; attempt += 1) {
+		const again = attempt === 0;
+		let res;
+		try {
+			res = await fetchImpl(`${vroidUrl(env)}${path}`, {
+				method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
+			});
+		} catch (error) {
+			if (!again || (method !== "GET" && !refused(error))) throw error;
+			await sleep(pauseMs);
+			continue;
+		}
+		if (again && method === "GET" && res.status >= 500) { await sleep(pauseMs); continue; }
+		if (!res.ok) throw new Error(`VRoid ${method} ${path}: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
+		return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
 	}
 }
 
-async function call(path, { env, fetchImpl, method = "GET", body, timeoutMs = 30_000, raw = false }) {
-	const res = await fetchImpl(`${vroidUrl(env)}${path}`, {
-		method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
-	});
-	if (!res.ok) throw new Error(`VRoid ${method} ${path}: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
-	return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
-}
-
 /** One catalogue category as short lines "id | label" (gender: female | male narrows it; unisex items stay). */
-export async function catalogLines(category, { gender = null, env = process.env, fetchImpl = fetch } = {}) {
+export async function catalogLines(category, { gender = null, env = process.env, fetchImpl = fetch, pauseMs = PAUSE_MS } = {}) {
 	const query = new URLSearchParams({ category, limit: "200" });
 	if (gender) query.set("gender", gender);
-	const data = await call(`/api/catalog?${query}`, { env, fetchImpl });
+	const data = await call(`/api/catalog?${query}`, { env, fetchImpl, pauseMs });
 	const items = Array.isArray(data) ? data : data.items ?? data.results ?? [];
 	return items.map((item) => `${item.id} | ${item.label ?? item.name ?? ""}${item.gender && item.gender !== "unisex" ? ` (${item.gender})` : ""}`);
 }
 
 /** A figure made from `recipe`: { id, vrm: Buffer (textures at 1024 px), portrait: Buffer | null }. About 45 s. */
-export async function generateFigure({ name, recipe }, { env = process.env, fetchImpl = fetch } = {}) {
-	const made = await call("/api/characters", { env, fetchImpl, method: "POST", body: { name, formats: ["vrm"], previews: true, recipe }, timeoutMs: GENERATE_TIMEOUT_MS });
+export async function generateFigure({ name, recipe }, { env = process.env, fetchImpl = fetch, pauseMs = PAUSE_MS } = {}) {
+	const made = await call("/api/characters", { env, fetchImpl, pauseMs, method: "POST", body: { name, formats: ["vrm"], previews: true, recipe }, timeoutMs: GENERATE_TIMEOUT_MS });
 	const id = made.id ?? made.character?.id;
 	if (!id) throw new Error(`VRoid n'a pas rendu d'identifiant pour ${name}.`);
-	const vrm = await call(`/api/characters/${encodeURIComponent(id)}/download.vrm`, { env, fetchImpl, raw: true, timeoutMs: 120_000 });
-	const portrait = await call(`/api/characters/${encodeURIComponent(id)}/preview_portrait.png`, { env, fetchImpl, raw: true }).catch(() => null);
+	const vrm = await call(`/api/characters/${encodeURIComponent(id)}/download.vrm`, { env, fetchImpl, pauseMs, raw: true, timeoutMs: 120_000 });
+	const portrait = await call(`/api/characters/${encodeURIComponent(id)}/preview_portrait.png`, { env, fetchImpl, pauseMs, raw: true }).catch(() => null);
 	return { id, vrm: shrinkGlb(vrm), portrait };
 }
 

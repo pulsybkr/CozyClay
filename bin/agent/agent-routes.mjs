@@ -619,7 +619,7 @@ export function createAgentHandler({ auth = defaultAuth, codex, models, codexBas
 		if (port !== undefined && !allowAgentOrigin(req, typeof port === "function" ? port() : port)) {
 			json(res, 403, { error: "forbidden origin" }); return true;
 		}
-		if (path.startsWith("/agent/video/")) return (await import("./video-studio-routes.mjs")).handleVideoStudioRoute(req, res, path);
+		if (path.startsWith("/agent/video/") && path !== "/agent/video/providers") return (await import("./video-studio-routes.mjs")).handleVideoStudioRoute(req, res, path);
 		if (path.startsWith("/agent/turn/") && path.endsWith("/events") && req.method === "GET") {
 			if (!await hasAnyCredential()) { json(res, 401, { error: { code: "AUTH_REQUIRED", message: "Sign in or configure a provider key." } }); return true; }
 			const turnId = decodeURIComponent(path.slice("/agent/turn/".length, -"/events".length));

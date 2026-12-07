@@ -16,6 +16,7 @@ import { isProxyFigure } from "../src/scenes.js";
 import { placementAt } from "../src/root-path.js";
 import { applyCameraOptics } from "../src/camera-optics.js";
 import { exportOutput } from "../src/export-frame-size.js";
+import { withDrawnFrame } from "../src/motion/playback-frame-store.js";
 const shotFixtures = [];
 import { readStudioFunction } from "./bus/verify-domain-modules.mjs";
 
@@ -77,7 +78,7 @@ function fixture() {
 	const shots = [0, 1].map((index) => ({ id: `shot-${index}`, name: `Shot ${index}`, startFrame: index * 2, endFrame: index * 2 + 1,
 		cameraKeys: [{ id: `key-${index}`, frame: index * 2, framing: structuredClone(framing) }] }));
 	const deps = {
-		useEffect: () => {}, applyCameraOptics, exportOutput,
+		useEffect: () => {}, applyCameraOptics, exportOutput, withDrawnFrame,
 		useRef: (value) => ({ current: value }),
 		useState: (value) => {
 			const index = hookIndex++;

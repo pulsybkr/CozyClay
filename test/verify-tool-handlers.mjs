@@ -27,10 +27,20 @@ const EXPECTED_TOOLS = [
 	"place_object", "import_mesh", "sculpt_object", "compare_sculpt", "group_objects",
 	"update_object", "remove_object", "apply_batch", "render_prompt", "mark_camera_move",
 	"describe_camera_move", "add_scene", "switch_scene", "open_project", "save_project", "studio_commands", "studio_run",
+	"motion_manual", "motion_scene", "motion_compile", "motion_install",
+	"asset_library_search", "asset_library_kit", "asset_library_import", "asset_library_import_composition",
+	"video_create_episode", "video_voice", "video_plan", "video_sync_scene", "video_stills", "video_storyboard", "video_dress_set",
+	"video_shot_scene", "video_animate_shot", "video_motion_grid", "video_sfx_library", "video_sfx", "video_mixcheck",
+	"video_render_clips", "video_subtitles", "video_master", "video_manual", "video_check_shots", "video_cast",
 ];
 const ANNOTATION_KEYS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
 // live_status reports the workspaces; it is the one tool that is not routed into one.
-const MEMORY_ONLY_TOOLS = new Set(["live_status"]);
+// Tools that never go through the live editor: live_status, the motion manual and compile (pure), the asset library's
+// reads, and the video studio's tools (they work on an episode's files and a headless Studio of their own).
+const MEMORY_ONLY_TOOLS = new Set(["live_status", "motion_manual", "motion_compile", "asset_library_search", "asset_library_kit",
+	"video_create_episode", "video_voice", "video_plan", "video_sync_scene", "video_stills", "video_storyboard", "video_dress_set", "video_shot_scene",
+	"video_animate_shot", "video_motion_grid", "video_sfx_library", "video_sfx", "video_mixcheck", "video_render_clips", "video_subtitles", "video_master", "video_manual",
+	"video_check_shots", "video_cast"]);
 const REVISION = /revision: [0-9a-f]{12}/g;
 const DESCRIBE_SCENE_REPORT = `Project: Untitled
 Scene: SCENE 01  (1 scene in project)

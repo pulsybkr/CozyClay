@@ -1,6 +1,8 @@
 // What a dressed set still lacks, measured on its scene document: few objects, a shell copied from another set, people
-// left at the origin or inside each other, flat interior light, every surface the same clay. Each issue is a sentence the
-// agent can act on; the director (director.mjs) sends them back as a correction turn, video_dress_set returns them.
+// left at the origin or inside each other, a closed room without a lamp, every surface the same clay. Each issue is a
+// sentence the agent can act on; the director (director.mjs) sends them back as a correction turn, video_dress_set
+// returns them. The light settings themselves follow director-light.mjs lightGuide (a bright, readable picture) and are
+// not judged here: whether a shot reads is measured on its picture (exposure.mjs, video_check_shots).
 import { GREY_BOX } from "../../src/object-colors.js";
 import { isOpenAir, openAirIssues } from "./open-air.mjs";
 
@@ -64,29 +66,20 @@ function castIssues(characters) {
 function lightIssues(scene, interior) {
 	if (!interior) return [];
 	const practicals = (scene.objects ?? []).filter((o) => o.renderer === "light" && o.light?.type !== "directional");
-	const key = num(scene.stage?.keyLight?.intensity, 1);
-	if (!practicals.length) return ["aucune lumière pratique dans ce lieu fermé : ajoute 2 à 3 lampes (point-light ou spot-light, shadow: true)"];
-	const pooled = practicals.some((o) => num(o.light?.range, 0) > 0 && num(o.light?.range, 0) <= 4.5);
-	if (key > 0.8 && !pooled) {
-		return [`lumière plate : la lumière principale est à ${key} et les lampes éclairent toute la pièce ; baisse la lumière principale à 0,6 ou moins et donne aux lampes une portée de 2 à 4 m pour créer des zones de lumière et d'ombre`];
-	}
-	return [];
+	if (practicals.length) return [];
+	return ["aucune lumière pratique dans ce lieu fermé : ajoute 2 à 3 lampes (point-light ou spot-light, shadow: true, range 0 ou au moins 1,5 fois leur distance à ce qu'elles éclairent) et une lumière douce de face là où jouent les personnages (point-light à 2-3 m, range 0)"];
 }
 
-// The look the bible gives the episode, left undone: walls still the default grey clay, a studio-bright ambient in a
-// closed room, people without the colour of their clothes. A run whose set turn skipped these looked flat and grey.
+// The look the bible gives the episode, left undone: walls still the default grey clay, people without the colour of
+// their clothes. A run whose set turn skipped these looked flat and grey.
 const unset = (value) => value == null || value === "" || value === "null";
 const isGreyClay = (object) => String(object.color ?? GREY_BOX).toLowerCase() === GREY_BOX && (!object.material || object.material === "clay");
 
-function lookIssues(scene, interior, characters) {
+function lookIssues(scene, characters) {
 	const issues = [];
 	const walls = (scene.objects ?? []).filter(isWallLike);
 	if (walls.length >= 2 && walls.every(isGreyClay)) {
 		issues.push("les murs sont restés gris par défaut : donne-leur la couleur et la matière de la palette de la bible (color, material : concrete, brick, wood…), pas forcément tous la même");
-	}
-	const ambient = num(scene.stage?.lighting?.ambient, 1);
-	if (interior && ambient >= 0.8) {
-		issues.push(`ambiance de studio (stage.lighting.ambient ${ambient}) dans un lieu fermé : baisse-la vers 0,35–0,5 et colore hemiSky et hemiGround selon l'heure, pour que les lampes du décor fassent la lumière`);
 	}
 	const plain = characters.filter((c) => !c.hidden && unset(c.tint)).map((c) => c.subject || c.id);
 	if (plain.length) issues.push(`sans couleur de tenue : ${plain.join(", ")} ; donne à chacun sa teinte (character.tint) d'après la bible`);
@@ -114,7 +107,7 @@ export function assessSet(scene, otherScenes = [], { open = null, acting = true 
 	issues.push(...castIssues(characters));
 	if (openAir) issues.push(...openAirIssues(scene));
 	issues.push(...lightIssues(scene, interior));
-	issues.push(...lookIssues(scene, interior, characters));
+	issues.push(...lookIssues(scene, characters));
 	const prims = objects.filter((o) => PRIMITIVES.has(o.renderer));
 	if (prims.length >= 5 && prims.length >= objects.length * 0.6 && prims.every((o) => !o.material || o.material === "clay")) {
 		issues.push("toutes les surfaces sont en clay : varie les matières (wood, fabric, metal, glass, ceramic, brick, concrete, foliage)");

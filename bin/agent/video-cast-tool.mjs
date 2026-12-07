@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { generateCast, markCastUnavailable, plannedNames, readCast } from "../video-studio/cast.mjs";
 import { readEpisode } from "../video-studio/episode.mjs";
-import { catalogLines, vroidAvailable } from "../video-studio/vroid.mjs";
+import { catalogLines, vroidAvailable, vroidUrl } from "../video-studio/vroid.mjs";
 
 const CATEGORIES = ["hairSets", "tops", "bottoms", "onepiece", "shoes", "faceSets", "glasses", "hat", "neck", "clothingSets"];
 const RECIPE_HELP = "recipe (VRoid schema v2): { schemaVersion: 2, gender: 'male'|'female', skin: { tint }, hair: { hairSet, color }, face: { eyeTint }, outfit: { tops, bottoms, shoes, onepiece?, glasses?, hat? }, makeup?: { preset } }. ids from browse. skin.tint MULTIPLIES the base skin: light skin #ffffff to #f7e3d6, tan #d9a07a, brown #a86644, dark #6b4330 (a pinkish tint on light skin turns it tan). Colours are hex. The height comes from the Studio (proportions.heightScale is forced to 100).";
@@ -32,7 +32,10 @@ export function createVideoCastTool({ fn, rootDir }) {
 		async ({ slug, browse, gender, characters }) => {
 			if (!(await vroidAvailable())) {
 				markCastUnavailable(slug, rootDir);
-				return { ok: false, reason: "vroid_unavailable", note: "Le service VRoid ne répond pas : les personnages restent les figures du Studio. Continue sans video_cast." };
+				return {
+					ok: false, reason: "vroid_unavailable",
+					note: `Le service de personnages VRoid (${vroidUrl()}) n'a pas répondu, après trois essais : aucun personnage anime n'a été fait, ils restent les figures du Studio, sans visage anime. Dis-le à l'utilisateur (il peut démarrer le service, puis relancer video_cast) et continue sans video_cast.`,
+				};
 			}
 			const { paths } = readEpisode(slug, { rootDir });
 			const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));

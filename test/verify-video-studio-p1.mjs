@@ -202,6 +202,24 @@ try {
 	assert.equal(mcpPlanJson.segmentCount, 2);
 	assert.equal(mcpPlanJson.pace.monotony.length, 0);
 
+	// 7. Creating an episode that exists is refused (EPISODE_EXISTS) and leaves episode.json byte for byte; overwrite: true starts it again.
+	const zeroFile = created.paths.episodeFile;
+	const zeroBytes = readFileSync(zeroFile);
+	assert.ok(readEpisode("zero-g-test", { rootDir: tmpRoot }).episode.shots.length > 0, "the episode holds a plan");
+	assert.throws(
+		() => createEpisode({ rootDir: tmpRoot, slug: "zero-g-test", title: "Autre", script: ["Un."] }),
+		(error) => error.code === "EPISODE_EXISTS" && error.message.includes("video_plan") && error.message.includes("overwrite: true"),
+	);
+	assert.deepEqual(readFileSync(zeroFile), zeroBytes, "a refused creation writes nothing");
+	const mcpAgain = await byName.get("video_create_episode").handler({ slug: "zero-g-test", title: "Autre", script: ["Un."], rootDir: tmpRoot });
+	assert.equal(mcpAgain.isError, true);
+	assert.ok(mcpAgain.content[0].text.includes("EPISODE_EXISTS"));
+	assert.deepEqual(readFileSync(zeroFile), zeroBytes, "the MCP tool refuses too");
+	const mcpRedo = await byName.get("video_create_episode").handler({ slug: "zero-g-test", title: "Autre", script: ["Un."], overwrite: true, rootDir: tmpRoot });
+	assert.equal(JSON.parse(mcpRedo.content[0].text).ok, true);
+	const redone = readEpisode("zero-g-test", { rootDir: tmpRoot }).episode;
+	assert.deepEqual([redone.title, redone.script, redone.shots, redone.edit, redone.fx, redone.sets], ["Autre", ["Un."], [], [], [], {}], "overwrite: true empties the episode");
+
 	console.log("PASS verify-video-studio-p1 (episode, :8005 voice/mock, word-cued timeline, CLI, MCP)");
 } finally {
 	rmSync(tmpRoot, { recursive: true, force: true });

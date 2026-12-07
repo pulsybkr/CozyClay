@@ -12,6 +12,7 @@ import { renderClipTasks } from "./clip-frames.mjs";
 import { holdRestPoses } from "./hold-pose.mjs";
 import { remoteRender, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
+import { restorePlannedMoves } from "./move-restore.mjs";
 
 // a set's objects and stage serialized once, not once per shot (a long episode has hundreds of shots over a few dozen scenes)
 const sceneJson = new WeakMap();
@@ -66,6 +67,10 @@ export async function renderEpisodeClips({
 	// a character at rest (the T) holds its last pose through the shots nobody animated (hold-pose.mjs)
 	const held = JSON.parse(projectRaw);
 	if (holdRestPoses(held)) { projectRaw = JSON.stringify(held); writeFileSync(paths.projectFile, projectRaw, "utf8"); }
+	// a move the plan asked for that a reframe left still is given back here, in memory only: the file stays the one an
+	// open Studio holds (move-restore.mjs). The keys change, so the clip's hash does too: no still clip is served again.
+	const moves = restorePlannedMoves(held, timeline);
+	if (moves.restored.length) projectRaw = JSON.stringify(moves.project);
 	const parsed = readProjectDocument(projectRaw);
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}).`);
 
@@ -134,7 +139,10 @@ export async function renderEpisodeClips({
 		}
 	}
 
+	// the director's report reads which moves the last render gave back (director-gate.mjs)
+	manifest.moves = { restored: moves.restored, skipped: moves.skipped };
 	saveManifest();
+	const rendered = new Set(tasks.map((t) => t.shot.id));
 	// the on-screen layer (titles, readouts, schematics) is drawn here too, at the clips' size, so the master finds it
 	const overlays = await renderEpisodeOverlays({ slug, rootDir, ...output, mock });
 	return {
@@ -149,6 +157,9 @@ export async function renderEpisodeClips({
 		rendered: toRender.length,
 		...(remote ? { remote: { ok: remote.ok, failed: remote.failed, shares: remote.shares, ...(remote.error ? { error: remote.error } : {}) } } : {}),
 		cached: tasks.length - toRender.length,
+		// the shots whose planned move was given back for this render, and those whose move could not be (why)
+		restoredMoves: moves.restored.filter((id) => rendered.has(id)),
+		skippedMoves: moves.skipped.filter((s) => rendered.has(s.id)),
 		clips: tasks.map((t) => ({ shot: t.shot.id, set: t.shot.set, frameCount: t.frameCount, path: t.outMp4, cached: t.cached })),
 	};
 }

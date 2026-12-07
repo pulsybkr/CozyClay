@@ -10,6 +10,9 @@ import { mixEpisodeStems } from "./sfx-mix.mjs";
 
 const SAMPLE_RATE = 44_100;
 const ELEVEN_SFX_URL = "https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128";
+// Gains when the episode gives none (clips are peak-normalised): the hand-made episodes' ranges, hits 0.1-0.25,
+// beds 0.03-0.1, music 0.05-0.08. The mixer also ducks them under the voice.
+const DEFAULT_GAIN = { event: 0.18, ambience: 0.06, music: 0.06 };
 
 export function defaultSfxCacheDir(env = process.env) {
 	return env?.COZYCLAY_SFX_CACHE || join(homedir(), ".cache", "cozyclay", "sfx");
@@ -87,12 +90,27 @@ function normalizeClipSpec(name, raw) {
 }
 
 function normalizeEvent(ev) {
-	if (Array.isArray(ev)) return { at: ev[0], clip: String(ev[1]), gain: Number(ev[2] ?? 0.5), align: String(ev[3] ?? "onset"), until: ev[4] ?? null };
+	if (Array.isArray(ev)) return { at: ev[0], clip: String(ev[1]), gain: Number(ev[2] ?? DEFAULT_GAIN.event), align: String(ev[3] ?? "onset"), until: ev[4] ?? null };
 	const at = ev.at ?? (ev.atWord != null ? `w:${Number(ev.atWord)}` : ev.time != null ? `s:${Number(ev.time)}` : ev.atSec != null ? `s:${Number(ev.atSec)}` : ev.frame != null ? `f:${Number(ev.frame)}` : 0);
 	const gain = ev.gain != null && Number.isFinite(Number(ev.gain))
 		? Number(ev.gain)
-		: (ev.gainDb != null && Number.isFinite(Number(ev.gainDb)) ? Math.pow(10, Number(ev.gainDb) / 20) : 0.75); // clearly heard under the voice (0.45 was lost in the mix)
+		: (ev.gainDb != null && Number.isFinite(Number(ev.gainDb)) ? Math.pow(10, Number(ev.gainDb) / 20) : DEFAULT_GAIN.event);
 	return { at, clip: String(ev.clip), gain, align: String(ev.align ?? "onset"), until: ev.until ?? null };
+}
+
+/** One ambience bed per run of consecutive segments in the same set: it keeps playing through the run's cuts. */
+function ambienceRuns(segments, rawAmb) {
+	const runs = [];
+	for (const seg of segments) {
+		const spec = rawAmb[seg.set];
+		const clip = typeof spec === "string" ? spec : spec?.clip;
+		if (!clip) continue;
+		const last = runs.at(-1);
+		if (last && last.set === seg.set && seg.startFrame <= last.endFrame + 1) { last.endFrame = Math.max(last.endFrame, seg.endFrame); continue; }
+		const gain = typeof spec === "object" && Number.isFinite(Number(spec.gain)) ? Number(spec.gain) : DEFAULT_GAIN.ambience;
+		runs.push({ set: seg.set, clip, gain, startFrame: seg.startFrame, endFrame: seg.endFrame });
+	}
+	return runs;
 }
 
 export async function buildEpisodeSfx({
@@ -178,19 +196,15 @@ export async function buildEpisodeSfx({
 
 	const clipFiles = Object.fromEntries(Object.entries(resolved).map(([name, info]) => [name, (!info.cached && mock) ? { mock: true, duration: info.duration } : { path: info.path, duration: info.duration }]));
 	const resolvedEvents = events.map((ev) => ({ clip: ev.clip, gain: ev.gain, align: ev.align, frame: cueFrame(ev.at), ...(ev.until ? { untilFrame: cueFrame(ev.until) } : {}) }));
-	const ambiences = (timeline.segments ?? []).flatMap((seg) => {
-		const spec = rawAmb[seg.set];
-		const clip = typeof spec === "string" ? spec : spec?.clip;
-		const gain = typeof spec === "object" && Number.isFinite(Number(spec.gain)) ? Number(spec.gain) : 0.22;
-		return clip ? [{ set: seg.set, clip, gain, startFrame: seg.startFrame, endFrame: seg.endFrame }] : [];
-	});
+	const ambiences = ambienceRuns(timeline.segments ?? [], rawAmb);
 	const musicCfg = sound.music?.clip ? {
-		clip: sound.music.clip, gain: Number.isFinite(Number(sound.music.gain)) ? Number(sound.music.gain) : 0.22,
+		clip: sound.music.clip, gain: Number.isFinite(Number(sound.music.gain)) ? Number(sound.music.gain) : DEFAULT_GAIN.music,
 		startFrame: sound.music.from ? cueFrame(sound.music.from) : 0, endFrame: sound.music.until ? cueFrame(sound.music.until) : timeline.totalFrames,
 	} : null;
 
 	const musicOut = join(paths.audioDir, "music.wav");
-	const mix = mixEpisodeStems({ sr: SAMPLE_RATE, fps, durationSec: timeline.durationSec, clipFiles, events: resolvedEvents, ambiences, music: musicCfg, sfxOut: paths.sfxWav, musicOut });
+	const voice = existsSync(paths.voiceWav) ? { path: paths.voiceWav, vol: Number.isFinite(Number(timeline.audio?.voiceVol)) ? Number(timeline.audio.voiceVol) : 1.0 } : null;
+	const mix = mixEpisodeStems({ sr: SAMPLE_RATE, fps, durationSec: timeline.durationSec, clipFiles, events: resolvedEvents, ambiences, music: musicCfg, voice, sfxOut: paths.sfxWav, musicOut });
 
 	timeline.audio = {
 		...(timeline.audio ?? {}), sfxPath: paths.sfxWav,

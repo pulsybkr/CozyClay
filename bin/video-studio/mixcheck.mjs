@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { requirePython } from "./preflight.mjs";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 
 const MIXCHECK_PY = `
@@ -83,6 +84,7 @@ export function runEpisodeMixcheck({ slug, marginDb = 3.0, rootDir } = {}) {
 		stems.music = { path: musicWav, vol: Number.isFinite(Number(audio.musicVol)) ? Number(audio.musicVol) : 1.0 };
 	}
 
+	requirePython(["numpy"], { step: "mixcheck" });
 	const stdout = execFileSync("python3", ["-c", MIXCHECK_PY], {
 		input: JSON.stringify({
 			marginDb: Number(marginDb) || 3.0,

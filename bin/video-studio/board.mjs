@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { requirePython } from "./preflight.mjs";
 
 const PAGE_TILES = 40;
 const STORYBOARD_PY = `
@@ -132,6 +133,7 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 	// a long episode's sheet is cut into pages of PAGE_TILES tiles (300 tiles in one image would be 30000 px tall, unreadable)
 	const pageFile = (n) => (n === 0 ? paths.storyboardFile : paths.storyboardFile.replace(/\.jpg$/, `-p${n + 1}.jpg`));
 	const pageCount = Math.ceil(tiles.length / PAGE_TILES);
+	requirePython(["Pillow"], { step: "storyboard" });
 	const sheets = Array.from({ length: pageCount }, (_, n) => execFileSync("python3", ["-c", STORYBOARD_PY], {
 		input: JSON.stringify({
 			title: pageCount > 1 ? `${timeline.title} — page ${n + 1}/${pageCount}` : timeline.title,

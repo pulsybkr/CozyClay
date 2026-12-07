@@ -44,7 +44,7 @@ try {
 	assert.ok(bare.issues.some((issue) => issue.includes("origine")), "cast left at the origin");
 	assert.ok(bare.issues.some((issue) => issue.includes("lumière pratique")), "no practical light");
 	assert.ok(bare.issues.some((issue) => issue.includes("murs sont restés gris")), "walls left the default grey clay");
-	assert.ok(bare.issues.some((issue) => issue.includes("stage.lighting.ambient 1")), "a studio ambient in a closed room");
+	assert.ok(!bare.issues.some((issue) => issue.includes("stage.lighting.ambient")), "a bright ambient is the light guide's rule, not a flaw (director-light.mjs lightGuide)");
 	assert.ok(bare.issues.some((issue) => issue.includes("sans couleur de tenue : a, b")), "people without their clothes' colour");
 	const props = Array.from({ length: 12 }, (_, i) => ({ renderer: "asset", x: i * 0.3 - 2, z: -2 }));
 	const lamps = [{ renderer: "light", light: { type: "point", range: 3 } }, { renderer: "light", light: { type: "spot", range: 4 } }];

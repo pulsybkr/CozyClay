@@ -49,7 +49,7 @@ ${BROLL_PLAN}
    - Les éléments à l'écran (overlays de video_plan), avec parcimonie, comme dans le genre : jamais de carte-titre en ouverture : la vidéo s'ouvre sur un hook visuel (voir « L'ouverture » plus haut) ; une carte-titre { type: "title", line1 (petite), line2 (grande, la prémisse), accent (un mot qui pulse) } n'arrive, si elle sert, qu'après ce hook, pas avant 3 s ; une pastille { type: "chip", label, icon } tant qu'un pouvoir agit, un cadran ou une jauge (dial, gauge, tag, float, toast) pour un chiffre ou un compte à rebours, et pour l'explication scientifique un plan pur graphique : un plan { id, kind: "schematic" } sans subject ni action (le décor n'est pas construit), coupé dans edit comme les autres, avec overlays: [{ type: "schematic", at: "<id du plan>", title, items: [{ k: "label" | "count" | "arrow" | "line" | "icon", x, y, ... }] }] (x, y en fractions du cadre). Chaque overlay se place comme une coupe : at = mot, « w:<n> », « s:4.2 », « f:96 » ou plan (« S3+4 »), et dur en secondes ou until. Pas de bulles de dialogue, pas de légende de la voix, et la zone du bas reste aux sous-titres.
 ${fxDirection()}
 4. video_cast { slug: "${slug}" } : les personnages en figures anime, une fois. D'abord browse (hairSets, tops, bottoms, shoes, avec gender), puis characters = une recette par personnage du cast, d'après son apparence (coiffure, couleur des cheveux, peau, tenue). Regarde les portraits rendus et refais un personnage qui ne ressemble pas. S'il répond vroid_unavailable, passe.
-5. video_sync_scene { slug: "${slug}" }.
+5. video_sync_scene { slug: "${slug}", replaceOpenProject: true }.
 Termine en listant les décors (nom et une phrase) et les personnages, puis une section « Bible : » que chaque décor suivra (ils seront construits séparément) : style visuel et palette de l'épisode, heure et saison, et pour chaque personnage son apparence exacte (âge, taille, silhouette, couleurs de tenue) et sa façon de bouger.`;
 }
 
@@ -79,7 +79,7 @@ export function shootMessage({ slug, set, k, n, shots, frameCount, bible, actsNo
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${motionNote}
 ${PROPS_FIRST}
    Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Les plans de coupe (sans personnage) ne demandent aucun geste : le moteur les laisse. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».${particles ? `\n${particles}` : ""}` : `${NO_MOTION}
-${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}`;
+${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${particles ? `\n${particles}` : ""}`;
 	const camera = acting ? `2. Cadre ensuite chaque plan de scène (${withCast.map((shot) => shot.id).join(", ")}) sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.${moves ? `\n${moves}` : ""}` : "2. Contrôle les caméras des plans de ce décor, une par une.";
 	const broll = brollCameras(shots);
 	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
@@ -102,11 +102,22 @@ Ensuite seulement : video_save_project, video_stills { slug: "${slug}" } (les pl
 ${KEEP_STUDIO}`;
 }
 
-export function finishMessage({ slug, long = false, resolution = null }) {
+// The hand-made episodes' density: 15 to 20 sounds a minute (one every 3 to 4 s), written as numbers for this length.
+function sfxCount(durationSec) {
+	const sec = Number(durationSec);
+	if (!(sec > 0)) return "15 à 20 bruits par minute de vidéo (compte-les d'après la durée de la timeline)";
+	const lo = Math.max(3, Math.round(sec / 4)), hi = Math.max(lo + 1, Math.round(sec / 3));
+	return `${lo} à ${hi} bruits (15 à 20 par minute, pour ${Math.round(sec)} s de vidéo)`;
+}
+
+export function finishMessage({ slug, long = false, resolution = null, durationSec = null }) {
 	const size = resolution && resolution !== "1080p" ? `, resolution: "${resolution}"` : "";
 	return `${header("finitions")} Son et export de « ${slug} ».
-1. Bruitages : video_sfx_library pour voir les sons en cache, puis écris le son de l'épisode : video_sfx { slug: "${slug}", dry: true, sound: { clips: { <nom>: { prompt, duration } }, events: [{ at: "w:<n° de mot>", clip, gain }], ambiences: { <id du décor>: { clip, gain: 0.12 } } } } avec une ambiance par décor et 4 à 8 bruits sur les actions visibles (porte, pas, vaisselle, sac posé…), puis le même appel sans dry. Les bruits doivent s'entendre nettement sous la voix : gain 0,7 à 1 pour un bruit d'action, 0,2 à 0,3 pour une ambiance ; jamais moins de 0,5 pour un bruit.
-2. video_mixcheck { slug: "${slug}", marginDb: 3 } ; si une fenêtre parlée est signalée, baisse seulement le bruit fautif (de 0,1 à 0,2) et recommence ; ne baisse pas les autres.
+1. Son : video_sfx_library pour voir les sons en cache, puis écris le son de l'épisode : video_sfx { slug: "${slug}", dry: true, sound: { clips: { <nom>: { prompt, duration } }, events: [{ at: "w:<n° de mot>", clip, gain }], ambiences: { <id du décor>: { clip, gain: 0.06 } }, music: { clip, gain: 0.06 } } }, puis le même appel sans dry.
+   - Musique : une piste (music) sur toute la vidéo, qui suit le ton de l'épisode (tendre, drôle, tendu, mystérieux…) ; gain 0,05 à 0,08. Sans musique seulement si l'utilisateur l'a demandé : écris alors music: false.
+   - Ambiance : une par décor (pièce, rue, nature…) ; gain 0,03 à 0,1. Elle continue d'un plan à l'autre tant qu'on reste dans le décor.
+   - Bruitages : ${sfxCount(durationSec)}, sur les actions visibles et les moments forts (pas, porte, vaisselle, sac posé, tissu, objet pris ou posé, whoosh sur une coupe…) ; gain 0,1 à 0,25. Le mixage les baisse déjà sous la voix : ne monte pas les gains pour compenser.
+2. video_mixcheck { slug: "${slug}", marginDb: 3 } doit répondre ok avant le master. Sinon, baisse seulement le gain des sons placés aux moments signalés (timeSec, shot, stem) d'un tiers à la moitié, relance video_sfx sans dry puis video_mixcheck, jusqu'à ok ; ne baisse pas les autres.
 3. video_render_clips { slug: "${slug}"${size} }, puis video_subtitles { slug: "${slug}" }, puis video_master { slug: "${slug}" } : trois appels d'outil directs, un à la fois, jamais dans script (le rendu dure plusieurs minutes et script coupe à 2 minutes).
 Donne le chemin du MP4 final.${long ? longFinishNote() : ""}`;
 }
@@ -120,8 +131,8 @@ const FIX_WHAT = {
 
 export function fixMessage({ slug, kind, setName, sceneId, issues }) {
 	const where = setName ? ` (décor « ${setName} »${sceneId ? `, run_action scene.switch { sceneId: "${sceneId}" } si besoin` : ""})` : "";
-	const after = kind === "setup" ? "relance video_plan puis video_sync_scene"
-		: kind === "finish" ? "puis donne le chemin du MP4 final"
+	const after = kind === "setup" ? "et si le plan a changé, relance video_plan puis video_sync_scene"
+		: kind === "finish" ? "jusqu'à ce que video_mixcheck réponde ok, refais video_render_clips, video_subtitles et video_master (un appel à la fois, jamais dans script), puis donne le chemin du MP4 final"
 		: kind === "shoot" ? `relance video_check_shots { slug: "${slug}" }, puis video_save_project { slug: "${slug}" }. ${KEEP_STUDIO}`
 			: kind === "build" ? `relance video_check_shots { slug: "${slug}", decor: true }, puis video_save_project { slug: "${slug}" }. ${KEEP_STUDIO}`
 			: `vérifie avec verify_result et une capture, puis video_save_project { slug: "${slug}" }. ${KEEP_STUDIO}`;

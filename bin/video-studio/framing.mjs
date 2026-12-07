@@ -1,6 +1,6 @@
 // Film-vocabulary camera framing math (9:16 portrait & 16:9 landscape, multi-character framing).
 import { FRAMING_PIVOT_Y, shotAspectRatio } from "../../src/shot.js";
-import { livelyMove } from "./camera-moves.mjs";
+import { CAMERA_MOVE_TUNING, livelyMove } from "./camera-moves.mjs";
 
 const SIZE_DISTANCES = Object.freeze({
 	EWS: { dist: 7.5, fov: 50, targetY: 0 },
@@ -90,6 +90,62 @@ function firstHit(a, b, boxes) {
 }
 
 /**
+ * The camera placer of a shot: makeFraming(wantDist, azOffsetDeg, yDelta, fovDelta) stands the camera wantDist from `aim` on
+ * the floor at azRad + azOffsetDeg, baseY + yDelta high, aimed at `aim`, with a fovDeg + fovDelta lens. A wall of
+ * `obstacles` between the aim and that spot, or within WALL_GAP behind it, brings the camera in front of it with a wider lens.
+ */
+export function framingMaker({ aim, azRad, baseY, fovDeg, obstacles = [] }) {
+	return (wantDist, azOffsetDeg, yDelta, fovDelta = 0) => {
+		const a = azRad + (azOffsetDeg * Math.PI) / 180;
+		const probe = wantDist + WALL_GAP;
+		const far = { x: aim.x + Math.sin(a) * probe, z: aim.z + Math.cos(a) * probe };
+		const hit = obstacles.length ? firstHit(aim, far, obstacles) : null;
+		// A wall between the subject and the camera: stand in front of it and widen the lens so the subject keeps its size.
+		const dist = hit === null ? wantDist : Math.max(MIN_CAMERA_DIST, Math.min(wantDist, hit * probe - WALL_GAP));
+		const wantFov = fovDeg + fovDelta;
+		const fov = dist < wantDist ? Math.min(80, (2 * Math.atan(Math.tan((wantFov * Math.PI) / 360) * (wantDist / dist)) * 180) / Math.PI) : wantFov;
+		const pos = {
+			x: Number((aim.x + Math.sin(a) * dist).toFixed(3)),
+			y: Number(Math.max(0.3, baseY + yDelta).toFixed(3)),
+			z: Number((aim.z + Math.cos(a) * dist).toFixed(3)),
+		};
+		const { yaw, pitch } = lookAngles(pos, aim);
+		return { pos, yaw, pitch, fovDeg: Number(fov.toFixed(1)) };
+	};
+}
+
+// The basic moves as offsets from the opening framing: [distance factor, azimuth degrees, height metres, lens degrees],
+// scaled by CAMERA_MOVE_TUNING.gain (camera-moves.mjs).
+const BASIC_MOVES = Object.freeze({
+	push: [0.82, 0, 0, -2], dollyin: [0.82, 0, 0, -2], pull: [1.22, 0, 0.05, 2], dollyout: [1.22, 0, 0.05, 2],
+	orbitl: [1, -18, 0, 0], panl: [1, -18, 0, 0], orbitr: [1, 18, 0, 0], panr: [1, 18, 0, 0],
+	tiltup: [1, 0, 0.45, 0], craneup: [1, 0, 0.45, 0], tiltdown: [1, 0, -0.35, 0], cranedown: [1, 0, -0.35, 0],
+	handheld: [0.96, 4, 0.06, 0],
+});
+// The moves round the subject: a framing set by hand is their middle (move-restore.mjs), the others start from it.
+const CENTRED_MOVES = new Set(["orbitl", "orbitr", "panl", "panr", "tiltup", "tiltdown", "craneup", "cranedown"]);
+
+/** A plan's move word as framing.mjs reads it ("Push-In" -> "pushin"). */
+export const moveKeyOf = (move) => String(move || "static").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The keyed framings of `moveKey` from the framing `start` (made by makeFraming(baseDist, 0, 0, 0)): { start, end, mid? },
+ * mid = [{ t, framing }], or null for a still camera. centred: `start` is the middle of a move round the subject.
+ */
+export function plannedMove(moveKey, { makeFraming, baseDist, start, frames = 0, seed = "", centred = false }) {
+	const shape = BASIC_MOVES[moveKey];
+	const offset = (share) => {
+		const k = CAMERA_MOVE_TUNING.gain * share, [dist, az, y, fov] = shape;
+		return makeFraming(baseDist * (1 + (dist - 1) * k), az * k, y * k, fov * k);
+	};
+	if (shape && centred && CENTRED_MOVES.has(moveKey)) return { start: offset(-0.5), mid: [{ t: 0.5, framing: start }], end: offset(0.5) };
+	const end = shape ? offset(1) : start;
+	const lively = livelyMove(moveKey, { makeFraming, baseDist, start, end, frames, seed });
+	if (lively) return { start: lively.start ?? start, end: lively.end, mid: lively.mid };
+	return shape ? { start, end } : null;
+}
+
+/**
  * Derive start and end CozyClay camera framings from film vocabulary (size, view, move).
  * facingDeg: the subject's yaw (0 faces +Z, positive toward +X), so "front" sees the face and "back" the back.
  * frames, seed: the shot's length and id (a handheld camera bakes its noise into keys from them).
@@ -101,7 +157,7 @@ function firstHit(a, b, boxes) {
 export function computeShotFraming({ size = "MS", view = "front", move = "static", target = { x: 0, y: FRAMING_PIVOT_Y, z: 0 }, aspect = "9:16", groupSpan = 0, facingDeg = 0, obstacles = [], focusExtent = 0, frames = 0, seed = "" } = {}) {
 	const sizeKey = normalizeSizeKey(size);
 	const viewKey = normalizeViewKey(view);
-	const moveKey = String(move || "static").toLowerCase().replace(/[^a-z0-9]/g, "");
+	const moveKey = moveKeyOf(move);
 	const sz = SIZE_DISTANCES[sizeKey] ?? SIZE_DISTANCES.MS;
 	const vw = VIEW_ANGLES[viewKey] ?? VIEW_ANGLES.front;
 
@@ -112,32 +168,8 @@ export function computeShotFraming({ size = "MS", view = "front", move = "static
 	const azRad = ((vw.azDeg + (Number(facingDeg) || 0)) * Math.PI) / 180;
 	const aim = { x: target.x, y: target.y + (sz.targetY ?? 0) * focusScale, z: target.z };
 	const baseY = Math.max(0.35, aim.y + vw.yOffset * focusScale);
-	const makeFraming = (wantDist, azOffsetDeg, yDelta, fovDelta = 0) => {
-		const a = azRad + (azOffsetDeg * Math.PI) / 180;
-		const far = { x: aim.x + Math.sin(a) * wantDist, z: aim.z + Math.cos(a) * wantDist };
-		const hit = obstacles.length ? firstHit(aim, far, obstacles) : null;
-		// A wall between the subject and the camera: stand in front of it and widen the lens so the subject keeps its size.
-		const dist = hit === null ? wantDist : Math.max(MIN_CAMERA_DIST, hit * wantDist - WALL_GAP);
-		const wantFov = sz.fov + fovDelta;
-		const fov = dist < wantDist ? Math.min(80, (2 * Math.atan(Math.tan((wantFov * Math.PI) / 360) * (wantDist / dist)) * 180) / Math.PI) : wantFov;
-		const pos = {
-			x: Number((aim.x + Math.sin(a) * dist).toFixed(3)),
-			y: Number(Math.max(0.3, baseY + yDelta).toFixed(3)),
-			z: Number((aim.z + Math.cos(a) * dist).toFixed(3)),
-		};
-		const { yaw, pitch } = lookAngles(pos, aim);
-		return { pos, yaw, pitch, fovDeg: Number(fov.toFixed(1)) };
-	};
-
+	const makeFraming = framingMaker({ aim, azRad, baseY, fovDeg: sz.fov, obstacles });
 	const start = makeFraming(baseDist, 0, 0, 0);
-	let end = start;
-	if (moveKey === "push" || moveKey === "dollyin") end = makeFraming(baseDist * 0.82, 0, 0, -2);
-	else if (moveKey === "pull" || moveKey === "dollyout") end = makeFraming(baseDist * 1.22, 0, 0.05, 2);
-	else if (moveKey === "orbitl" || moveKey === "panl") end = makeFraming(baseDist, -18, 0, 0);
-	else if (moveKey === "orbitr" || moveKey === "panr") end = makeFraming(baseDist, 18, 0, 0);
-	else if (moveKey === "tiltup" || moveKey === "craneup") end = makeFraming(baseDist, 0, 0.45, 0);
-	else if (moveKey === "tiltdown" || moveKey === "cranedown") end = makeFraming(baseDist, 0, -0.35, 0);
-	else if (moveKey === "handheld") end = makeFraming(baseDist * 0.96, 4, 0.06, 0);
-	const lively = livelyMove(moveKey, { makeFraming, baseDist, start, end, frames, seed });
-	return lively ? { start: lively.start ?? start, end: lively.end, mid: lively.mid } : { start, end };
+	// every keyed framing, the arrival included, comes from makeFraming and so stands in front of the walls
+	return plannedMove(moveKey, { makeFraming, baseDist, start, frames, seed }) ?? { start, end: start };
 }

@@ -8,6 +8,7 @@ import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
 import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames } from "./overlay-composite.mjs";
 import { shotLifts } from "./exposure-lift.mjs";
+import { requireFfmpegFilters, requirePython } from "./preflight.mjs";
 
 function parseLoudnormJson(stderrText) {
 	const matches = stderrText.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/g);
@@ -29,6 +30,7 @@ function masterAudioMix(stems, durationSec, outWav, { targetI = -14, targetTp = 
 	execFileSync("ffmpeg", ["-y", "-v", "error", ...inputs, "-filter_complex", filterMix, "-map", "[pre]", "-c:a", "pcm_s16le", preWav], { stdio: "pipe" });
 
 	// Pass 1: EBU R128 loudness analysis (capture ffmpeg stderr cleanly)
+	requirePython([], { step: "master (loudness)" });
 	const probe = execFileSync("python3", ["-c", `
 import subprocess, sys
 p = subprocess.run(["ffmpeg", "-y", "-i", sys.argv[1], "-af", sys.argv[2], "-f", "null", "-"], capture_output=True, text=True)
@@ -75,6 +77,38 @@ function probeMp4(filePath) {
 	};
 }
 
+const comma = (n) => String(n).replace(".", ",");
+
+/**
+ * What out/mixcheck.json (mixcheck.mjs) says of the mix as it stands: { state, flags, where }. state: "ok", "missing" (never
+ * run), "stale" (older than a stem it measures: the voice, audio/sfx.wav or audio/music.wav was mixed again since) or
+ * "failed" (ok: false). where: the flagged moments as « sfx : S3 à 2,4 s, 2,8 s ; music : S7 à 10 s », for the agent.
+ */
+export function mixStatus(paths) {
+	const file = join(paths.outDir, "mixcheck.json");
+	if (!existsSync(file)) return { state: "missing", flags: [], where: "" };
+	const at = statSync(file).mtimeMs;
+	if ([paths.voiceWav, paths.sfxWav, join(paths.audioDir, "music.wav")].some((stem) => existsSync(stem) && statSync(stem).mtimeMs > at)) return { state: "stale", flags: [], where: "" };
+	const report = JSON.parse(readFileSync(file, "utf8"));
+	if (report.ok !== false) return { state: "ok", flags: [], where: "" };
+	const flags = report.flags ?? [], byStem = new Map();
+	for (const flag of flags) {
+		const shots = byStem.get(flag.stem) ?? byStem.set(flag.stem, new Map()).get(flag.stem);
+		(shots.get(flag.shot) ?? shots.set(flag.shot, []).get(flag.shot)).push(`${comma(flag.timeSec)} s`);
+	}
+	const where = [...byStem].map(([stem, shots]) => `${stem} : ${[...shots].map(([shot, times]) => `${shot} à ${times.slice(0, 4).join(", ")}${times.length > 4 ? "…" : ""}`).join(", ")}`).join(" ; ");
+	return { state: "failed", flags, where };
+}
+
+/** The master's warning when its sound was not checked or covers the voice (the MP4 is made all the same). */
+function mixWarning(paths, stems) {
+	if (!stems.some((s) => s.name !== "voice")) return null;
+	const mix = mixStatus(paths);
+	if (mix.state === "ok") return null;
+	if (mix.state === "failed") return `Attention : le contrôle de mixage est en échec (${mix.flags.length} passages où un son couvre la voix : ${mix.where}). Baisse le gain des sons placés à ces moments, relance video_sfx puis video_mixcheck jusqu'à ok, puis refais video_master.`;
+	return `Attention : ce son n'a pas été contrôlé (${mix.state === "missing" ? "video_mixcheck n'a jamais été lancé" : "video_mixcheck date d'avant le dernier mixage"}). Lance video_mixcheck { marginDb: 3 } ; s'il répond ok: false, corrige puis refais video_master.`;
+}
+
 export function masterEpisode({
 	slug,
 	rootDir,
@@ -107,6 +141,7 @@ export function masterEpisode({
 	if (subtitles && existsSync(paths.wordsFile)) {
 		if (!existsSync(paths.subtitlesFile)) buildEpisodeSubtitles({ slug, rootDir });
 		subtitlesBurned = existsSync(paths.subtitlesFile);
+		if (subtitlesBurned) requireFfmpegFilters(["ass"], { step: "master (sous-titres)" });
 	}
 
 	const overlayFrames = loadOverlayFrames(paths, timeline); // the on-screen layer, drawn by video_render_clips / video_overlays
@@ -159,6 +194,7 @@ export function masterEpisode({
 		}
 
 		const probe = probeMp4(paths.finalMp4);
+		const warning = mixWarning(paths, stems);
 		const report = {
 			schema: "cozyclay.render-report.v1",
 			slug: paths.slug,
@@ -177,6 +213,7 @@ export function masterEpisode({
 			gradeCount: (timeline.grades ?? []).length,
 			finish: finishOf(timeline),
 			paceWarnings: timeline.pace?.warnings ?? [],
+			...(warning ? { mixWarning: warning } : {}),
 			builtAt: new Date().toISOString(),
 		};
 		writeFileSync(paths.reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");

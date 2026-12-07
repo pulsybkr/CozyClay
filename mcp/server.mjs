@@ -92,7 +92,7 @@ const server = new McpServer(
 			"For sets and recognizable props, prefer asset_library_search (with preview: true to inspect thumbnails), " +
 			"asset_library_kit (kits, matching, paramsAssetId, layout), asset_library_import (supports Polyfork parametric params/want), " +
 			"and asset_library_import_composition (Polyfork first, automatic Poly Pizza fallback, clay: false by default) " +
-			"over sculpting from scratch, while keeping primitives for ground/walls/ramps and sculpt_object for bespoke props.",
+			"over sculpting from scratch, while keeping primitives for ground/walls/ramps and sculpt_object for bespoke props. For any video or episode request, call video_manual first.",
 	},
 );
 server.server.setRequestHandler(InitializeRequestSchema, async (request) => {

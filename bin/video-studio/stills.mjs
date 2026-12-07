@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
+import { requirePython } from "./preflight.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { shotFraming } from "./clip-frames.mjs";
 
@@ -57,6 +58,7 @@ function shotHash(scene, shotRow, output, frame, mock) {
 
 function renderMockStill({ outPath, width, height, shot }) {
 	const framingLabel = [shot.size, shot.view, shot.move].filter(Boolean).join(" / ") || "default";
+	requirePython(["Pillow"], { step: "mock stills" });
 	execFileSync("python3", ["-c", MOCK_STILL_PY], {
 		input: JSON.stringify({ outPath, width, height, shotId: shot.id, set: shot.set, framingLabel, action: shot.action || "" }),
 		stdio: ["pipe", "pipe", "pipe"],

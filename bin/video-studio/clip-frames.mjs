@@ -6,28 +6,84 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const lerp = (a, b, t) => a + (b - a) * t;
+/** b - a the short way round a circle of `turn` (2π for radians, 360 for degrees): a yaw from 3.0 to -3.0 turns 0.28 rad. */
+function arc(a, b, turn = 2 * Math.PI) {
+	let d = (b - a) % turn;
+	if (d > turn / 2) d -= turn;
+	if (d <= -turn / 2) d += turn;
+	return d;
+}
+// A key's ease is the pace of the segment leaving it (the Studio's src/camera-move.js EASES). No ease is an even pace: on a
+// short shot a default slow-in, slow-out would start and stop the camera at every cut.
+const EASES = { linear: (t) => t, easeInOut: (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), easeIn: (t) => t * t * t, easeOut: (t) => 1 - (1 - t) ** 3 };
+const paced = (key, t) => (Object.hasOwn(EASES, String(key.ease)) ? EASES[key.ease](t) : t);
+const span = (keys, i) => Math.max(1, keys[i + 1].frame - keys[i].frame);
 
-/** The shot camera at `frame` from its keys (linear between two keys, held before the first and after the last). */
+/** Two keys: a straight blend, the yaw and the roll the short way round. */
+function blend(a, b, k) {
+	const ra = a.rollDeg ?? 0;
+	return {
+		pos: { x: lerp(a.pos.x, b.pos.x, k), y: lerp(a.pos.y, b.pos.y, k), z: lerp(a.pos.z, b.pos.z, k) },
+		yaw: a.yaw + arc(a.yaw, b.yaw) * k,
+		pitch: lerp(a.pitch, b.pitch, k),
+		rollDeg: ra + arc(ra, b.rollDeg ?? 0, 360) * k,
+		fovDeg: lerp(a.fovDeg, b.fovDeg, k),
+	};
+}
+
+/** One row per key: x, y, z, yaw, pitch, roll, lens; yaw and roll unwrapped along the keys so each step is the short one. */
+function channels(keys) {
+	const rows = [];
+	keys.forEach(({ framing: f }, i) => {
+		const p = rows[i - 1], q = keys[i - 1]?.framing;
+		rows.push([f.pos.x, f.pos.y, f.pos.z, p ? p[3] + arc(q.yaw, f.yaw) : f.yaw, f.pitch, p ? p[5] + arc(q.rollDeg ?? 0, f.rollDeg ?? 0, 360) : f.rollDeg ?? 0, f.fovDeg]);
+	});
+	return rows;
+}
+
+const MONOTONE = 3; // a slope at most 3 times its neighbouring secants never overshoots them (Fritsch-Carlson)
+
+/**
+ * The slope (per frame) of every channel at key i: Catmull-Rom on the keys' frames (one-sided at the ends). A channel that
+ * turns back at the key stops there; the position's slope is capped so the path never overshoots a key it slows into.
+ */
+function slopeAt(rows, keys, i) {
+	const n = rows.length, secant = (j) => rows[j].map((v, c) => (rows[j + 1][c] - v) / span(keys, j));
+	if (i === 0) return secant(0);
+	if (i === n - 1) return secant(n - 2);
+	const d0 = secant(i - 1), d1 = secant(i), h0 = span(keys, i - 1), h1 = span(keys, i);
+	// stops: a channel that turns back, or an angle or the lens that holds on one side (the position rounds a corner instead)
+	const m = d0.map((v, c) => (v * d1[c] < 0 || (c > 2 && v * d1[c] === 0) ? 0 : (v * h1 + d1[c] * h0) / (h0 + h1)));
+	for (let c = 3; c < m.length; c += 1) m[c] = Math.sign(m[c]) * Math.min(Math.abs(m[c]), MONOTONE * Math.min(Math.abs(d0[c]), Math.abs(d1[c])));
+	const size = (v) => Math.hypot(v[0], v[1], v[2]), cap = MONOTONE * Math.min(size(d0), size(d1)), mag = size(m);
+	if (mag > cap) for (let c = 0; c < 3; c += 1) m[c] *= cap / mag;
+	return m;
+}
+
+/** Three keys or more: a smooth path through every key (a cubic Hermite per segment), each segment paced by its key's ease. */
+function spline(keys, i, frame) {
+	const rows = channels(keys), h = span(keys, i), m0 = slopeAt(rows, keys, i), m1 = slopeAt(rows, keys, i + 1);
+	const u = paced(keys[i], (frame - keys[i].frame) / h), u2 = u * u, u3 = u2 * u;
+	const v = rows[i].map((p0, c) => (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * m0[c] + (-2 * u3 + 3 * u2) * rows[i + 1][c] + (u3 - u2) * h * m1[c]);
+	const a = keys[i].framing;
+	// the angles go back to the key's own turn: at the key's frame the camera is the key's framing exactly
+	return { pos: { x: v[0], y: v[1], z: v[2] }, yaw: a.yaw + (v[3] - rows[i][3]), pitch: v[4], rollDeg: (a.rollDeg ?? 0) + (v[5] - rows[i][5]), fovDeg: v[6] };
+}
+
+/**
+ * The shot camera at `frame` from its keys, held before the first and after the last. Two keys: a straight blend. Three or
+ * more: a smooth path through each key. Between two keys the pace is the leaving key's ease (an even pace without one).
+ */
 export function sampleFraming(shotRow, frame) {
 	const keys = Array.isArray(shotRow?.cameraKeys) ? shotRow.cameraKeys : [];
 	if (!keys.length) return { pos: { x: 0, y: 1.5, z: 3.2 }, yaw: 0, pitch: -0.06, fovDeg: 42 };
 	if (keys.length === 1 || frame <= keys[0].frame) return keys[0].framing;
 	const last = keys[keys.length - 1];
 	if (frame >= last.frame) return last.framing;
-	for (let i = 1; i < keys.length; i += 1) {
-		const a = keys[i - 1], b = keys[i];
-		if (frame <= b.frame) {
-			const t = (frame - a.frame) / Math.max(1, b.frame - a.frame);
-			return {
-				pos: { x: lerp(a.framing.pos.x, b.framing.pos.x, t), y: lerp(a.framing.pos.y, b.framing.pos.y, t), z: lerp(a.framing.pos.z, b.framing.pos.z, t) },
-				yaw: lerp(a.framing.yaw, b.framing.yaw, t),
-				pitch: lerp(a.framing.pitch, b.framing.pitch, t),
-				rollDeg: lerp(a.framing.rollDeg ?? 0, b.framing.rollDeg ?? 0, t),
-				fovDeg: lerp(a.framing.fovDeg, b.framing.fovDeg, t),
-			};
-		}
-	}
-	return last.framing;
+	if (keys.length === 2) return blend(keys[0].framing, last.framing, paced(keys[0], (frame - keys[0].frame) / span(keys, 0)));
+	let i = 0;
+	while (i < keys.length - 2 && keys[i + 1].frame <= frame) i += 1;
+	return spline(keys, i, frame);
 }
 
 // A rail or follow camera (shot.setCameraRail) has no keys: the Studio places it from the rail, the subject and the frame.

@@ -3,24 +3,26 @@
 // (animate, frame, check the shots), then a storyboard review, then sound and export. Each set starts a fresh agent
 // conversation (step.fresh): its messages carry all they need, and an empty context keeps every request fast. The page
 // sends each step as a new agent turn when the last one ended (src/workflow/video-director-client.js). After a turn, the
-// step's checks (director-gate.mjs) read what it left in the saved project: at most one correction turn (MAX_FIXES),
+// step's checks (director-gate.mjs) read what it left in the saved project: one or two correction turns (FIX_TURNS),
 // then for a set's step one more on the chef's model when a cheaper worker's fell short, then on with what stayed unmet
-// in notes. A preparation that left no plan ends the director as failed (status "failed", error), not done.
+// in notes. A preparation that left no plan ends the director as failed (status "failed", error), not done. Done, it
+// writes out/director-report.md and answers a sentence (summary) for the user that names it.
 // Lanes: the main lane is the tab that runs the director (owner); with input.lanes 2 a second Studio tab helps
 // (director-help.mjs), taking sets from the end while the main lane goes from the start; the review waits for it.
 // State lives in episodes/<slug>/director.json, so a reload or another session resumes where it stopped.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { episodePaths, finalResolution, normalizeAspect } from "./episode.mjs";
-import { episodeFacts, gate, openFixes, readJson, setOrder, setView } from "./director-gate.mjs";
+import { episodeFacts, gate, openFixes, readJson, setOrder, setView, writeDirectorReport } from "./director-gate.mjs";
 import { readVideoSettings, stepAgent } from "./settings.mjs";
 import { buildMessage, finishMessage, fixMessage, reviewMessage, setupMessage, shootMessage } from "./director-messages.mjs";
 import { actsContext, ensureEpisodeLength, motionBlocksNote } from "./director-long.mjs";
 import { normalizeLength } from "./length.mjs";
 
-const MAX_FIXES = 1;
-// the shoot turn frames the cameras and then dresses what they see: one more correction than the other steps
-const maxFixes = (step) => (step.kind === "shoot" ? MAX_FIXES + 1 : MAX_FIXES);
+// The correction turns a step gets before what stays unmet goes to notes (the one place they are set): the shoot frames
+// the cameras and then dresses what they see; the finish mixes, checks the mix and exports. Other steps: one.
+const FIX_TURNS = { shoot: 2, finish: 2 };
+const maxFixes = (step) => FIX_TURNS[step.kind] ?? 1;
 // A tab that has not asked for its next step for this long has let its lane go (closed tab): another may take it.
 export const LANE_LEASE_MS = 30 * 60_000;
 
@@ -91,7 +93,7 @@ export function stepMessage(state, step, facts) {
 	const { slug } = state;
 	if (step.kind === "setup") return setupMessage({ slug, ...state.input });
 	if (step.kind === "review") return reviewMessage({ slug, sets: openFixes(facts) });
-	if (step.kind === "finish") return finishMessage({ slug, long: state.input.format === "long", resolution: state.input.resolution });
+	if (step.kind === "finish") return finishMessage({ slug, long: state.input.format === "long", resolution: state.input.resolution, durationSec: facts.timeline?.durationSec });
 	const order = setOrder(facts.timeline);
 	const view = setView(facts, step.set);
 	const common = { slug, set: view.set, k: order.indexOf(step.set) + 1, n: order.length, shots: view.shots, bible: state.bible ?? null };
@@ -162,7 +164,7 @@ const leased = (lane, tab) => lane?.tab && tab && lane.tab !== tab && Date.now()
 export function nextDirectorStep({ slug, rootDir, retry = false, reply = null, tab = null, force = false }) {
 	const state = readDirector({ slug, rootDir });
 	if (!state) throw new Error(`Aucun réalisateur pour « ${slug} ».`);
-	if (state.status === "done") return { done: true, slug, notes: state.notes };
+	if (state.status === "done") return { done: true, slug, notes: state.notes, ...(state.report ?? {}) };
 	if (state.status === "failed") return { done: true, failed: true, slug, error: state.error, notes: state.notes };
 	if (!force && leased(state.owner, tab)) return { busy: true, slug, lanes: state.input.lanes ?? 1 };
 	if (tab) state.owner = { tab, at: new Date().toISOString() };
@@ -206,8 +208,11 @@ export function nextDirectorStep({ slug, rootDir, retry = false, reply = null, t
 	}
 	if (state.index >= state.steps.length) {
 		state.status = "done";
+		// what stayed unmet is said: a report on disk, and a sentence the page and the agent pass on to the user
+		const written = writeDirectorReport(state, facts, (id) => stepLabel({ kind: id.split(":")[0], set: id.split(":")[1] }, facts) ?? id);
+		state.report = { report: written.file, summary: written.summary };
 		writeDirector(state, rootDir);
-		return { done: true, slug, notes: state.notes };
+		return { done: true, slug, notes: state.notes, ...state.report };
 	}
 	const step = state.steps[state.index];
 	state.pending = { id: step.id, fixes: 0, sentAt: new Date().toISOString() };
