@@ -2,14 +2,17 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { animateEpisodeShot, lowvisSceneForShot } from "../bin/video-studio/motion-shots.mjs";
+import { BODY_INSIDE_MM, HAND_MISS_MM } from "../bin/video-studio/motion-gate.mjs";
 import { renderMotionGrid } from "../bin/video-studio/motiongrid.mjs";
 import { dressEpisodeSet } from "../bin/video-studio/dress-set.mjs";
+import { FRAME_SHOT_HELP, frameEpisodeShots } from "../bin/video-studio/frame-shots.mjs";
 
 export const VIDEO_MOTION_TOOL_ANNOTATIONS = Object.freeze({
 	video_dress_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 	video_shot_scene: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_animate_shot: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_motion_grid: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+	video_frame_shot: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
 
 const errResult = (name, error) => ({ content: [{ type: "text", text: `${name} failed: ${error.message}` }], isError: true });
@@ -48,7 +51,7 @@ export function videoMotionTools({ tool, text }) {
 			{
 				title: "Read one episode shot as a lowvis motion scene",
 				description:
-					"Read the CozyClay scene and frame budget for one episode shot (characters, props, Studio IDs, startFrame..endFrame) as a lowvis scene JSON before writing a short per-shot motion spec.",
+					"Read the CozyClay scene and frame budget for one episode shot (characters, props with the parts the Studio draws, Studio IDs, startFrame..endFrame) as a lowvis scene JSON before writing a short per-shot motion spec.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					shotId: z.string().min(1).max(64).describe("Shot id from timeline.json (e.g. 'S1')"),
@@ -57,7 +60,7 @@ export function videoMotionTools({ tool, text }) {
 			},
 			async ({ slug, shotId, rootDir }) => {
 				try {
-					return text(JSON.stringify(lowvisSceneForShot({ slug, shotId, rootDir }), null, 2));
+					return text(JSON.stringify(await lowvisSceneForShot({ slug, shotId, rootDir }), null, 2));
 				} catch (error) { return errResult("video_shot_scene", error); }
 			},
 		),
@@ -67,19 +70,20 @@ export function videoMotionTools({ tool, text }) {
 			{
 				title: "Compile and install a short lowvis animation for one episode shot",
 				description:
-					"Compile an independent short (1.5-3.5s) lowvis motion spec for one episode shot, save motions/<shotId>.json, and stitch its raw bone track into episodes/<slug>/project.cclayproject at that shot's exact frame range without affecting other shots.",
+					`Compile an independent short (1.5-3.5s) lowvis motion spec for one episode shot (motion_manual: the spec language and the episode-shot rules), save motions/<shotId>.json, and stitch its raw bone track, with the tracks of the set objects it holds, carries or places, into episodes/<slug>/project.cclayproject at that shot's exact frame range without affecting other shots. The answer's checksText has the engine's lines (hand off its target, inside a prop, trunk bent by the reach assist): read them and fix the spec. Refused, with what to change and nothing installed: a hand aimed at an object that ends more than ${HAND_MISS_MM} mm from its target, a body more than ${BODY_INSIDE_MM} mm inside a prop, or a moved prop that is not an object of the set.`,
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					shotId: z.string().min(1).max(64),
 					spec: z.record(z.string(), z.unknown()).describe("lowvis motion spec: { <charId>: [[frame, action, args], ...] }"),
 					scene: z.record(z.string(), z.unknown()).optional().describe("Optional edited lowvis scene override"),
 					install: z.boolean().optional().describe("true (default) stitches the compiled motion into project.cclayproject"),
+					accept: z.boolean().optional().describe("true installs a motion the checks refuse (a hand that misses the object it aims at, a body inside a prop, a moved prop the set lacks): only for a case you mean"),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shotId, spec, scene, install, rootDir }) => {
+			async ({ slug, shotId, spec, scene, install, accept, rootDir }) => {
 				try {
-					const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, install: install !== false, rootDir });
+					const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, install: install !== false, accept: accept === true, rootDir });
 					return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }], ...(res.ok ? {} : { isError: true }) };
 				} catch (error) { return errResult("video_animate_shot", error); }
 			},
@@ -110,6 +114,32 @@ export function videoMotionTools({ tool, text }) {
 					}
 					return { content };
 				} catch (error) { return errResult("video_motion_grid", error); }
+			},
+		),
+
+		tool(
+			"video_frame_shot",
+			{
+				title: "Frame an episode shot's camera on its whole action",
+				description: FRAME_SHOT_HELP,
+				inputSchema: {
+					slug: z.string().min(1).max(64),
+					shotId: z.string().min(1).max(64).optional().describe("Shot id from timeline.json (e.g. 'S2')"),
+					shots: z.array(z.string().min(1).max(64)).max(200).optional().describe("Several shots at once, each on its plan (no setting)"),
+					size: z.string().min(1).max(40).optional().describe("Plan size: extreme wide shot, wide shot, medium-wide shot, medium shot, medium close-up, close-up, extreme close-up (or EWS, WS, MWS, MS, MCU, CU, ECU)"),
+					view: z.string().min(1).max(40).optional().describe("Plan view: front, front three-quarter left/right, profile left/right, rear three-quarter left/right (over the shoulder), back, high, low, overhead"),
+					height: z.number().min(0.3).max(30).optional().describe("Camera height over the floor (m)"),
+					offset: z.number().min(-5).max(5).optional().describe("Metres the camera moves sideways, + to its right"),
+					focus: z.string().min(1).max(160).optional().describe("A cutaway or an insert only: the set object to frame, in words"),
+					dry: z.boolean().optional().describe("true measures and answers without writing"),
+					rootDir: z.string().optional(),
+				},
+			},
+			async ({ slug, shotId, shots, size, view, height, offset, focus, dry, rootDir }) => {
+				try {
+					const res = frameEpisodeShots({ slug, rootDir, shotId: shotId ?? null, shots: shots ?? null, size, view, height, offset, focus, dry: dry === true });
+					return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }], ...(res.ok ? {} : { isError: true }) };
+				} catch (error) { return errResult("video_frame_shot", error); }
 			},
 		),
 	];

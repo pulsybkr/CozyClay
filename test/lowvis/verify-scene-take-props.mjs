@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The motion writer's scene keeps every object an installed take moves (src/lowvis/studio/scene.js studioScene).
-// - In a scene past the prop count (45 crates), a carried pen 9 mm thick (under the 3 cm floor cut), a tilted can and a
+// - In a scene past the prop count (45 crates), a carried pen 9 mm thick (under the 3 cm floor cut, but small enough for a
+//   hand: offered without a take too), a rug (flat as a floor), a tilted can and a
 //   point effect that a take's object track moves are offered by id, beside the first 40 crates as before; an object of
 //   the same name that no take moves gets the second id; an attached object and the moved ones are named with their
 //   Studio ids (scene.studioIds); a scene no take moves is offered as it was.
@@ -25,21 +26,22 @@ const pen = { id: "cube-90", name: "pen", renderer: "sculpt", x: 0.3, y: 1, z: 0
 const can = { id: "cylinder-3", name: "can", renderer: "cylinder", x: -1, y: 0.8, z: 0, rot: 0, rotX: 90, footprint: { width: 1, depth: 1 }, height: 1, scaleX: 0.06, scaleY: 0.12, scaleZ: 0.06 };
 const smoke = { id: "effect-4", name: "puff", renderer: "effect", effect: { preset: "smoke" }, x: 0, y: 1.5, z: 0, rot: 0, footprint: { width: 0, depth: 0 }, height: 0, parent: null };
 const otherPen = { ...crate(91), id: "cube-91", name: "pen" };
+const rug = { id: "cube-95", name: "rug", renderer: "cube", x: 0, y: 0, z: 2, rot: 0, footprint: { width: 2, depth: 1.4 }, height: 0.01 };
 const shades = { id: "sculpt-7", name: "shades", renderer: "sculpt", x: 0, y: 0.1, z: 0.1, rot: 0, footprint: { width: 0.14, depth: 0.04 }, height: 0.05, attach: { characterId: "a", bone: "head" } };
 const lamps = Array.from({ length: 41 }, (_, n) => ({ id: `light-${n}`, name: `Lamp ${n}`, renderer: "light", light: { type: "point" }, x: n, y: 3, z: 0, rot: 0, footprint: { width: 0, depth: 0 }, height: 0 }));
-const objects = [...Array.from({ length: 45 }, (_, n) => crate(n)), otherPen, ...lamps, pen, can, smoke, shades];
+const objects = [...Array.from({ length: 45 }, (_, n) => crate(n)), otherPen, ...lamps, pen, rug, can, smoke, shades];
 const takeOf = ids => ({ spec: { raw: { objects: Object.fromEntries(ids.map(id => [id, { pos: "", quat: "" }])) } } });
 const staged = ids => ({ characters: [{ id: "a", model: "x-bot-tpose", x: 0, z: 0, rot: 0, scale: 1 }], objects,
 	document: { activeSceneId: "s1", scenes: [{ id: "s0", stage: { characters: [{ id: "a", motionTake: takeOf(["cube-0"]) }] } }, { id: "s1", stage: { characters: [{ id: "a", motionTake: takeOf(ids) }] } }] } });
 
 // --- 1. the scene the writer reads ---
 {
-	const off = studioScene(staged([]), { turn: true, kinds: true }), on = studioScene(staged(["cube-90", "cylinder-3", "effect-4"]), { turn: true, kinds: true });
-	assert.deepEqual(off.scene.props.map(p => p.id).filter(id => /^(pen|can|puff)/.test(id)), ["puff"], "no take moves them: the pen (thin) and the can (tilted) are left out, as before; of 42 point objects the puff, nearest the character, is among the 40 given");
-	assert.deepEqual(off.scene.left, ["Crate_40", "Crate_41", "Crate_42", "Crate_43", "Crate_44", "pen", "Lamp_39", "Lamp_40"], "what the counts left out (the farthest from the character) is told by id, in the Studio's order");
-	assert.equal(off.scene.props.filter(p => !p.kind).length, 40, "40 solids");
+	const off = studioScene(staged([]), { turn: true, kinds: true }), on = studioScene(staged(["cube-90", "cube-95", "cylinder-3", "effect-4"]), { turn: true, kinds: true });
+	assert.deepEqual(off.scene.props.map(p => p.id).filter(id => /^(pen|rug|can|puff)/.test(id)), ["pen_2", "puff"], "no take moves them: the rug (flat) and the can (tilted) are left out, as before; the thin pen, a thing a hand picks up, is offered (its name's second id: the crate named pen comes first); of 42 point objects and the pen, the puff and the pen, nearest the character, are among the 40 given");
+	assert.deepEqual(off.scene.left, ["Crate_40", "Crate_41", "Crate_42", "Crate_43", "Crate_44", "pen", "Lamp_38", "Lamp_39", "Lamp_40"], "what the counts left out (the farthest from the character) is told by id, in the Studio's order");
+	assert.equal(off.scene.props.filter(p => !p.kind && p.id !== "pen_2").length, 40, "40 solids beside the pen");
 	assert.equal(off.scene.studioIds?.shades, "sculpt-7", "the attached shades are named with their Studio id");
-	assert.ok(!studioScene(staged([]), { turn: true, kinds: true }).scene.props.some(p => p.id === "pen_2"), "the plain pen crate is past the 40");
+	assert.ok(!Object.values(studioScene(staged([]), { turn: true, kinds: true }).ids.props).some(p => p.id === "cube-91"), "the plain pen crate is past the 40");
 	const props = Object.fromEntries(on.scene.props.map(p => [p.id, p]));
 	assert.deepEqual(props.pen, { id: "pen", size: [0.009, 0.009, 0.054], at: [0.3, 1.005, 0.2], turn: 30 }, "the pen a take moves, by its own box and turn");
 	assert.deepEqual(props.can.size, [0.06, 0.12, 0.06]);
@@ -47,9 +49,12 @@ const staged = ids => ({ characters: [{ id: "a", model: "x-bot-tpose", x: 0, z: 
 	assert.deepEqual([on.ids.props.can.x, on.ids.props.can.y, on.ids.props.can.z].map(v => Math.round(v * 1000) / 1000), [-1, 0.74, 0.06], "the base the install compares with is that upright box's");
 	assert.deepEqual(props.puff, { id: "puff", size: [POINT, POINT, POINT], at: [0, 1.5, 0], kind: "effect smoke", hollow: true });
 	assert.equal(on.ids.props.pen.id, "cube-90", "the pen id is the object the take moves, not the crate named pen");
-	assert.deepEqual(on.scene.studioIds, { pen: "cube-90", can: "cylinder-3", puff: "effect-4", shades: "sculpt-7" });
-	assert.deepEqual(on.scene.props.filter(p => !p.kind && !["pen", "can"].includes(p.id)), off.scene.props.filter(p => !p.kind), "the 40 crates are the ones offered before");
-	assert.equal(on.scene.props.filter(p => p.kind).length, 40, "39 lamps and the puff, which a take moves and is chosen first");
+	assert.deepEqual(props.rug, { id: "rug", size: [2, 0.01, 1.4], at: [0, 0.005, 2] }, "the rug a take moves, flat as a floor, by its own box");
+	assert.deepEqual(on.scene.studioIds, { pen: "cube-90", rug: "cube-95", can: "cylinder-3", puff: "effect-4", shades: "sculpt-7" });
+	const crates = scene => scene.props.filter(p => !p.kind && !["pen", "pen_2", "rug", "can"].includes(p.id));
+	assert.deepEqual(crates(on.scene), crates(off.scene), "the 40 crates are the ones offered before");
+	assert.equal(crates(on.scene).length, 40);
+	assert.equal(on.scene.props.filter(p => p.kind).length, 39, "38 lamps and the puff, which a take moves and is chosen first, beside the pen in that count");
 	assert.deepEqual(on.scene.tilted, ["can"], "the can is named as standing tilted");
 	assert.equal(off.scene.tilted, undefined);
 	// its drawn parts are measured in its own frame, which is the prop's own (the take turns the prop as the object is turned): told as when upright

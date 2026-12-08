@@ -1,0 +1,103 @@
+// What keeps a shot's motion out of the episode on the file motion path (motion-shots.mjs): the cases the Studio's
+// motion writer is told as rows (src/lowvis/pi/measure.mjs) and that read as a broken action on screen. A hand whose
+// action aims it at an object and that ends far from its target (a mime beside the object), a body deep inside a prop
+// (through the sofa), a prop the motion moves that the set does not have (a hand holding nothing). Each refusal says
+// what to change. accept: true on the call installs the motion all the same.
+import { INDEX, JOINT_COUNT } from "../../src/lowvis/rig17.js";
+
+/** A hand aimed at an object that ends further than this from its target (mm) is refused. */
+export const HAND_MISS_MM = 150;
+/** A body deeper than this inside a prop (mm; the engine's own line starts at 25 mm) is refused. */
+export const BODY_INSIDE_MM = 50;
+/** A world point within this of a prop's box is a place on that prop (the engine's own rule for a hand on a thing, m). */
+const ON_PROP = 0.05;
+/** Where a stand point is looked for: this far from the target over the floor (m, times the body's scale), then further
+ *  out until a body this wide (m, times the scale) clears the prop's footprint. */
+const STAND = 0.35, BODY = 0.15, FARTHEST = 1.2;
+const DEG = 180 / Math.PI, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
+
+/** A world point in a prop's own frame (from its centre; turn about Y in degrees, engine-simple/spec-layers.js). */
+const local = (p, w) => { const a = (p.turn ?? 0) / DEG, cs = Math.cos(a), sn = Math.sin(a), d = [w[0] - p.at[0], w[1] - p.at[1], w[2] - p.at[2]]; return [d[0] * cs - d[2] * sn, d[1], d[0] * sn + d[2] * cs]; };
+const world = (p, v) => { const a = (p.turn ?? 0) / DEG, cs = Math.cos(a), sn = Math.sin(a); return [p.at[0] + v[0] * cs + v[2] * sn, p.at[1] + v[1], p.at[2] - v[0] * sn + v[2] * cs]; };
+const half = p => (p.shape === "sphere" ? [p.size[0], p.size[0], p.size[0]] : p.size).map(v => v / 2);
+/** The point of a prop's box nearest w, and how far w is from it. */
+function nearest(p, w) {
+	const l = local(p, w), h = half(p), c = l.map((v, k) => Math.max(-h[k], Math.min(h[k], v)));
+	return { point: world(p, c), d: Math.hypot(l[0] - c[0], l[1] - c[1], l[2] - c[2]) };
+}
+/** How far a floor point is from a prop's footprint (0 inside it). */
+const offFootprint = (p, x, z) => { const l = local(p, [x, p.at[1], z]), h = half(p); return Math.hypot(Math.max(0, Math.abs(l[0]) - h[0]), Math.max(0, Math.abs(l[2]) - h[2])); };
+
+/** The prop a hand target names, with the point it aims at (null: the target is no object). */
+function propTarget(t, props, hips) {
+	if (!t || typeof t !== "object" || Array.isArray(t)) return null;
+	const named = props.get(t.prop ?? t.on);
+	if (named) return { prop: named, point: t.on && Array.isArray(t.at) ? world(named, t.at) : t.on && !t.part ? named.at.slice() : nearest(named, hips).point };
+	if (!Array.isArray(t.world)) return null;
+	const near = [...props.values()].map(p => ({ prop: p, ...nearest(p, t.world) })).filter(n => n.d <= ON_PROP).sort((a, b) => a.d - b.d)[0];
+	return near ? { prop: near.prop, point: t.world.slice(), world: true } : null;
+}
+
+/** The object the action at frame `key` of character `who` aims hand `side` ("L" | "R") at, or null. */
+function aimOf(spec, who, key, side, props, hips) {
+	for (const [f, verb, o = {}] of Array.isArray(spec?.[who]) ? spec[who] : []) {
+		if (f !== key || !o || typeof o !== "object") continue;
+		if (verb === "pose") { const hit = propTarget(o[side] ?? o.hands, props, hips); if (hit) return hit; }
+		const hands = verb === "hold" ? o.hand ?? "both" : verb === "carry" || verb === "place" ? "both" : null;
+		if (hands && (hands === side || hands === "both") && props.has(o.prop)) return { prop: props.get(o.prop), point: nearest(props.get(o.prop), hips).point };
+	}
+	return null;
+}
+
+/** A floor point within arm's reach of `point`, toward where the body stands, clear of the prop: { at: [x, z], heading }. */
+function standPoint(point, hips, prop, s) {
+	let dx = hips[0] - point[0], dz = hips[2] - point[2];
+	const l = Math.hypot(dx, dz);
+	if (l < 1e-6) { dx = 1; dz = 0; } else { dx /= l; dz /= l; }
+	let r = STAND * s;
+	while (r < FARTHEST && offFootprint(prop, point[0] + dx * r, point[2] + dz * r) < BODY * s) r += 0.05;
+	const at = [point[0] + dx * r, point[2] + dz * r];
+	return { at: at.map(r2), heading: Math.round(Math.atan2(point[0] - at[0], point[2] - at[1]) * DEG) };
+}
+
+const hipsAt = (c, f) => { const i = (Math.max(0, f ?? 0) * JOINT_COUNT + INDEX.Hips) * 3; return [c.pos[i], c.pos[i + 1], c.pos[i + 2]]; };
+
+/**
+ * refusals({ rows, spec, scene, clip, missing }) -> [{ kind: "hand" | "inside" | "missing", text, ... }]: why the motion
+ * is not installed, each with what to change. rows: the compile's measured rows (compile-tool.mjs result.rows); spec and
+ * scene: as compiled (result.spec, result.scene); clip: the compiled clip; missing: the props the motion moves that the
+ * set does not have (motion-objects.mjs shotTakes).
+ */
+export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missing = [] }) {
+	const props = new Map((scene.props ?? []).filter(p => Array.isArray(p.size) && Array.isArray(p.at) && !p.hollow).map(p => [p.id, p]));
+	const bodies = new Map((clip?.characters ?? []).map(c => [c.id, c])), out = [];
+	for (const row of rows) {
+		const hand = /^reach:(.+):([01])$/.exec(row.key);
+		if (!hand) continue;
+		const who = hand[1], side = hand[2] === "1" ? "R" : "L", body = bodies.get(who), s = body?.scale ?? 1;
+		for (const inst of row.inst ?? []) {
+			const key = Number(/^action f(\d+)/.exec(inst.tag ?? "")?.[1]);
+			if (!(inst.value > HAND_MISS_MM) || !Number.isInteger(key) || !body) continue;
+			const hips = hipsAt(body, inst.frame), aim = aimOf(spec, who, key, side, props, hips);
+			if (!aim) continue;
+			const stand = standPoint(aim.point, hips, aim.prop, s), mm = Math.round(inst.value), on = local(aim.prop, aim.point).map(r3);
+			out.push({ kind: "hand", who, hand: side, prop: aim.prop.id, mm, frame: inst.frame, action: key, stand,
+				text: `${who}'s ${side} hand ends ${mm} mm from its target on ${aim.prop.id} (the action at f${key}, worst at f${inst.frame}${inst.note ? `; ${inst.note}` : ""}). Stand ${who} within arm's reach before the gesture: at [${stand.at.join(", ")}] heading ${stand.heading} (its at in the scene, or a walk there that ends before f${key}); the engine bends the trunk toward a target out of reach, it does not step.${aim.world ? ` Aim at the object by its id: {on: "${aim.prop.id}", at: [${on.join(", ")}]} is that point on it.` : ""}` });
+		}
+	}
+	for (const row of rows) {
+		if (!row.key.startsWith("inside:") || !row.who || !(row.value > BODY_INSIDE_MM)) continue;
+		const p = props.get(row.prop), mm = Math.round(row.value);
+		const corners = p ? [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => world(p, [a * half(p)[0], 0, b * half(p)[2]])) : [];
+		const span = k => `${r2(Math.min(...corners.map(c => c[k])))}..${r2(Math.max(...corners.map(c => c[k])))}`;
+		// drawn with a top lower than its box's (a seat under a back): sit {on} finds it; drawn as one box: height says it
+		const seat = p?.parts?.some(q => q.at[1] + q.size[1] / 2 < half(p)[1] - 0.1), top = p ? ` (${r2(p.at[1] + half(p)[1])} m)` : "";
+		out.push({ kind: "inside", who: row.who, prop: row.prop, mm, frame: row.frame,
+			text: `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${p ? `: its box spans x ${span(0)}, z ${span(2)}` : ""}.` });
+	}
+	for (const id of missing) out.push({ kind: "missing", prop: id, text: `the spec moves ${id}, which is not an object of the set: add it to the set first (video_dress_set), then use the id video_shot_scene gives it. A prop added to the scene alone is never drawn.` });
+	return out;
+}
+
+/** The answer's text for refusals: what keeps the motion out and what to do. */
+export const refusalText = list => [`Not installed: ${list.length} problem${list.length === 1 ? "" : "s"} (a hand more than ${HAND_MISS_MM} mm off an object it aims at, a body more than ${BODY_INSIDE_MM} mm inside a prop, a moved prop the set lacks).`, ...list.map(r => `- ${r.text}`), "Fix the spec and call again. accept: true installs it as it is: only for a case you mean."].join("\n");

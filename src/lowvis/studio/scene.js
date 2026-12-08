@@ -19,6 +19,10 @@ const SOLID = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "sculpt"
 const SWITCHABLE = new Set(["y-bot-tpose"]);
 const MAX_PROPS = 40, RAD = Math.PI / 180;
 const FLAT = 0.03; // an object under this tall and wider than it lies on the floor as a floor does
+// the longest side under which an object under FLAT tall is a thing a hand picks up (a phone, a letter, a card, a thin
+// notebook) and not a floor, a rug or a mat, which are a metre or more across: of the two episodes measured, the flat
+// solids were a phone of 0.22 m against a rug of 4.2 m and a floor of 13.4 m
+const GRASP = 0.5;
 /** The side of the box a point object is drawn as in the motion writer's sheets, in metres: a marker the size of a
  *  fingertip, small enough to sit at a mouth, a wrist or the tip of a held prop. */
 export const POINT = 0.02;
@@ -96,7 +100,8 @@ const whyScale = row => (Math.abs(finite(row.scale, 1) - 1) > 1e-6 ? `scale ${ro
  * character at another scale than 1 is one of the others, as before.
  * kinds: a visible, unattached object with no box of its own that is grouped under no other object (an effect, a light,
  * a group's Empty: its parts ride it) is a prop { id, size: [POINT, POINT, POINT], at: its place, kind, hollow: true },
- * and an object small in every side (under 0.03 m) is an ordinary prop instead of being left out as flat: 40
+ * and an object under 0.03 m tall whose longest side is under GRASP (0.5 m: a phone, a letter, a card; not a rug or a
+ * floor, still left out as flat) is a prop with hollow: true (no tread under a walk), so a hand may hold it: 40
  * of these two, beside 40 solids at least 0.03 m tall, which are the ones offered without it. Its ids.props
  * entry has point: true, kind, and quat: the object's own turn, which it keeps against the prop's box (install.js).
  * Without it neither is offered, as before.
@@ -171,8 +176,9 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 			continue;
 		}
 		if (!SOLID.has(row.renderer)) continue;
-		// offered without a take: upright, not flat as a floor; one a take moves also when it has a box
-		const plain = !(finite(row.rotX) || finite(row.rotZ)) && (h >= FLAT || (kinds && h > 0 && w < FLAT && d < FLAT && w > 0 && d > 0));
+		// offered without a take: upright, not flat as a floor (flat and small enough to pick up is no floor); one a take
+		// moves also when it has a box
+		const plain = !(finite(row.rotX) || finite(row.rotZ)) && (h >= FLAT || (kinds && h > 0 && w > 0 && d > 0 && Math.max(w, d) < GRASP));
 		if (plain) candidates.push({ row, cls: h < FLAT ? "added" : "solid", index });
 		if ((plain && (h < FLAT ? added++ : solids++) < MAX_PROPS) || (ours && w > 0 && h > 0 && d > 0)) told.set(row, named(row, "prop")); else if (plain) late.push([row, "prop"]);
 	}
@@ -216,7 +222,9 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 		if (tilted) leaning.push(id);
 		const sphere = row.renderer === "sphere", own = turn && !sphere, yaw = round(finite(row.rot));
 		props.push({ id, size: sphere ? [side(w), side(w), side(w)] : own ? [side(w), side(h), side(d)] : [side(w * cs + d * sn), side(h), side(w * sn + d * cs)],
-			at: centre.map(round), ...(own && yaw ? { turn: yaw } : {}), ...(sphere ? { shape: "sphere" } : {}), ...massOf(moved.kept.get(id)) }); // a mass a take's scene gave this prop
+			at: centre.map(round), ...(own && yaw ? { turn: yaw } : {}), ...(sphere ? { shape: "sphere" } : {}), ...massOf(moved.kept.get(id)), ...(!ours && h > 0 && h < FLAT ? { hollow: true } : {}) }); // a mass a take's scene gave this prop
+			// under FLAT tall it is hollow: no tread for a foot (engine-simple/terrain.js), so a walk over a letter on the floor
+			// steps as on the bare floor, as when it was left out (one a take moves is told as that take's scene had it)
 		// measured in the object's own frame, which is the prop's (a tilted one a take moves: the take gives it its turn on every frame)
 		const drawn = tops ? propParts(row.parts, { size: props.at(-1).size, own: own || sphere, yaw: finite(row.rot) }) : null;
 		if (drawn) { props.at(-1).parts = drawn.centre; (ids.shapes ??= {})[id] = { h: props.at(-1).size[1], parts: drawn.base }; }

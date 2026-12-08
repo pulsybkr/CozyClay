@@ -9,6 +9,9 @@ import { openHeadlessStudio } from "./headless-studio.mjs";
 import { requirePython } from "./preflight.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { shotFraming } from "./clip-frames.mjs";
+import { actionMoment } from "./action-view.mjs";
+
+const STILL_SAMPLE = 0.35; // the default: a third of the way in, or the contact of the shot's action when it is measured
 
 const MOCK_STILL_PY = `
 import json, sys
@@ -37,11 +40,16 @@ export function stillOutput(aspect, scale = 0.5) {
 	return { width: Math.round(full.width * k), height: Math.round(full.height * k) };
 }
 
-/** A shot's still: the frame `sample` of the way into the shot and the hash that keeps it cached (live captures reuse it). */
-export function stillTarget({ scene, shotRow, shot = null, output, sample = 0.35, mock = false }) {
+/**
+ * A shot's still: the frame `sample` of the way into the shot and the hash that keeps it cached (live captures reuse it).
+ * With the default sample, a shot whose action has a measurable contact (the hand on its object: action-view.mjs) is
+ * drawn at that contact, so the check judges the action done rather than the approach.
+ */
+export function stillTarget({ scene, shotRow, shot = null, output, sample = STILL_SAMPLE, mock = false }) {
 	const startF = shotRow?.startFrame ?? 0;
 	const endF = shotRow?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
-	const frame = Math.round(startF + (endF - startF) * sample);
+	const moment = sample === STILL_SAMPLE && shot && shotRow ? actionMoment(scene, shot, shotRow) : null;
+	const frame = moment ?? Math.round(startF + (endF - startF) * sample);
 	return { frame, hash: shotHash(scene, shotRow, output, frame, mock) };
 }
 
@@ -70,7 +78,7 @@ export async function renderEpisodeStills({
 	rootDir,
 	shots = null,
 	scale = 0.5,
-	sample = 0.35,
+	sample = STILL_SAMPLE,
 	force = false,
 	mock = false,
 	studioUrl = null,
@@ -86,7 +94,7 @@ export async function renderEpisodeStills({
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}): ${paths.projectFile}`);
 
 	const output = stillOutput(timeline.aspect, scale);
-	const sampleT = Math.max(0, Math.min(1, sample != null && Number.isFinite(Number(sample)) ? Number(sample) : 0.35));
+	const sampleT = Math.max(0, Math.min(1, sample != null && Number.isFinite(Number(sample)) ? Number(sample) : STILL_SAMPLE));
 
 	const manifestPath = join(paths.stillsDir, "manifest.json");
 	const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : { shots: {} };

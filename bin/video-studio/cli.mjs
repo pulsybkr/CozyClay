@@ -147,7 +147,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 		const shotId = positional[2] || flags.shot;
 		const spec = flags["spec-file"] ? JSON.parse(readFileSync(String(flags["spec-file"]), "utf8")) : JSON.parse(String(flags.spec || "{}"));
 		const scene = flags["scene-file"] ? JSON.parse(readFileSync(String(flags["scene-file"]), "utf8")) : null;
-		return animateEpisodeShot({ slug, shotId, spec, scene, install: flags["no-install"] !== true, rootDir });
+		return animateEpisodeShot({ slug, shotId, spec, scene, install: flags["no-install"] !== true, accept: flags.accept === true, rootDir });
 	}
 
 	if (cmd === "motiongrid") {
@@ -227,7 +227,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 			"node bin/video-studio/cli.mjs stills <slug> [--shots S1,S2] [--scale 0.5] [--mock] [--force] [--studio-url ...]",
 			"node bin/video-studio/cli.mjs board <slug> [--mode segments|shots] [--cols 5]",
 			"node bin/video-studio/cli.mjs motion-scene <slug> <shotId>",
-			"node bin/video-studio/cli.mjs animate <slug> <shotId> --spec-file <spec.json> [--no-install]",
+			"node bin/video-studio/cli.mjs animate <slug> <shotId> --spec-file <spec.json> [--no-install] [--accept]",
 			"node bin/video-studio/cli.mjs motiongrid <slug> [--shots S1,S2] [--count 6] [--mock]",
 			"node bin/video-studio/cli.mjs sfx-lib [query]",
 			"node bin/video-studio/cli.mjs sfx <slug> [--dry] [--mock]",

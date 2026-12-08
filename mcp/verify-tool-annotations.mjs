@@ -52,6 +52,7 @@ const EXPECTED_ANNOTATIONS = Object.freeze({
 	video_shot_scene: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_animate_shot: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_motion_grid: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+	video_frame_shot: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_sfx_library: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_sfx: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 	video_mixcheck: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

@@ -9,6 +9,7 @@ import { exposureIssues } from "./exposure.mjs";
 import { isFocusShot } from "./shot-kind.mjs";
 import { judgeRichness, judgeStills, richnessIssues, unjudged, verdictIssues } from "./judge.mjs";
 import { stillTarget } from "./stills.mjs";
+import { actionMoment } from "./action-view.mjs";
 
 export const SIZE_ORDER = ["EWS", "WS", "MWS", "MS", "MCU", "CU", "ECU"];
 const DECOR_SHOTS = 2; // the set's widest shots, the ones that show the most of the place
@@ -57,10 +58,16 @@ export function setsToCheck({ timeline, scenes, set = null, decor = false }) {
 	}));
 }
 
-/** A still's state against the project as it stands: "fresh", "missing", "mock" (a placeholder, not the 3D picture) or "stale" (the set or the camera changed since it was drawn). */
+/**
+ * A still's state against the project as it stands: "fresh", "missing", "mock" (a placeholder, not the 3D picture),
+ * "moment" (the shot's action has a contact, and the still was drawn at another frame: stills.mjs stillTarget) or
+ * "stale" (the set or the camera changed since it was drawn).
+ */
 export function stillState({ scene, row, shot, entry, exists }) {
 	if (!exists || !entry?.hash) return "missing";
 	if (entry.provider === "mock") return "mock";
+	const moment = actionMoment(scene, shot, row);
+	if (moment !== null && entry.frame !== moment) return "moment";
 	const start = row?.startFrame ?? 0, end = row?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
 	const sample = end > start ? (entry.frame - start) / (end - start) : 0;
 	const { hash } = stillTarget({ scene, shotRow: row, shot, output: { width: entry.width, height: entry.height }, sample });
@@ -75,6 +82,7 @@ export function stillLines({ slug, scene, states }) {
 	const lines = [];
 	if (ids("missing").length) lines.push(`${where} : pas d'image pour ${ids("missing").join(", ")} (out/stills) : rien n'a été contrôlé pour ces plans ; lance ${again(ids("missing"))}, puis relance video_check_shots`);
 	if (ids("mock").length) lines.push(`${where} : ${ids("mock").join(", ")} n'ont qu'une image factice (mock), pas le rendu 3D : lance ${again(ids("mock"))} sans mock, puis relance video_check_shots`);
+	if (ids("moment").length) lines.push(`${where} : l'image de ${ids("moment").join(", ")} n'est pas prise au moment où l'action se fait (le contact de la main avec son objet) : lance ${again(ids("moment"))}, puis relance video_check_shots`);
 	if (ids("stale").length) lines.push(`${where} : l'image de ${ids("stale").join(", ")} date d'avant le dernier changement du décor ou de la caméra : lance ${again(ids("stale"))}, puis relance video_check_shots`);
 	return lines;
 }

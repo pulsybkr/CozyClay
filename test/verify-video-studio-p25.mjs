@@ -124,7 +124,7 @@ try {
 	episode.sets = { salon: { name: "Salon", environment: "un salon intérieur", cast: ["Léo, 30 ans"] } };
 	episode.shots = [
 		{ id: "S1", set: "salon", size: "WS", view: "front", subject: "Léo", action: "Léo entre dans le salon." },
-		{ id: "S2", set: "salon", size: "MCU", view: "front", subject: "Léo", action: "Léo lit la lettre." },
+		{ id: "S2", set: "salon", size: "MCU", view: "front", subject: "Léo", action: "Léo lit la lettre.", props: ["lettre"] },
 	];
 	episode.edit = [{ at: "start", shot: "S1" }, { at: "lit", shot: "S2" }];
 	writeEpisode(slug, episode, { rootDir: tmpRoot });
@@ -141,6 +141,8 @@ try {
 	writeFileSync(paths.projectFile, JSON.stringify(doc));
 	const record = () => JSON.parse(readFileSync(join(paths.outDir, "checks", "set-salon.json"), "utf8"));
 	const isFace = (line) => line.startsWith("S2 : Léo a la tête baissée");
+	// the prop the action takes and the set does not hold (action-props.mjs) rides the same two checks
+	const isProp = (line) => line.startsWith("S2 : l'action demande « lettre », aucun objet de ce nom dans le décor « Salon »");
 	const shootGate = () => gate({ kind: "shoot", set: "salon" }, episodeFacts(slug, tmpRoot), null);
 
 	process.env.COZYCLAY_JUDGE = "off";
@@ -151,6 +153,8 @@ try {
 	assert.equal(mcpAnswer.issues.filter(isFace).length, 1, `MCP, no judge, no still: ${mcpAnswer.issues.join(" | ")}`);
 	assert.ok(!mcpAnswer.issues.some((line) => line.startsWith("S1 :") && line.includes("visage")), "the wide shot is not measured");
 	assert.ok(record().fix.some(isFace), "the MCP record carries it");
+	assert.equal(mcpAnswer.issues.filter(isProp).length, 1, `MCP: the missing prop is said: ${mcpAnswer.issues.join(" | ")}`);
+	assert.ok(shootGate().some(isProp), "and the shoot gate sends it back");
 	assert.ok(shootGate().some(isFace), "the director's shoot gate sends it back");
 
 	const color = execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x9a9a9a:s=1080x1920", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
@@ -163,6 +167,7 @@ try {
 	const agentAnswer = await agentCheck.handler({ slug });
 	assert.equal(agentAnswer.issues.filter(isFace).length, 1, `agent, no judge: ${agentAnswer.issues.join(" | ")}`);
 	assert.match(agentAnswer.next, /Corrige ces plans/);
+	assert.equal(agentAnswer.issues.filter(isProp).length, 1, `agent: the missing prop is said: ${agentAnswer.issues.join(" | ")}`);
 	assert.ok(record().fix.some(isFace) && shootGate().some(isFace), "the agent's record carries it to the gate");
 
 	delete process.env.COZYCLAY_JUDGE;

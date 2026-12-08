@@ -7,13 +7,16 @@
 // The figure's right arm and leg are drawn darker so left and right read in a still. A character with a scale is drawn
 // that large, one with a tint in that colour (clip.js); one without a tint gets a colour of the sheet's own.
 // props: "outline" draws every prop as its edges alone (hidden where something is in front of them), so a body inside
-// or behind a prop shows. A focus entry { joint, of } frames that joint of that character close.
+// or behind a prop shows. A focus entry { joint, of } frames that joint of that character close. With solid props, a
+// still prop that hides a character from the sheet's camera (the walls and the ceiling of a closed room seen from
+// outside it) is drawn as its edges alone (cutaway.mjs); the sheet's `cut` names them.
 import { crc32, deflateSync } from "node:zlib";
 import { paintLabel } from "../../motion-v4/render/font.js";
 import { JOINT_COUNT, qMul, qRotate } from "../rig17.js";
 import { jointPoints, propEdges } from "./outline.mjs";
 import { FIGURE_PARTS } from "./figure.mjs";
 import { lineBoxes } from "../studio/line-objects.js";
+import { cutaway } from "./cutaway.mjs";
 
 const FOV = 26; // the viewer's (src/lowvis/viewer/main.js), with its view directions
 export const VIEWS = {
@@ -46,7 +49,8 @@ function fitCamera(points, view, aspect, pad = 0.3) {
 		xa = Math.max(xa, x + pad + z * tx); xb = Math.max(xb, -x + pad + z * tx);
 		ya = Math.max(ya, y + pad + z * ty); yb = Math.max(yb, -y + pad + z * ty);
 	}
-	return { dir, right, up, tx, ty, D: Math.max((xa + xb) / (2 * tx), (ya + yb) / (2 * ty)) * 1.03, cx: (xa - xb) / 2, cy: (ya - yb) / 2 };
+	const D = Math.max((xa + xb) / (2 * tx), (ya + yb) / (2 * ty)) * 1.03, cx = (xa - xb) / 2, cy = (ya - yb) / 2;
+	return { dir, right, up, tx, ty, D, cx, cy, eye: [0, 1, 2].map(k => right[k] * cx + up[k] * cy + dir[k] * D) };
 }
 
 const propAt = (p, f) => { const k = p.pos.length === 3 ? 0 : f; return { c: [p.pos[k * 3], p.pos[k * 3 + 1], p.pos[k * 3 + 2]], q: [p.quat[k * 4], p.quat[k * 4 + 1], p.quat[k * 4 + 2], p.quat[k * 4 + 3]] }; };
@@ -143,13 +147,13 @@ function sceneAt(clip, f) {
 			list.push({ c: [ch.pos[i] + d[0] * s, ch.pos[i + 1] + d[1] * s, ch.pos[i + 2] + d[2] * s], q: qMul(q, part.q), size: s === 1 ? part.size : part.size.map(v => v * s), color: tint(base, part.dark ? 0.42 : part.right ? 0.72 : 1) });
 		}
 	});
-	for (const p of clip.props ?? []) if (p.shown?.[f] !== 0) list.push({ ...propAt(p, f), size: p.size, color: PROP, ball: p.shape === "sphere", prop: true }); // not on the frames the clip hides it
+	for (const p of clip.props ?? []) if (p.shown?.[f] !== 0) list.push({ ...propAt(p, f), size: p.size, color: PROP, ball: p.shape === "sphere", prop: true, id: p.id }); // not on the frames the clip hides it
 	for (const l of clip.lines ?? []) if (l.shown?.[f] !== 0) list.push(...lineBoxes(l, f, 0.02).map(b => ({ ...b, color: PROP, prop: true }))); // at least 2 cm thick, so a thin line shows
 	return list;
 }
 
-function drawCell(cell, W, H, cam, clip, f, bounds, outline = false) {
-	const { rgb, zb, ids, mask } = cell;
+function drawCell(cell, W, H, cam, clip, f, bounds, outline = false, cut = new Set()) {
+	const { rgb, zb, ids, mask } = cell, edged = it => it.prop && (outline || cut.has(it.id));
 	for (let i = 0; i < W * H; i++) { rgb[i * 3] = BACKGROUND[0]; rgb[i * 3 + 1] = BACKGROUND[1]; rgb[i * 3 + 2] = BACKGROUND[2]; }
 	zb.fill(0); ids.fill(0); mask.fill(0);
 	const [x0, x1, z0, z1] = bounds;
@@ -170,10 +174,10 @@ function drawCell(cell, W, H, cam, clip, f, bounds, outline = false) {
 	for (let i = 0; i < W * H; i++) if (mask[i]) { rgb[i * 3] *= 0.84; rgb[i * 3 + 1] *= 0.84; rgb[i * 3 + 2] *= 0.84; }
 	cell.line([0, 0.004, 0], [0.5, 0.004, 0], [200, 60, 50], SS * 2);
 	cell.line([0, 0.004, 0], [0, 0.004, 0.5], [50, 90, 200], SS * 2);
-	const eye = [0, 1, 2].map(k => cam.right[k] * cam.cx + cam.up[k] * cam.cy + cam.dir[k] * cam.D);
+	const eye = cam.eye;
 	items.forEach((it, n) => {
 		const id = n + 1;
-		if (outline && it.prop) return;
+		if (edged(it)) return;
 		if (it.ball) {
 			const c = cell.toCam(it.c), r = it.size[0] / 2;
 			if (c[2] - r <= NEAR) return;
@@ -202,7 +206,7 @@ function drawCell(cell, W, H, cam, clip, f, bounds, outline = false) {
 		if (ids[i] === ids[i + 1] && ids[i] === ids[i + W]) continue;
 		rgb[i * 3] *= 0.38; rgb[i * 3 + 1] *= 0.38; rgb[i * 3 + 2] *= 0.38;
 	}
-	if (outline) for (const it of items) if (it.prop) propEdges(cell, cam, it, tint(it.color, 0.45), SS * 1.5);
+	for (const it of items) if (edged(it)) propEdges(cell, cam, it, tint(it.color, 0.45), SS * 1.5);
 }
 
 /** Convex hull of screen points (monotone chain). */
@@ -232,7 +236,8 @@ export function encodePng(rgba, width, height) {
  * `view`: three | side | front | top. `focus`: ids of the characters and props to frame (over the frames shown),
  * and { joint, of } for a joint of a character, framed close; none = the whole clip's travel and every prop.
  * `props`: "solid" (default) or "outline". `label` goes before the frame number of every cell.
- * `figurePx` is the height in pixels a standing figure (the smallest of the clip) has in a cell.
+ * `figurePx` is the height in pixels a standing figure (the smallest of the clip) has in a cell; `cut` the ids of the
+ * props drawn as edges because they hide a character from the camera (none with outline props).
  */
 export function drawSheet(clip, { frames, view = "three", focus, cols, cell = [384, 320], label, props = "solid" } = {}) {
 	const t0 = performance.now(), F = clip.frameCount;
@@ -243,9 +248,9 @@ export function drawSheet(clip, { frames, view = "three", focus, cols, cell = [3
 	for (let i = 0; i < points.length; i += 3) { xa = Math.min(xa, points[i]); xb = Math.max(xb, points[i]); za = Math.min(za, points[i + 2]); zb = Math.max(zb, points[i + 2]); depth += cam.D - dot([points[i], points[i + 1], points[i + 2]], cam.dir); }
 	const bounds = [Math.floor(xa) - 2, Math.ceil(xb) + 2, Math.floor(za) - 2, Math.ceil(zb) + 2];
 	const width = nCols * cw + (nCols - 1) * GAP, height = nRows * ch + (nRows - 1) * GAP, rgba = new Uint8Array(width * height * 4).fill(255);
-	const buffers = createCell(W, H, cam);
+	const buffers = createCell(W, H, cam), cut = props === "outline" ? new Set() : cutaway(clip, list, cam.eye);
 	list.forEach((f, n) => {
-		drawCell(buffers, W, H, cam, clip, f, bounds, props === "outline");
+		drawCell(buffers, W, H, cam, clip, f, bounds, props === "outline", cut);
 		const ox = (n % nCols) * (cw + GAP), oy = Math.floor(n / nCols) * (ch + GAP), src = buffers.rgb;
 		for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
 			const a = ((y * SS) * W + x * SS) * 3, b = a + W * 3, o = ((oy + y) * width + ox + x) * 4;
@@ -253,15 +258,15 @@ export function drawSheet(clip, { frames, view = "three", focus, cols, cell = [3
 		}
 		paintLabel(rgba, width, height, ox + 6, oy + 6, `${label ? `${label} ` : ""}f${f}`, { scale: 2, pad: 3, bottomUp: false });
 	});
-	return { rgba, width, height, frames: list, view: VIEWS[view] ? view : "three", figurePx: Math.round(1.8 * Math.min(...clip.characters.map(c => c.scale ?? 1)) / (2 * (depth / (points.length / 3)) * cam.ty) * ch), ms: Math.round((performance.now() - t0) * 10) / 10 };
+	return { rgba, width, height, frames: list, view: VIEWS[view] ? view : "three", cut: [...cut], figurePx: Math.round(1.8 * Math.min(...clip.characters.map(c => c.scale ?? 1)) / (2 * (depth / (points.length / 3)) * cam.ty) * ch), ms: Math.round((performance.now() - t0) * 10) / 10 };
 }
 
-/** Sheets one under the other (each may have its own camera), as one { rgba, width, height }. */
+/** Sheets one under the other (each may have its own camera), as one { rgba, width, height, cut } (cut: every sheet's). */
 export function stackSheets(sheets) {
 	const width = Math.max(...sheets.map(s => s.width)), height = sheets.reduce((h, s) => h + s.height, 0) + GAP * (sheets.length - 1), rgba = new Uint8Array(width * height * 4).fill(255);
 	let oy = 0;
 	for (const s of sheets) { for (let y = 0; y < s.height; y++) rgba.set(s.rgba.subarray(y * s.width * 4, (y + 1) * s.width * 4), (oy + y) * width * 4); oy += s.height + GAP; }
-	return { rgba, width, height };
+	return { rgba, width, height, cut: [...new Set(sheets.flatMap(s => s.cut ?? []))] };
 }
 
 /** drawSheet as PNG bytes: { png, width, height, frames, view, figurePx, ms } (ms includes the encoding). */

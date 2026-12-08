@@ -232,7 +232,7 @@ export function createCompileTool({ name, outDir = runFiles(name, { prune: true 
 			block("carried", [aux.carried ? `carried: ${Object.entries(aux.carried).map(([id, d]) => `${id} ends up to ${Math.round(d * 1000)} mm from where the body on it followed it`).join("; ")} (that body moves it itself, by its hands or by what rides on it, so the two do not settle)` : ""], 0, one),
 			...(feature.pace ? [block("travel", travelLines(parsed, aux, asBuilt), 1), block("air", airLines(parsed, aux), 1), block("legs", legLines(parsed, aux), 1)] : []), block("lines", lineLines(parsed, aux), 1), // air: engine-simple/air-told.js, legs: legs-told.js; lines: line-told.js (none without a line)
 			block("state table", tableFrames ? [`at the frames of image ${table} (world metres, yaw in degrees):`, ...stateTable(parsed, tableFrames).split("\n")] : [], 2, { ...row, keep: true }), // keep: an answer with no sheet leaves the last table told
-			block("images", sheets.map((s, k) => `image ${k + 1}: ${s.says}`), 0, { caption: true, keep: true }),
+			block("images", sheets.map((s, k) => `image ${k + 1}: ${s.says}${s.sheet.cut?.length ? `; drawn as edges alone, as they hide a character from this camera: ${s.sheet.cut.join(", ")}` : ""}`), 0, { caption: true, keep: true }), // render.mjs cut
 		]), [repeatLine, carriedLine, ...after] = said.blocks;
 		const taken = reportTaken(sent.report, seen, checks2.told, prevRows), text = [
 			`motion ${n}: compiled, ${F} frames = ${num(F / CLIP_FPS, 1)} s at ${CLIP_FPS} fps, ${reused ? `the clip of motion ${reused.n} (same scene and spec as built, not built again)` : `build ${buildMs} ms`}, clip valid`,

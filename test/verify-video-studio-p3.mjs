@@ -47,7 +47,7 @@ try {
 	syncEpisodeScene({ slug: "p3-motion", rootDir: tmpRoot });
 
 	// 2. Read lowvis scene for S1
-	const sceneS1 = lowvisSceneForShot({ slug: "p3-motion", shotId: "S1", rootDir: tmpRoot });
+	const sceneS1 = await lowvisSceneForShot({ slug: "p3-motion", shotId: "S1", rootDir: tmpRoot });
 	assert.equal(sceneS1.ok, true);
 	assert.equal(sceneS1.scene.characters.length, 1);
 	const charKey = sceneS1.scene.characters[0].id;
@@ -69,7 +69,7 @@ try {
 	assert.ok(existsSync(animS1.motionFile));
 	assert.equal(animS1.stitched.length, 1);
 
-	const sceneS2 = lowvisSceneForShot({ slug: "p3-motion", shotId: "S2", rootDir: tmpRoot });
+	const sceneS2 = await lowvisSceneForShot({ slug: "p3-motion", shotId: "S2", rootDir: tmpRoot });
 	const animS2 = await animateEpisodeShot({
 		slug: "p3-motion",
 		shotId: "S2",

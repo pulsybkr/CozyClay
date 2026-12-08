@@ -46,7 +46,12 @@ const SWAYS = /hair|hood|string|coat|skirt/i;
 // A hairdo holds its styled shape: the files' gravity (VRoid's hair 0.14 to 0.18, against a stiffness of 0.6 to 0.95)
 // lets a bowed head's locks sag 6 to 17 deg per bone, 10 to 19 cm at the tips, off the head and its ears (the reference
 // VRM 1.0 equilibrium); a hair chain keeps this share of it (2.5 deg, 3 cm at most). Its swing in motion is its inertia's.
-const HAIR = /hair/i, HAIR_GRAVITY = 0.15;
+// The drag holds a tail back against the head's own speed as against a wind (a walk at 1.4 m/s sweeps a VRoid lock 37 deg
+// back): a lunge whose head goes from rest to 3 m/s in a frame left a bowl cut standing out behind, its first bones 62 deg
+// off their rest. A hair chain feels its root no faster than HAIR_SPEED (a quickly turning head's crown
+// reaches 2.3 m/s) and none of its bones turns over HAIR_BEND off its rest (a head in motion swings the first bones of a
+// hairdo to 32 deg, a lock's last bone or a tuft to 48 to 53: these are held at 40); a collider may still push it further.
+const HAIR = /hair/i, HAIR_GRAVITY = 0.15, HAIR_SPEED = 2, HAIR_BEND = (40 * Math.PI) / 180;
 const plain = o => Math.abs(o.scale.x - 1) < 1e-6 && Math.abs(o.scale.y - 1) < 1e-6 && Math.abs(o.scale.z - 1) < 1e-6;
 const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), seen = new THREE.Matrix4();
 
@@ -110,9 +115,9 @@ export function bindSprings(figure, springs) {
 				return { collider: colliderAt.get(c), reach: def.radius + joint.hitRadius };
 			}).filter(Boolean);
 			joints.push(bone);
-			return { pos: bone.position.toArray(), rot: bone.quaternion.toArray(), dir: child.map(v => v / length), length, ...joint, gravityPower: joint.gravityPower * (hair ? HAIR_GRAVITY : 1), hits, sway };
+			return { pos: bone.position.toArray(), rot: bone.quaternion.toArray(), dir: child.map(v => v / length), length, ...joint, gravityPower: joint.gravityPower * (hair ? HAIR_GRAVITY : 1), hits, sway, ...(hair ? { bend: HAIR_BEND } : {}) };
 		});
-		rig.chains.push({ driver: driverOf(bones[0].parent), at: rig.segments, segments });
+		rig.chains.push({ driver: driverOf(bones[0].parent), at: rig.segments, segments, ...(hair ? { speed: HAIR_SPEED } : {}) });
 		rig.segments += segments.length;
 		roots.push(bones[0]);
 	});

@@ -1,0 +1,81 @@
+// The set objects a shot's motion moves, for the file motion path (motion-shots.mjs). The Studio installs a clip with
+// editor actions (src/lowvis/studio/install.js installClip): each moving prop that is a Studio object rides a track of
+// the take of the character that handles it. Here the same installClip runs against a recorder instead of an editor: the
+// raw take it hands to motion.v4.install for each character is the shot's take, object tracks included, and the stand-ins
+// it would add are the props the motion moves that the set does not have. The episode's scene-long take then gets each
+// object's track over the frames of the shots that move it, the object standing where the set puts it on the others.
+// Not done here: an object one bone carries throughout is not attached to that bone (the Studio does so; an attach would
+// hold for every shot of the set): it follows its track.
+import { encodeRawTrack, decodeRawTrack } from "../../src/motion-v4/track/codec.js";
+import { installClip } from "../../src/lowvis/studio/install.js";
+import { clipTrack } from "../../src/lowvis/studio/take.js";
+import { qAxisAngle, qMul } from "../../src/lowvis/rig17.js";
+
+const MADE = "\u0000stand-in:"; // the id the recorder gives a stand-in: no Studio object has it
+const RAD = Math.PI / 180;
+
+/**
+ * shotTakes(clip, ids, look) -> { tracks: { <Studio character id, or the clip's id for a character the set lacks>:
+ * encoded raw take }, missing: [<prop id>] }: the takes installClip would install for a clip written over the set's scene
+ * (studioScene ids: a prop with a listed id IS that object), each with the tracks of the objects that character
+ * handles; missing: the props the clip moves that are not objects of the set (a line by its id).
+ */
+export async function shotTakes(clip, ids, look) {
+	const takes = {}, made = new Map();
+	let n = 0;
+	const run = (action, args) => {
+		if (action === "object.sculpt" || action === "object.add") { const id = `${MADE}${++n}`; made.set(id, String(args?.name ?? "")); return { affectedIds: [id] }; }
+		if (action === "motion.v4.install") takes[args.characterId] = args.raw;
+		return { affectedIds: [] };
+	};
+	// every listed object as one others are grouped under: installClip then keeps it on a track, never on a bone
+	const existing = { ...ids, props: Object.fromEntries(Object.entries(ids?.props ?? {}).map(([id, p]) => [id, { ...p, group: true }])) };
+	const done = await installClip(clip, run, { existing, turn: true, body: look });
+	const moving = new Set(done.moving ?? []), missing = new Set();
+	for (const [id, name] of made) if (moving.has(id)) missing.add(name.replace(/~\d+$/, ""));
+	const tracks = {};
+	clip.characters.forEach((c, i) => {
+		const studioId = ids?.characters?.[c.id];
+		const raw = studioId ? takes[studioId] : null;
+		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i)); return; }
+		tracks[studioId] = { ...raw, objects: Object.fromEntries(Object.entries(raw.objects ?? {}).filter(([id]) => !id.startsWith(MADE))) };
+	});
+	return { tracks, missing: [...missing] };
+}
+
+/** A set object's place as a take's object track holds it: its base pivot and its turn (the Studio's XYZ degrees). */
+const restOf = row => ({ pos: [Number(row.x) || 0, Number(row.y) || 0, Number(row.z) || 0], quat: qMul(qMul(qAxisAngle([1, 0, 0], (Number(row.rotX) || 0) * RAD), qAxisAngle([0, 1, 0], (Number(row.rot) || 0) * RAD)), qAxisAngle([0, 0, 1], (Number(row.rotZ) || 0) * RAD)) });
+
+/**
+ * sceneObjectTracks(scene, records, totalFrames, skeleton) -> Map(<character id> -> { <object id>: { pos, quat, vis? } }):
+ * for every set object a shot's take moves, one track over the whole scene: the shot's poses over its frames, the set's
+ * place elsewhere; it goes in the take of the character that moves it on the most frames (the Studio plays one track per
+ * object). records: [{ shotRow, data }] as motion-shots.mjs stitches them.
+ */
+export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
+	const rows = new Map((scene.objects ?? []).map(row => [row.id, row])), order = (scene.stage?.characters ?? []).map(c => c.id), per = new Map();
+	for (const { shotRow, data } of records) for (const [characterId, encoded] of Object.entries(data.tracks ?? {})) {
+		if (!order.includes(characterId) || !Object.keys(encoded?.objects ?? {}).length) continue;
+		const decoded = decodeRawTrack(encoded, skeleton), start = Math.max(0, Math.round(shotRow.startFrame ?? 0)), end = Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1)));
+		for (const [id, track] of Object.entries(decoded.objects)) {
+			if (!rows.has(id)) continue;
+			const entry = per.get(id) ?? per.set(id, { frames: new Map(), spans: [] }).get(id);
+			entry.frames.set(characterId, (entry.frames.get(characterId) ?? 0) + end - start + 1);
+			entry.spans.push({ start, end, track, F: decoded.frameCount });
+		}
+	}
+	const out = new Map();
+	for (const [id, { frames, spans }] of per) {
+		const owner = order.reduce((best, c) => ((frames.get(c) ?? 0) > (frames.get(best) ?? 0) ? c : best), order.find(c => frames.has(c)));
+		const rest = restOf(rows.get(id)), pos = new Float32Array(totalFrames * 3), quat = new Float32Array(totalFrames * 4);
+		const shown = spans.some(s => s.track.vis), vis = shown ? new Uint8Array(totalFrames).fill(1) : null;
+		for (let f = 0; f < totalFrames; f++) { pos.set(rest.pos, f * 3); quat.set(rest.quat, f * 4); }
+		for (const { start, end, track, F } of spans) for (let f = start; f <= end; f++) {
+			const src = Math.min(F - 1, f - start);
+			if (track.pos) { pos.set(track.pos.subarray(src * 3, src * 3 + 3), f * 3); quat.set(track.quat.subarray(src * 4, src * 4 + 4), f * 4); }
+			if (vis && track.vis) vis[f] = track.vis[src];
+		}
+		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}) };
+	}
+	return out;
+}

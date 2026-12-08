@@ -1,19 +1,27 @@
 // Per-shot lowvis animation compiler and raw-track stitcher for CozyClay 3D Video Studio.
+// A shot is compiled as the Studio's motion tool compiles (bin/agent/motion-run.mjs): the studio variant, the set's drawn
+// shapes (motion-shapes.mjs), the bodies' scale and tint. The set objects its motion moves ride tracks of the takes
+// (motion-objects.mjs), and a motion that misses an object or goes through a prop is refused (motion-gate.mjs).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import xBot from "../../src/motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
 import { decodeRawTrack, encodeRawTrack } from "../../src/motion-v4/track/codec.js";
 import { createCompileTool } from "../../src/lowvis/pi/compile-tool.mjs";
-import { figureOf } from "../../src/lowvis/studio/figure.js";
+import { bodyScale, figureOf, lookBody } from "../../src/lowvis/studio/figure.js";
 import { studioScene } from "../../src/lowvis/studio/scene.js";
-import { clipTrack, TRACK_RIG } from "../../src/lowvis/studio/take.js";
+import { TRACK_RIG } from "../../src/lowvis/studio/take.js";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
+import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
+import { sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
+import { refusals, refusalText } from "./motion-gate.mjs";
+import { reframeHint } from "./frame-shots.mjs";
 
 const BONE_NAMES = xBot.bones.map((b) => b.name);
 const BONE_COUNT = BONE_NAMES.length;
 const REST_SKEL = { model: TRACK_RIG, names: BONE_NAMES };
+const MOTION_VARIANT = "studio"; // the Studio's motion tool's (bin/agent/motion-run.mjs): its rows, its drawn shapes, its bodies
 
 function motionsDirOf(paths) {
 	const dir = join(paths.dir, "motions");
@@ -40,16 +48,20 @@ function loadProjectAndShot(slug, shotId, { rootDir } = {}) {
 	return { episode, paths, timeline, project: parsed.project, scene, shotMeta, shotRow };
 }
 
-/** Extract a lowvis scene description + frame budget for one shot from project.cclayproject. */
-export function lowvisSceneForShot({ slug, shotId, rootDir } = {}) {
-	const { scene, shotMeta, shotRow } = loadProjectAndShot(slug, shotId, { rootDir });
+/** The shot's scene as the Studio tells it to its motion writer: { info, ids } (ids with the drawn shapes). */
+async function shotScene({ slug, shotId, rootDir } = {}) {
+	const { project, scene, shotMeta, shotRow } = loadProjectAndShot(slug, shotId, { rootDir });
 	const studio = studioScene({
 		characters: scene.stage?.characters ?? [],
-		objects: scene.objects ?? [],
+		objects: await withDrawnParts(scene.objects ?? [], project.assets),
 		document: { activeSceneId: scene.id, scenes: [scene] },
-	}, { turn: true, body: true, kinds: true });
+	}, { turn: true, tops: true, body: true, kinds: true });
 	const frameCount = Math.max(1, (shotRow.endFrame ?? 0) - (shotRow.startFrame ?? 0) + 1);
-	return {
+	// the parts are told on the props; the ids keep the rest
+	const told = { ...studio.ids };
+	delete told.shapes;
+	delete told.unmeasured;
+	const info = {
 		ok: true,
 		shotId,
 		set: shotMeta.set,
@@ -60,16 +72,25 @@ export function lowvisSceneForShot({ slug, shotId, rootDir } = {}) {
 		durationSec: Number((frameCount / 24).toFixed(3)),
 		action: shotMeta.action ?? null,
 		scene: { frames: frameCount, ...studio.scene },
-		ids: studio.ids,
+		ids: told,
 	};
+	return { info, ids: studio.ids };
 }
 
-function defaultRestTrack(totalFrames, character) {
+const boxedText = ids => `${ids.join(", ")}: your scene gives ${ids.length === 1 ? "it" : "them"} another turn or footprint than the set's, so ${ids.length === 1 ? "it is" : "they are"} measured as a box, not as drawn; keep the turn and size video_shot_scene gives.`;
+
+/** Extract a lowvis scene description + frame budget for one shot from project.cclayproject (props with their drawn parts). */
+export async function lowvisSceneForShot({ slug, shotId, rootDir } = {}) {
+	return (await shotScene({ slug, shotId, rootDir })).info;
+}
+
+/** The rest pose over a scene; hips in units of a body of scale `size` (the take's, codec.js). */
+function defaultRestTrack(totalFrames, character, size = 1) {
 	const rot = new Float32Array(totalFrames * BONE_COUNT * 4);
 	const hips = new Float32Array(totalFrames * 3);
-	const cx = Number(character.x) || 0;
-	const cy = (Number(character.y) || 0) + 0.94;
-	const cz = Number(character.z) || 0;
+	const cx = (Number(character.x) || 0) / size;
+	const cy = ((Number(character.y) || 0) + 0.94) / size;
+	const cz = (Number(character.z) || 0) / size;
 	for (let f = 0; f < totalFrames; f += 1) {
 		hips[f * 3] = cx;
 		hips[f * 3 + 1] = cy;
@@ -105,21 +126,24 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 	}
 	if (!shotRecords.length) return { ok: true, sceneId, stitchedCharacters: [] };
 
-	const stitchedCharacters = [];
+	const stitchedCharacters = [], objectTracks = sceneObjectTracks(scene, shotRecords, totalFrames, REST_SKEL), look = figureOf();
 	for (const character of scene.stage?.characters ?? []) {
 		const hits = shotRecords.filter((r) => Boolean(r.data.tracks?.[character.id]));
 		if (!hits.length) continue;
 
-		const { rot, hips } = defaultRestTrack(totalFrames, character);
-		const scale = Number(character.scale) || 1;
+		// the take is of the body the Studio draws this character as (figure.js bodyScale, what motion.v4.install asks): its
+		// hips in units of that body, so the Studio, which plays it at that size about the placement, puts each frame's hips
+		// where the shot's clip has them in the world, whatever size each shot was compiled at (each track's own scale)
+		const scale = bodyScale({ ...character, model: TRACK_RIG }, look);
+		const { rot, hips } = defaultRestTrack(totalFrames, character, scale);
 		for (const { shotRow, data } of hits) {
-			const decoded = decodeRawTrack(data.tracks[character.id], REST_SKEL);
+			const decoded = decodeRawTrack(data.tracks[character.id], REST_SKEL), k = (decoded.scale ?? 1) / scale;
 			const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
 			const endF = Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1)));
 			for (let f = startF; f <= endF; f += 1) {
 				const srcF = Math.min(decoded.frameCount - 1, f - startF);
 				rot.set(decoded.rot.subarray(srcF * BONE_COUNT * 4, (srcF + 1) * BONE_COUNT * 4), f * BONE_COUNT * 4);
-				hips.set(decoded.hips.subarray(srcF * 3, (srcF + 1) * 3), f * 3);
+				for (let a = 0; a < 3; a += 1) hips[f * 3 + a] = decoded.hips[srcF * 3 + a] * k;
 			}
 		}
 
@@ -132,7 +156,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 			bones: BONE_NAMES,
 			rot,
 			hips,
-			objects: {},
+			objects: objectTracks.get(character.id) ?? {},
 			...(Math.abs(scale - 1) > 1e-6 ? { scale } : {}),
 		});
 		character.motionTake = {
@@ -164,19 +188,26 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 	return { ok: true, sceneId, stitchedCharacters };
 }
 
-/** Compile a short per-shot lowvis spec, save motions/<shotId>.json, and optionally stitch into project.cclayproject. */
+/**
+ * Compile a short per-shot lowvis spec, save motions/<shotId>.json, and optionally stitch into project.cclayproject.
+ * Refused (ok: false, status "refused", nothing saved or stitched; refused: what keeps it out, text: what to change) when
+ * a hand aimed at an object ends far from it, a body is deep in a prop or the motion moves a prop the set lacks
+ * (motion-gate.mjs), unless accept is true (accepted: those cases, installed all the same). checksText: the engine's
+ * lines, as the Studio's motion writer reads them (hand off its target, inside, assist hinge, to the drawn...).
+ */
 export async function animateEpisodeShot({
 	slug,
 	shotId,
 	spec,
 	scene: sceneOverride = null,
 	install = true,
+	accept = false,
 	rootDir,
 } = {}) {
 	if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
 		throw new Error("animateEpisodeShot requires a lowvis spec object: { <charId>: [[frame, action, args], ...] }.");
 	}
-	const info = lowvisSceneForShot({ slug, shotId, rootDir });
+	const { info, ids } = await shotScene({ slug, shotId, rootDir });
 	const { paths } = readEpisode(slug, { rootDir });
 	const mDir = motionsDirOf(paths);
 	const runDir = join(mDir, shotId);
@@ -185,7 +216,10 @@ export async function animateEpisodeShot({
 
 	const baseScene = sceneOverride && typeof sceneOverride === "object" ? sceneOverride : info.scene;
 	const lowvisScene = { frames: info.frameCount, ...baseScene };
-	const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, figure: figureOf() });
+	// what each listed character already has (a scene that leaves its scale out keeps it), as the Studio's motion tool
+	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));
+	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes);
+	const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies });
 	const result = await compileTool.call({ scene: lowvisScene, spec });
 	if (result.status !== "ok") {
 		return {
@@ -198,12 +232,10 @@ export async function animateEpisodeShot({
 	}
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
-	const tracks = {};
-	const characterMap = info.ids?.characters ?? {};
-	for (let i = 0; i < (clip.characters ?? []).length; i += 1) {
-		const c = clip.characters[i];
-		const studioCharId = characterMap[c.id] ?? c.id;
-		tracks[studioCharId] = encodeRawTrack(clipTrack(clip, i));
+	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure));
+	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing });
+	if (refused.length && !accept) {
+		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), checksText: result.text ?? "", ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };
 	}
 
 	const recordPath = join(mDir, `${shotId}.json`);
@@ -218,11 +250,13 @@ export async function animateEpisodeShot({
 		spec: result.spec,
 		tracks,
 		checksText: result.text ?? "",
+		...(refused.length ? { accepted: refused } : {}),
 		compiledAt: new Date().toISOString(),
 	};
 	writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
 
 	const stitched = install ? stitchSceneMotions({ slug, sceneId: info.sceneId, rootDir }) : null;
+	const moved = [...new Set(Object.values(tracks).flatMap((t) => Object.keys(t.objects ?? {})))];
 	return {
 		ok: true,
 		shotId,
@@ -231,9 +265,13 @@ export async function animateEpisodeShot({
 		clipFrames: clip.frameCount,
 		targetFrames: info.frameCount,
 		characters: Object.keys(tracks),
+		...(moved.length ? { objects: moved } : {}),
+		...(refused.length ? { accepted: refused } : {}),
 		motionFile: recordPath,
 		installed: install,
 		stitched: stitched?.stitchedCharacters ?? [],
 		checksText: result.text ?? "",
+		...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}),
+		...(install ? reframeHint({ slug, shotId, rootDir }) : {}),
 	};
 }

@@ -14,8 +14,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { BODY_INSIDE_MM, HAND_MISS_MM } from "../bin/video-studio/motion-gate.mjs";
 
-const VARIANT = "base";
+// The Studio motion tool's variant (bin/agent/motion-run.mjs): its rows (a hand off its target, inside, the reach
+// assist's hinge, to the drawn), the props' drawn parts, the bodies' scale and tint. Its manual is told to an MCP client
+// without what only the Studio's writer has (the request's marked texts, edit, the report call): mcpManual.
+const VARIANT = "studio";
+/** What an MCP client is told on top of the motion writer's manual: the rules of an episode shot (video_animate_shot). */
+const EPISODE = `\n\nEPISODE SHOTS (video_shot_scene, video_animate_shot)
+video_shot_scene gives a shot's scene: the set's objects as props, with the parts the Studio draws. Each video_animate_shot call sends the whole spec (and the scene when you change it).
+- An action on an object aims at the object by its id: a hand target {on: "<prop id>", at?} or {prop: "<prop id>"}, sit {on}, hold, carry, place. A point in the body frame is a mime: nothing is under the hand.
+- Stand the character within arm's reach of the object before the gesture (its at in the scene, or a walk that ends first): the engine does not step toward a target out of reach, it bends the trunk.
+- Sit with sit {on: "<prop id>"}; add height where the seat is lower than the prop's top (a sofa drawn as one box).
+- hold, carry and place move a prop that is an object of the set; a prop added to the scene alone is not drawn.
+- Reach the key moment (the contact, the seat, the grip) within the first third of the shot, then hold it to the end.
+- Read the answer's lines (hand off its target, inside, assist hinge, to the drawn) and fix the spec before moving on.
+- A character moved (its at, a walk, a lean) leaves the shot's camera where it was: when the answer has a camera line, call video_frame_shot { slug, shotId } to frame the camera on the whole shot (it keeps the plan's size, view and move).
+- Not installed, with what to change: a hand aimed at an object that ends more than ${HAND_MISS_MM} mm from its target, a body more than ${BODY_INSIDE_MM} mm inside a prop, a moved prop the set lacks. accept: true installs it all the same: only for a case you mean.`;
+/** The motion writer's manual for an MCP client: the Studio's, less what only its writer has, plus EPISODE. */
+const mcpManual = text => `${text
+	.replace(/\n\nTHE REQUEST\n[^\n]*/, "")
+	.replace(/ To change actions or scene entries send edit, not spec:.*?frames: n sets the length\./s, "")
+	.replace("the one gate is the report's (its field says when it is taken).", "on an episode shot the one gate is video_animate_shot's (EPISODE SHOTS).")
+	.replace("name it in missing.", "name it in the Missing line.")
+	.replace("3. Then send report, missing and install with your last call (the tool says what each is).", "3. Then report in 2 or 3 sentences in the user's language, and end with one line:\nMissing: <what the engine could not express, or none>")}${EPISODE}`;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const parsed = (v) => {
 	if (typeof v !== "string") return v;
@@ -60,7 +82,8 @@ export function lowvisMotionTools({ tool, text, hub, workspace, memoryDescribe, 
 		const outDir = join(tmpdir(), "cozyclay-mcp-motion", session.name);
 		mkdirSync(outDir, { recursive: true });
 		session.clipFile = join(outDir, "clip.json");
-		session.compile = lib.createCompileTool({ name: session.name, outDir, clipFile: session.clipFile, figure: lib.figureOf() });
+		// the drawn shapes motion_scene read (null without it: a scene's own parts stand)
+		session.compile = lib.createCompileTool({ name: session.name, outDir, clipFile: session.clipFile, variant: VARIANT, figure: lib.figureOf(), shapes: session.ids?.shapes ?? null });
 		session.last = null;
 	};
 
@@ -71,12 +94,12 @@ export function lowvisMotionTools({ tool, text, hub, workspace, memoryDescribe, 
 				title: "Motion writer manual (lowvis)",
 				description:
 					"The manual of the Studio's motion engine (lowvis): the scene and spec language, timing, contacts, walks, " +
-					"sits, holds, props that move, and how to read the engine's answer. Read it once before motion_compile.",
+					"sits, holds, props that move, how to read the engine's answer, and the rules of an episode shot (video_animate_shot). Read it once before motion_compile or video_animate_shot.",
 				inputSchema: {},
 			},
 			async () => {
 				const lib = await engine();
-				return text(lib.systemPrompt(VARIANT, [], lib.lookBody(lib.figureOf())));
+				return text(mcpManual(lib.systemPrompt(VARIANT, [], lib.lookBody(lib.figureOf()), lib.figureOf())));
 			},
 		),
 
@@ -94,7 +117,7 @@ export function lowvisMotionTools({ tool, text, hub, workspace, memoryDescribe, 
 				try {
 					const lib = await engine();
 					const { read, live } = await describe();
-					const studio = lib.studioScene(read, { turn: true, body: true, kinds: true });
+					const studio = lib.studioScene(read, { turn: true, tops: true, body: true, kinds: true });
 					session.ids = studio.ids;
 					freshSession(lib);
 					return text(JSON.stringify({ source: live ? "live editor" : "in-memory scene", session: session.name, scene: studio.scene }, null, 1));

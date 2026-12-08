@@ -17,6 +17,9 @@
 //       within 6 deg of its rest, each tip within 3.5 cm of the stiff pose, a collider the bow brings over the hair's
 //       own place included (the figure built here, and a real .vrm when it is here); the breath sways it within bounds;
 //       a body in motion still swings it.
+//   (h) a brusque gesture does not throw a hairdo up: a lunge keeps each hair bone within 40 deg of its rest (the files'
+//       springs alone throw it over 50); a root faster than 2 m/s is felt at 2 m/s; a walk with a nodding, turning head
+//       in a strong breath is the same to the bit with or without these bounds; the lunge is the same in any order.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -431,6 +434,64 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 		swing = Math.max(swing, dist(jointPositions(bound.rig, drivers, clock(f, 0, drivers)).tails[last], jointPositions(bound.rig, drivers, restPose(bound.rig, drivers).quats).tails[last]));
 	}
 	expect("a lock on a head in motion still swings (its tip over 8 cm off the stiff pose)", swing > 0.08, swing);
+}
+
+// --- (h) a brusque gesture -------------------------------------------------------------------------------------------------
+{
+	// a body bowing at the hips under a level head, a back lock of three bones (VRoid's hair numbers), no collider
+	const json = gltf([["Root", [0, 0, 0], [1]], ["Hips", [0, 1, 0], [2]], ["Chest", [0, 0.35, 0], [3]], ["Neck", [0, 0.15, 0], [4]], ["Head", [0, 0.1, 0], [5]],
+		["Hair_Back1", [0, 0.1, -0.09], [6]], ["Hair_Back2", [0, -0.13, -0.02], [7]], ["Hair_Back3", [0, -0.15, 0], [8]], ["Hair_Back3_end", [0, -0.14, 0]]],
+	[{ name: "HairBack", joints: [{ node: 5, stiffness: 0.85, gravityPower: 0.18, dragForce: 0.5 }, { node: 6, stiffness: 0.73, gravityPower: 0.18, dragForce: 0.5 }, { node: 7, stiffness: 0.61, gravityPower: 0.18, dragForce: 0.5 }, { node: 8 }] }]);
+	// the same rig without the bounds a hair chain gets (the files' springs alone)
+	const loose = rig => ({ ...rig, chains: rig.chains.map(({ speed, ...chain }) => ({ ...chain, segments: chain.segments.map(({ bend, ...seg }) => seg) })) });
+	/** The frames of a figure moved by `move(parts, f)`: { rigs: [bounded, loose], frames: [drivers per frame] }. */
+	const take = (move, count) => {
+		const figure = figureOf(json), bound = bindSprings(figure, readVrmSprings(json)), parts = Object.fromEntries(["Root", "Hips", "Neck", "Head"].map(n => [n, figure.getObjectByName(n)]));
+		const frames = Array.from({ length: count }, (_, f) => { move(parts, f); figure.updateMatrixWorld(true); return driversOf(bound); });
+		return { rigs: [bound.rig, loose(bound.rig)], frames };
+	};
+	/** Each frame's joint rotations in order (clock options `options`), and the largest bone angle off its rest (deg) and tip distance from the stiff pose (m). */
+	const play = (rig, frames, options = {}) => {
+		const clock = createSpringClock(rig, options);
+		let bone = 0, tip = 0;
+		const quats = frames.map((drivers, f) => {
+			const got = clock(f, 0, drivers).slice(), { joints, tails } = jointPositions(rig, drivers, got), rigid = jointPositions(rig, drivers, restPose(rig, drivers).quats);
+			const along = (from, to, n) => new THREE.Vector3(...to[n]).sub(new THREE.Vector3(...from[n])).normalize();
+			rig.chains[0].segments.forEach((_, k) => {
+				const parentTurn = k ? new THREE.Quaternion().setFromUnitVectors(along(rigid.joints, rigid.tails, k - 1), along(joints, tails, k - 1)) : new THREE.Quaternion();
+				bone = Math.max(bone, (along(rigid.joints, rigid.tails, k).applyQuaternion(parentTurn).angleTo(along(joints, tails, k)) * 180) / Math.PI);
+			});
+			tip = Math.max(tip, dist(tails.at(-1), rigid.tails.at(-1)));
+			return got;
+		});
+		return { quats, bone, tip };
+	};
+	// the lunge: the body bows 20 deg and steps 10 cm forward in 3 frames, the head kept level (3.5 m/s at the head)
+	const lunge = take(({ Hips, Head }, f) => {
+		const t = Math.min(1, Math.max(0, (f - 12) / 3)), ease = t * t * (3 - 2 * t), bow = (20 * Math.PI * ease) / 180;
+		Hips.position.set(0, 1, 0.1 * ease);
+		Hips.rotation.set(bow, 0, 0);
+		Head.rotation.set(-bow, 0, 0);
+	}, 48);
+	const [held, thrown] = lunge.rigs.map(rig => play(rig, lunge.frames));
+	expect("a lunge throws the files' springs alone over 50 deg; a hair chain's bones stay within 40 deg of their rest, its tip 5 cm nearer the stiff pose", thrown.bone > 50 && held.bone <= 40 + 1e-6 && held.tip < thrown.tip - 0.05, `${thrown.bone.toFixed(1)} -> ${held.bone.toFixed(1)} deg, ${(100 * thrown.tip).toFixed(1)} -> ${(100 * held.tip).toFixed(1)} cm`);
+	const interleaved = createSpringClock(lunge.rigs[0]), P = 30, got = [];
+	lunge.frames.forEach((d, f) => { got.push(interleaved(f, 0, d).slice()); interleaved(P, 0, lunge.frames[P]); });
+	const replayed = createSpringClock(lunge.rigs[0], { driversAt: f => lunge.frames[f] })(14, 0, lunge.frames[14]);
+	expect("the lunge is the same to the bit in order, between the playhead's, or replayed from the shot's start", got.every((q, f) => same(q, held.quats[f])) && same(replayed, held.quats[14]));
+	// a body gliding at 5 m/s from rest throws a hair chain as one gliding at 2 m/s does; the files' springs alone do not
+	const glide = speed => take(({ Root }, f) => Root.position.set(0, 0, (speed * Math.max(0, f - 2)) / 24), 24);
+	const shape = (rig, frames) => play(rig, frames).quats.at(-1);
+	const fast = glide(5), slow = glide(2), gap = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+	expect("a root faster than 2 m/s is felt at 2 m/s (the chain's shape at 5 m/s is its shape at 2 m/s, 1e-9); not so without the bound", gap(shape(fast.rigs[0], fast.frames), shape(slow.rigs[0], slow.frames)) < 1e-9 && gap(shape(fast.rigs[1], fast.frames), shape(slow.rigs[1], slow.frames)) > 1e-3);
+	// a walk at 1 m/s, bobbing, the head nodding and turning (3 deg a frame at most), in a strong breath: untouched (it
+	// sweeps the lock up to 34 deg off its rest: the drag holds the tails back against the body's own speed)
+	const walk = take(({ Hips, Neck }, f) => {
+		Hips.position.set(0.03 * Math.sin(f / 8), 1 + 0.02 * Math.sin(f / 4), f / 24);
+		Neck.rotation.set(0.3 * Math.sin(f / 8), 0.5 * Math.sin(f / 12), 0);
+	}, 96);
+	const [walked, free] = walk.rigs.map(rig => play(rig, walk.frames, { wind: 0.3, seed: "char-a" }));
+	expect("a walk with a nodding, turning head in a strong breath is the same to the bit with or without the bounds (and it swings)", walked.quats.every((q, f) => same(q, free.quats[f])) && walked.tip > 0.08, `${free.bone.toFixed(1)} deg ${(100 * free.tip).toFixed(1)} cm`);
 }
 
 console.log(failures ? `FAIL ${failures}` : "PASS all");

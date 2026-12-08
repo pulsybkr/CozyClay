@@ -14,6 +14,7 @@ import { renderMotionGrid } from "../video-studio/motiongrid.mjs";
 import { createVideoStudioFinishTools } from "./video-studio-finish-tools.mjs";
 import { createVideoDirectorTool } from "./video-director-tool.mjs";
 import { createVideoCheckTool } from "./video-check-tool.mjs";
+import { createVideoFrameTool } from "./video-frame-tool.mjs";
 import { createVideoCastTool } from "./video-cast-tool.mjs";
 import { createVideoManualTool } from "./video-manual-tool.mjs";
 import { createVideoJournalTools } from "./video-journal-tools.mjs";
@@ -94,7 +95,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_plan",
-			"Update sets, shots, edit cues, fx, transitions, grades, finish, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed. A kind \"schematic\" shot is a pure graphic plate (overlays only, no set built). fx: [{ at, type: flash|impact|shake|zoom_punch|crash_zoom|push_in|handheld|slowmo|speed_ramp|freeze|glitch|vhs, durationFrames?, strength?, rate? }]; transitions: [{ at: \"S4\", kind: whip|dip_black|dip_white|flash|smash_zoom|glitch|vhs, frames?, dir? }] (a hard cut is the default); grades: [{ look: power|turn|night|flashback|dread|warm|cold|noir|neon, shots: [ids] or from/to cues, strength? }]; finish: false switches the film grain and vignette off; shots[].effects: [{ preset, at: frames into the shot, durationFrames?, target?, pos? }] particle cues.",
+			"Update sets, shots, edit cues, fx, transitions, grades, finish, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed. shots[].props: [\"phone\"] = the props the action's hand takes or carries (short names), which the set must hold under that name. A kind \"schematic\" shot is a pure graphic plate (overlays only, no set built). fx: [{ at, type: flash|impact|shake|zoom_punch|crash_zoom|push_in|handheld|slowmo|speed_ramp|freeze|glitch|vhs, durationFrames?, strength?, rate? }]; transitions: [{ at: \"S4\", kind: whip|dip_black|dip_white|flash|smash_zoom|glitch|vhs, frames?, dir? }] (a hard cut is the default); grades: [{ look: power|turn|night|flashback|dread|warm|cold|noir|neon, shots: [ids] or from/to cues, strength? }]; finish: false switches the film grain and vignette off; shots[].effects: [{ preset, at: frames into the shot, durationFrames?, target?, pos? }] particle cues.",
 			{
 				slug: { type: "string" },
 				sets: { type: "object" },
@@ -229,11 +230,11 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		fn(
 			"video_animate_shot",
 			"Compile an independent short (1.5-3.5s) lowvis motion spec for one shot and stitch its raw bone track into project.cclayproject (live-updating the Studio viewport). Use expressive verbs: walk { to: [x,z] }, turn { to: deg }, sit { on: propId }, pose { L: [x,y,z], R: [x,y,z], lean: deg, twist: deg, look: [x,y,z], nod: true, bow: deg }, hold/place.",
-			{ slug: { type: "string" }, shotId: { type: "string" }, spec: { type: "object" }, scene: { type: "object" } },
+			{ slug: { type: "string" }, shotId: { type: "string" }, spec: { type: "object" }, scene: { type: "object" }, accept: { type: "boolean", description: "Install a take the gate refuses (a hand far from the object it aims at, the body inside a piece of furniture): only for a case you mean." } },
 			["slug", "shotId", "spec"],
-			async ({ slug, shotId, spec, scene }) => {
+			async ({ slug, shotId, spec, scene, accept }) => {
 				await keepLiveWork(slug);
-				const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, rootDir });
+				const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, accept: accept === true, rootDir });
 				if (res.ok && liveHub?.command && workspaceHandle) await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sceneId, ...live });
 				return res;
 			},
@@ -251,6 +252,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				return { ...res, ...(first && existsSync(first) ? { dataUrls: [`data:image/jpeg;base64,${readFileSync(first).toString("base64")}`] } : {}) };
 			},
 		),
+		createVideoFrameTool({ fn, rootDir, live }),
 		...createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }),
 		createVideoDirectorTool({ fn, rootDir }),
 		createVideoCheckTool({ fn, rootDir, live }),

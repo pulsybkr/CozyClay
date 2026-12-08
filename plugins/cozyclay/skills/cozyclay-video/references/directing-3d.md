@@ -25,11 +25,12 @@
 
 ## Per-Shot `lowvis` Animation Recipes
 Each shot compiles independently over its own short frame budget (`info.frameCount`, typically 36–84 frames) and stitches cleanly into `project.cclayproject`. Never repeat a plain `turn` across shots — match the physical action of the beat:
+- An action on an object: place the character within arm's reach of it (under 0.5 m from shoulder to object), face and acting hand toward the shot's camera, and aim at the object itself (`R: { on: "<object id>" }`, `sit { on }`, `hold`, `carry`, `place`; `motion_manual` has the forms), never at a body-frame point. Key the contact in the first third of the shot and hold it to the end. The engine bends the torso for a target out of reach (up to about 80°): move the character instead. The hand is open or a fist: no finger gesture.
 - Walk forward / enter: `[ [0, "walk", { to: [0, 0.9] }], [F - 1, "stand", {}] ]`
-- Expressive hand gesture + lean: `[ [0, "turn", { to: 20 }], [10, "pose", { R: [0.38, 1.48, 0.35], L: [-0.28, 1.25, 0.25], lean: 8, look: [-0.6, 1.5, 0.2] }], [F - 1, "stand", {}] ]`
+- Expressive open-hand gesture + lean (no object): `[ [0, "turn", { to: 20 }], [10, "pose", { R: [0.38, 1.48, 0.35], L: [-0.28, 1.25, 0.25], lean: 8, look: [-0.6, 1.5, 0.2] }], [F - 1, "stand", {}] ]`
 - Surprised / reactive hands up: `[ [0, "pose", { R: [0.42, 1.72, 0.3], L: [-0.42, 1.72, 0.3], lean: -7 }], [F - 1, "stand", {}] ]`
 - Nod / polite agreement: `[ [0, "pose", { look: [0, 1.45, 1.5], nod: true, lean: 5 }], [F - 1, "stand", {}] ]`
-- Always inspect `video_motion_grid` (6 frames) before final clip rendering.
+- Always inspect `video_motion_grid` (6 frames) of each action shot before passing it: fix the spec when the action does not read or the character leaves the frame.
 
 ## Post-FX & Looks (`episode.fx`, `episode.edit[].look`)
 - `fx.type`: `"flash"` (2f white impact pop), `"shake"` (`durationFrames: 6, strength: 14`), `"zoom_punch"`, `"freeze"`.

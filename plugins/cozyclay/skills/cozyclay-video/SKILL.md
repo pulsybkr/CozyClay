@@ -44,14 +44,19 @@ every shot's picture bright enough) and sends at most one
 `[Réalisateur · correction]`; when a set's turn ran on a cheaper worker model and its correction fell short, the chef's
 model takes the same correction once (`· reprise par le chef`). The review starts from what the checks still flag. In
 the finish step, call `video_render_clips`, `video_subtitles` and `video_master` directly, one at a time, never inside
-`script` (it stops after 2 minutes); the step is done only when the final MP4 exists. Write a line
-`Non réalisé : …` for any gesture you could not make: the director keeps it for the user.
+`script` (it stops after 2 minutes); the step is done only when the final MP4 exists. An action the engine cannot play
+is said before animating, with the nearest one it can play (an open hand that shows, not a finger gesture); a line
+`Non réalisé : …` is only for a gesture that failed anyway: the director keeps it for the user.
 
 `video_check_shots { slug }` captures the open set's shots in the Studio itself at their still frame (cached for
 `video_stills`) and, with `TYPESAFE_API_KEY` set (`COZYCLAY_JUDGE=off` turns it off), has TypeSafe's Jev judge each one
 (foreground body hiding the view, subject cut or too close, seen from behind, empty frame) in about half a second.
 The acting character's face must be visible: `video_check_shots` also measures it on the 3D scene, judge or not (seen
 from behind, in profile, or head bowed under the camera), and says whether to move the camera or raise the head.
+It measures each scene shot's action too, never a cutaway or an insert, at the shot's own size and view: a hand more than
+15 cm from the object it touches, a body inside a piece of furniture or the head out of the picture is a fix (move the
+character within reach, aim at the object by name, move the furniture, or move the camera keeping the planned size, view
+and move); a late contact or a chest bent past 45° is a note.
 Over MCP, `video_check_shots { slug, set?, decor? }` checks the stills `video_stills` drew instead (no Studio open; a missing or stale still is an issue: run `video_stills` and check again until it passes).
 The user can also start the director from **Video Studio → Réaliser toute la vidéo** (an idea or a `:8005` ID), and
 pause/resume it; a page reloaded during a step resumes it by itself. A `:8005` ID the server does not know is refused
@@ -78,6 +83,7 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
 
 ### 3. Direct Word-Cued Timeline (`video_plan`)
 - Define `sets`, `shots` (`size`, `view`, `move`, `subject`, `action`), `edit` cues (`"start"`, `"mot"`, `"mot#2"`, `"mot+6"`, `"w:12"`, `"+18"`, `"s:4.2"`, `"f:96"`, `reverse`, `look`), and `fx` (see 3a: flash, impact, shake, zoom_punch, crash_zoom, push_in, handheld, slowmo, speed_ramp, freeze, glitch, vhs on `"S2"`, `"S3+4"`), `transitions`, `grades` and `finish`.
+- **Actions that read without sound**: one action per scene shot, written as what the eye sees in silhouette ("holds his phone in front of him, sitting on the sofa", not "checks his messages"). An object it touches is named as in the set; a character sits only on a seat of the set, named. `shots[].props: ["phone"]` lists the props the hand takes or carries (short names); the set must hold an object of that name. The hand is one piece (open, or a fist on what it holds): no finger gesture, show with an open hand instead. The engine does not step toward an object out of reach: it bends the torso.
 - Writes `timeline.json` and `out/shotlist.md` with pace & anti-monotony audit:
   - Target **≥ 24 cuts/min** in the opening 15 s (shots **1.5–3.5 s**).
   - Never place two consecutive segments with the exact same `set + size + view`.
@@ -117,6 +123,8 @@ All of it is optional, deterministic and sized from the frame (1080p, 2k and 4k 
   - **Bright, readable lighting (anime-bright, never murky)**: use `stage.applyLighting` + `stage.set`. Keep `exposure` `1.2–1.4` and `ambient` `0.7–0.9` in every set, night and concert included, with mid-to-light walls and floors; the mood comes from colour (blues, neons, warm/cool contrast, rim lights), never from a dark picture. Add **2–3 practical lights** (`point-light`/`spot-light`, `intensity: 3–6`, `range: 0` or at least 1.5× their distance to what they light) + a soft front light where the cast plays + `glow` surfaces. Every shot's capture should read at a mean luma of 100–130 (`video_check_shots` flags under 80); the master lifts what stays dark, but a lift cannot replace light. Hair and loose clothes sway in a light breath of air: `video_dress_set` `lighting: { wind }` (0..1, default 0.3; 0 for a closed room without air).
   - **Mandatory 2D plan + frame self-check**: run `verify_result({ targets, checks: ["placement"], visual: "plan" })` (2D top-down map!) AND `verify_result({ targets, checks: ["framing", "lighting"], visual: "frame" })` and fix any out-of-frame furniture, floating prop, void, or flat lighting immediately.
   - **Natural staging & native `motion`**: never line characters up statically in the center of the room! Place them naturally in the set and call CozyClay's native **`motion`** tool (`motion` + `motion_result`) for that set's sequence duration (`frameCount / 24` s) so the Motion Writer sub-model runs automatic contact/collision QA and contact-sheet review.
+  - **Action staging**: put each character within arm's reach of its action's object (under 0.5 m from shoulder to object), face and acting hand toward the shot's camera; move the chair that takes that place, or seat the character on it. Aim at the object by its name (the target on the object), never at a point set from the body. The key moment (hand on the object, object in hand, seated) comes in the first third of the shot and holds to its end. Never make up for a distance by bending the torso: move the character. Look at each action shot's `video_motion_grid` before passing it; fix it when the action does not read or the character leaves the frame.
+  - **Camera on the whole shot**: after `video_animate_shot` moves a character, or when `video_check_shots` says a head leaves the picture, call `video_frame_shot { slug, shotId }`. It keeps the plan's size, view and move and moves the camera; vary shots with `view`, `size`, `height`, `offset`, never by centring every shot. A cutaway is only re-aimed with `focus`.
   - **Real shot variety**: refine each shot camera (`frame_shot` / `shot.set` + `verify_result visual: "frame"`) so cuts vary angle, focal length, and subject focus. `video_sync_scene` seeds cameras relative to the subject's facing and pulls them in front of walls, but always re-frame with the native `frame_shot` once the characters are placed and animated.
   - **Order per set**: decor → character placement → motion → cameras. Cameras framed before the motion miss the action.
 

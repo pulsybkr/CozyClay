@@ -109,7 +109,7 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Compile word-cued episode timeline and shotlist",
 				description:
-					"Optionally update sets, shots, edit cues, fx, transitions, grades, finish (the film grain: false for none, or { grain: 0..1 }) or overlays in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
+					"Optionally update sets, shots, edit cues, fx, transitions, grades, finish (the film grain: false for none, or { grain: 0..1 }) or overlays in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups; shots[].props: [\"phone\"] = the props the action's hand takes or carries, short names the set must hold), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					sets: z.record(z.string(), z.unknown()).optional(),

@@ -6,9 +6,14 @@
 // capsules on body bones). Everything is in world space (the files have no center node), lengths, radii and collider
 // offsets at the world scale of their bone (the character's scale); the gravity is not scaled.
 //
+// A chain may bound what a gesture throws (vrm-springs.js sets it on hair): its root moving faster than chain.speed (m/s)
+// carries its tails along by the rest, as if stiff, so they feel no faster a body; a bone turns no further than seg.bend
+// (radians) off its rest direction.
+//
 // drivers: Float64Array, 8 numbers per driver bone in world space: position x y z, rotation quaternion x y z w, scale.
-// state: Float64Array, 6 per segment: the tail now (x y z), the tail a step before. quats: 4 per segment, each joint's
-// local rotation. A rig ({ chains, colliders, segments }) is built by vrm-springs.js bindSprings.
+// state: Float64Array, 6 per segment: the tail now (x y z), the tail a step before; then 3 per chain: its first joint a
+// step before. quats: 4 per segment, each joint's local rotation. A rig ({ chains, colliders, segments }) is built by
+// vrm-springs.js bindSprings.
 const ZERO = [0, 0, 0];
 // The breath of air (spring-clock.js) fades as a bone turns off its rest direction, to nothing at WIND_REACH (radians):
 // a strong wind sways a lock without lifting it off the head; a bone the body's motion swings further feels none.
@@ -100,6 +105,35 @@ function unitAcross(u) {
 	return times(v, 1 / size(v));
 }
 
+/** `point` (at `length` from `joint`) turned back toward unit `axis` to `most` radians off it, when it is further. */
+function within(joint, point, axis, length, most) {
+	const dir = times(sub(point, joint), 1 / length), c = dot(dir, axis);
+	if (c >= Math.cos(most)) return point;
+	const off = sub(dir, times(axis, c)), n = size(off), side = n > 1e-12 ? times(off, 1 / n) : unitAcross(axis);
+	return add(joint, times(add(times(axis, Math.cos(most)), times(side, Math.sin(most))), length));
+}
+
+/** The world position of `chain`'s first joint under `drivers`. */
+function rootOf(chain, drivers) {
+	const { p, q, s } = driver(drivers, chain.driver);
+	return add(p, times(turn(q, chain.segments[0].pos), s));
+}
+
+/**
+ * Each chain's first joint into `state` (after its tails); a chain with a speed (m/s) whose first joint moved faster since
+ * the step before (`dt` seconds) has its tails, now and a step before, carried along by the rest: they feel it no faster.
+ */
+function carryFast(rig, drivers, state, dt) {
+	rig.chains.forEach((chain, c) => {
+		const o = rig.segments * 6 + c * 3, root = rootOf(chain, drivers), move = sub(root, [state[o], state[o + 1], state[o + 2]]), n = size(move);
+		const most = (chain.speed ?? Infinity) * dt;
+		state.set(root, o);
+		if (!(n > most)) return;
+		const carry = times(move, 1 - most / n);
+		for (let i = chain.at * 6; i < (chain.at + chain.segments.length) * 6; i++) state[i] += carry[i % 3];
+	});
+}
+
 /**
  * Walks every chain from its driver to its tip: `visit(segment, i, { joint, restRot, axis, length })` for each segment
  * i (joint: the joint's world position; restRot: its world rotation were it at rest under its parent as it stands now;
@@ -120,7 +154,8 @@ function walk(rig, drivers, visit) {
 
 /** Every chain at rest under `drivers`: { state (tails at rest, still), quats (rest rotations) }. */
 export function restPose(rig, drivers) {
-	const state = new Float64Array(rig.segments * 6), quats = new Float64Array(rig.segments * 4);
+	const state = new Float64Array(rig.segments * 6 + rig.chains.length * 3), quats = new Float64Array(rig.segments * 4);
+	rig.chains.forEach((chain, c) => state.set(rootOf(chain, drivers), rig.segments * 6 + c * 3));
 	walk(rig, drivers, (seg, i, { joint, axis, length }) => {
 		const tail = add(joint, times(axis, length));
 		state.set(tail, i * 6);
@@ -137,6 +172,7 @@ export function restPose(rig, drivers) {
  * the segments that feel it (seg.sway, vrm-springs.js: hair, a hood, its strings, a coat's flaps), as much as they do.
  */
 export function springStep(rig, drivers, state, quats, dt, force = ZERO, wind = null) {
+	carryFast(rig, drivers, state, dt);
 	const colliders = placeColliders(rig, drivers), still = rig.colliders.length ? restPose(rig, drivers).state : null;
 	walk(rig, drivers, (seg, i, { joint, restRot, axis, length }) => {
 		const o = i * 6, now = [state[o], state[o + 1], state[o + 2]], before = [state[o + 3], state[o + 4], state[o + 5]];
@@ -147,6 +183,7 @@ export function springStep(rig, drivers, state, quats, dt, force = ZERO, wind = 
 			if (off < WIND_REACH) next = add(next, times(wind, seg.sway * (1 - off / WIND_REACH) * dt));
 		}
 		next = atLength(joint, next, length, axis);
+		if (seg.bend !== undefined) next = within(joint, next, axis, length, seg.bend);
 		// a collider reaches a tail no deeper than the chain at rest on this body stands in it (vrm-springs.js settleRest,
 		// at each step): a body bowed or turned so that a chest's sphere takes in the hair's own place does not shove the
 		// hair off the head; it still keeps a lock from sinking further
