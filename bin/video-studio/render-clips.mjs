@@ -24,8 +24,9 @@ const sceneBase = (scene) => {
 
 // What the Studio draws for the same scene and shot. Raise it when a change of the drawing alone (no project field moves)
 // would make an old clip wrong, so the cache renders every clip again: 2 = the figures' hair and clothes swing
-// (vrm-springs.js), in a light breath of air unless the set says wind 0; 3 = hair held within 40° and 2 m/s on a sudden move.
-export const CLIP_RENDER_VERSION = 3;
+// (vrm-springs.js), in a light breath of air unless the set says wind 0; 3 = hair held within 40° and 2 m/s on a sudden move;
+// 4 = visible figure hand IK on contact, held props in visible hand, hand poses (open/relaxed/fist/point), forearm twist cleanup.
+export const CLIP_RENDER_VERSION = 4;
 
 export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION) {
 	return createHash("sha256").update(JSON.stringify({
