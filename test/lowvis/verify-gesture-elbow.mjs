@@ -107,13 +107,12 @@ console.log("ok G5 swingTwist exact across 80-120 deg flexion and -75..+85 deg t
 	const after = fkRaw(bones, quatsAfter);
 	const handRotDrift = qAngleDeg(before.Q[6], after.Q[6]);
 	const l1Twist = swingTwist(quatsAfter[4], [-1, 0, 0]).twistRad * DEG;
-	const l2Twist = swingTwist(quatsAfter[5], [-1, 0, 0]).twistRad * DEG;
-	const u1Twist = swingTwist(quatsAfter[1], [-1, 0, 0]).twistRad * DEG;
-	const u2Twist = swingTwist(quatsAfter[2], [-1, 0, 0]).twistRad * DEG;
 	assert.ok(handRotDrift < 2, `VRoid hand world orientation drifted ${handRotDrift.toFixed(3)} deg`);
-	assert.ok(Math.abs(l1Twist - -85 * 0.30) < 1 && Math.abs(l2Twist - -85 * 0.35) < 1, `unexpected forearm adj twists: L1=${l1Twist.toFixed(1)}, L2=${l2Twist.toFixed(1)}`);
-	assert.ok(Math.abs(u1Twist - -60 * 0.45) < 1 && Math.abs(u2Twist - 60 * 0.45) < 1, `unexpected upper adj twists: U1=${u1Twist.toFixed(1)}, U2=${u2Twist.toFixed(1)}`);
-	console.log(`ok G5 VRoid adj bones: LowerArm1=${l1Twist.toFixed(1)} deg, LowerArm2=${l2Twist.toFixed(1)} deg (cumul ${(l1Twist + l2Twist).toFixed(1)} / -85 deg), hand drift ${handRotDrift.toFixed(4)} deg`);
+	assert.ok(Math.abs(l1Twist - -85 * 0.5) < 1, `unexpected forearm adj twist: L1=${l1Twist.toFixed(1)}`);
+	assert.equal(quatsAfter[5], null, "LowerArm2 stays un-stepped relative to LowerArm1 (no mid-forearm seam)");
+	assert.equal(quatsAfter[1], null, "UpperArm1 stays untouched (no mid-bicep crease)");
+	assert.equal(quatsAfter[2], null, "UpperArm2 stays untouched (no mid-bicep crease)");
+	console.log(`ok G5 VRoid adj bones: LowerArm1=${l1Twist.toFixed(1)} / -85 deg (50% split), UpperArm1/2 & LowerArm2 untouched, hand drift ${handRotDrift.toFixed(4)} deg`);
 }
 
 console.log("PASS verify-gesture-elbow");

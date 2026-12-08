@@ -41,27 +41,22 @@ function elbowRigInfo(hit) {
 	const byName = new Map(names.map((n, i) => [n, i]));
 	const sides = [];
 	for (const side of ["Left", "Right"]) {
-		const upper = byName.get(rt[`${side}Arm`]?.source) ?? -1;
 		const fore = byName.get(rt[`${side}ForeArm`]?.source) ?? -1;
 		const hand = byName.get(rt[`${side}Hand`]?.source) ?? -1;
 		if (fore < 0 || hand < 0) continue;
 		const foreAxis = norm(bones[hand].localPos);
-		const upperAxis = upper >= 0 ? norm(bones[fore].localPos) : [0, 0, 0];
 		if (Math.hypot(...foreAxis) < 1e-6) continue;
 		const tag = side === "Left" ? "L" : "R";
 		const findChild = (parentIdx, pattern, avoid) => bones.findIndex((b, i) => b.parent === parentIdx && pattern.test(names[i]) && !isAncestor(bones, i, avoid));
 		const adjLower1 = findChild(fore, new RegExp(`Adj_${tag}_LowerArm1`, "i"), hand);
-		const adjLower2 = adjLower1 >= 0 ? findChild(adjLower1, new RegExp(`Adj_${tag}_LowerArm2`, "i"), hand) : -1;
-		const adjUpper1 = upper >= 0 ? findChild(upper, new RegExp(`Adj_${tag}_UpperArm1`, "i"), fore) : -1;
-		const adjUpper2 = adjUpper1 >= 0 ? findChild(adjUpper1, new RegExp(`Adj_${tag}_UpperArm2`, "i"), fore) : -1;
-		sides.push({ side, upper, fore, hand, foreAxis, upperAxis, adjLower1, adjLower2, adjUpper1, adjUpper2 });
+		sides.push({ side, fore, hand, foreAxis, adjLower1 });
 	}
 	cache.set(hit.raw, sides);
 	return sides;
 }
 
 /**
- * Cleans elbow axial twist and distributes forearm / upper-arm twist onto VRoid sibling adjustment bones
+ * Cleans elbow axial twist and distributes forearm pronation/supination onto VRoid sibling adjustment bones
  * on `quats` (array of per-raw-bone local quaternions from `retargetPose`). Mutates and returns `quats`.
  */
 export function cleanElbowPose(hit, quats) {
@@ -75,18 +70,12 @@ export function cleanElbowPose(hit, quats) {
 			quats[s.fore] = swing;
 			quats[s.hand] = unitQ(qMul(twist, qHand));
 		}
+		// VRoid forearm skin is weighted to sibling J_Adj_*_LowerArm1 (and its child LowerArm2): rotating LowerArm1
+		// by half of the wrist's axial pronation/supination splits twist evenly between elbow and wrist with zero seam.
 		if (s.adjLower1 >= 0) {
 			const qHandNow = quats[s.hand] ?? bones[s.hand].localQuat;
 			const { twistRad: handTwist } = swingTwist(qHandNow, s.foreAxis);
-			const share1 = s.adjLower2 >= 0 ? 0.30 : 0.50;
-			quats[s.adjLower1] = unitQ(qMul(bones[s.adjLower1].localQuat, qAxisAngle(s.foreAxis, handTwist * share1)));
-			if (s.adjLower2 >= 0) quats[s.adjLower2] = unitQ(qMul(bones[s.adjLower2].localQuat, qAxisAngle(s.foreAxis, handTwist * 0.35)));
-		}
-		if (s.adjUpper1 >= 0 && s.adjUpper2 >= 0 && s.upper >= 0 && Math.hypot(...s.upperAxis) > 1e-6) {
-			const qUpper = quats[s.upper] ?? bones[s.upper].localQuat;
-			const { twistRad: upperTwist } = swingTwist(qUpper, s.upperAxis);
-			quats[s.adjUpper1] = unitQ(qMul(bones[s.adjUpper1].localQuat, qAxisAngle(s.upperAxis, -upperTwist * 0.45)));
-			quats[s.adjUpper2] = unitQ(qMul(bones[s.adjUpper2].localQuat, qAxisAngle(s.upperAxis, upperTwist * 0.45)));
+			quats[s.adjLower1] = unitQ(qMul(bones[s.adjLower1].localQuat, qAxisAngle(s.foreAxis, handTwist * 0.5)));
 		}
 	}
 	return quats;
