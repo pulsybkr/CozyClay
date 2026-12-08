@@ -15,6 +15,7 @@ import { wallBoxes } from "./focus.mjs";
 import { isWallLike } from "./set-quality.mjs";
 import { actingCharacter, bodyOf, cameraTrack, num, poseAt, shotCast } from "./shot-body.mjs";
 import { actionObjects, furnitureOf, inObject, objectAt, sidesOf } from "./action-target.mjs";
+import { ENTERS, LEAVES, unexpectedOut } from "./action-view.mjs";
 
 // The most a lens is widened (the picture's height at the subject): framing.mjs's sizes stand about 1.35 times apart, so
 // a size widened by this is still nearer itself than the next wider one.
@@ -109,21 +110,32 @@ function settle(keys, { height, offset }, ref) {
 /** The camera the Studio plays on `keys` for the shot's row, the subject named (frame -> framing or null). */
 const playing = (ctx, keys) => cameraTrack(ctx.scene, { ...ctx.row, camera: { ...(ctx.row.camera ?? {}), mode: "keys" }, cameraKeys: keys, subjectIds: [ctx.character.id] }, ctx.cast);
 
-/** What a camera shows of the subject over the samples: { head, all } shares in the picture, and the picture boxes of the head and of the marks. */
-function seen(cam, ctx) {
+/** Samples to anchor the camera on when the action says the subject enters or leaves (action-view.mjs ENTERS / LEAVES). */
+function keepRange(samples, action) {
+	const enters = ENTERS.test(String(action ?? "")), leaves = LEAVES.test(String(action ?? ""));
+	const n = samples.length, mid = Math.floor(n / 4);
+	const from = enters ? (leaves ? mid : Math.min(n - 1, Math.floor(n * 0.6))) : 0;
+	const to = leaves ? (enters ? Math.max(from + 1, n - mid) : Math.max(from + 1, Math.ceil(n * 0.4))) : n;
+	return { enters, leaves, kept: samples.slice(from, to) };
+}
+
+/** What a camera shows of the subject over `samples`: { head, all, flags } shares in the picture, and the picture boxes of the head and of the marks. */
+function seen(cam, ctx, samples = ctx.samples) {
 	let head = 0, all = 0;
-	const box = () => ({ min: { x: Infinity, y: Infinity }, max: { x: -Infinity, y: -Infinity } }), hb = box(), mb = box();
+	const flags = [], box = () => ({ min: { x: Infinity, y: Infinity }, max: { x: -Infinity, y: -Infinity } }), hb = box(), mb = box();
 	// a point grown by `r` metres of the picture round it (the whole head)
 	const grow = (b, p, r = 0) => { if (p) for (const k of ["x", "y"]) { const e = r / (p.s * (k === "x" ? ctx.aspect : 1)); b.min[k] = Math.min(b.min[k], p[k] - e); b.max[k] = Math.max(b.max[k], p[k] + e); } };
-	for (const s of ctx.samples) {
+	for (const s of samples) {
 		const c = cam(s.frame);
-		if (!c?.pos) continue;
+		if (!c?.pos) { flags.push(true); continue; }
 		const h = onPicture(c, s.head, ctx.aspect), marks = s.marks.map((p) => onPicture(c, p, ctx.aspect));
-		if (inside(h)) { head++; if (marks.every(inside)) all++; }
+		const ok = inside(h);
+		flags.push(!ok);
+		if (ok) { head++; if (marks.every(inside)) all++; }
 		grow(hb, h, HEAD_RADIUS * num(ctx.character.scale, 1)); marks.forEach((p) => grow(mb, p));
 	}
-	const n = ctx.samples.length;
-	return { head: head / n, all: all / n, hb: Number.isFinite(hb.min.x) ? hb : null, mb: Number.isFinite(mb.min.x) ? mb : null };
+	const n = samples.length;
+	return { head: head / n, all: all / n, flags, hb: Number.isFinite(hb.min.x) ? hb : null, mb: Number.isFinite(mb.min.x) ? mb : null };
 }
 
 /** The smallest shift of the picture along k that brings the head, and the marks if they can come too, inside their limits. */
@@ -143,7 +155,8 @@ function overflow(hb, mb) {
 
 /** The keys turned (pan, tilt), and their lens widened within SIZE_SLACK, until the subject stays in the picture: { keys, widened, m }. */
 function fit(keys, ctx) {
-	let current = keys, widened = 1, m = seen(playing(ctx, keys), ctx);
+	const samples = ctx.fitSamples ?? ctx.samples;
+	let current = keys, widened = 1, m = seen(playing(ctx, keys), ctx, samples);
 	for (let i = 0; i < 6 && m.hb; i++) {
 		const wider = Math.min(overflow(m.hb, m.mb), SIZE_SLACK / widened), sx = shiftFor(m.hb, m.mb, "x"), sy = shiftFor(m.hb, m.mb, "y");
 		if (wider <= 1.01 && Math.abs(sx) < 0.01 && Math.abs(sy) < 0.01) break;
@@ -153,7 +166,7 @@ function fit(keys, ctx) {
 			return { ...f, yaw: round(f.yaw - Math.atan(sx * tanV * ctx.aspect), 4), pitch: round(f.pitch + Math.atan(sy * tanV), 4), fovDeg };
 		});
 		if (wider > 1.01) widened *= wider;
-		m = seen(playing(ctx, current), ctx);
+		m = seen(playing(ctx, current), ctx, samples);
 	}
 	return { keys: current, widened, m };
 }
@@ -205,10 +218,12 @@ export function frameShotCamera(scene, { shot, row, settings = {} }) {
 		const at = ctx.samples.map((s) => objectMark(object, s.frame, cast));
 		if (ctx.samples.some((s, i) => Math.hypot(at[i][0] - s.head[0], at[i][2] - s.head[2]) < REACH_M)) ctx.samples.forEach((s, i) => s.marks.push(at[i]));
 	}
+	const { enters, leaves, kept } = keepRange(ctx.samples, shot.action);
+	ctx.fitSamples = kept;
 	// where the subject is during the shot: the middle of what is kept, the head's mean height, the way the body faces
-	const points = ctx.samples.flatMap((s) => [s.head, ...s.marks]), mid = (k) => (Math.min(...points.map((p) => p[k])) + Math.max(...points.map((p) => p[k]))) / 2;
-	const meanHead = ctx.samples.reduce((sum, s) => sum + s.head[1], 0) / ctx.samples.length;
-	const facing = Math.atan2(...["sin", "cos"].map((fn) => ctx.samples.reduce((sum, s) => sum + Math[fn](s.facing), 0))) / DEG;
+	const points = kept.flatMap((s) => [s.head, ...s.marks]), mid = (k) => (Math.min(...points.map((p) => p[k])) + Math.max(...points.map((p) => p[k]))) / 2;
+	const meanHead = kept.reduce((sum, s) => sum + s.head[1], 0) / kept.length;
+	const facing = Math.atan2(...["sin", "cos"].map((fn) => kept.reduce((sum, s) => sum + Math[fn](s.facing), 0))) / DEG;
 	const target = { x: mid(0), y: FRAMING_PIVOT_Y * num(character.scale, 1) + (body ? meanHead - standingHead(body) : 0), z: mid(2) }, ref = [target.x, meanHead, target.z];
 	// a view the plan leaves sideless ("profile", "three-quarter") keeps the side the shot's camera already films from (the axis stays)
 	const was = cameraTrack(scene, row, cast), from = was(start)?.pos, rel = from && Math.atan2(from.x - target.x, from.z - target.z) / DEG - facing;
@@ -217,5 +232,8 @@ export function frameShotCamera(scene, { shot, row, settings = {} }) {
 	const fitted = fit(build(view), ctx), blocked = blockerOf(fitted.keys, ctx);
 	if (blocked) return { blocked, other: (OTHER_SIDE[normalizeViewKey(view)] ?? []).find((v) => !blockerOf(fit(build(v), ctx).keys, ctx)) ?? null, character, size: sizeKey, view: normalizeViewKey(view) };
 	const travel = Math.max(...ctx.samples.map((s) => Math.hypot(s.head[0] - ctx.samples[0].head[0], s.head[2] - ctx.samples[0].head[2])));
-	return { keys: fitted.keys, character, size: sizeKey, view: normalizeViewKey(view), widened: fitted.widened, before: seen(was, ctx), after: fitted.m, travel, ref, facing };
+	const afterAll = enters || leaves ? seen(playing(ctx, fitted.keys), ctx, ctx.samples) : fitted.m;
+	const badOut = enters || leaves ? unexpectedOut(afterAll.flags, shot.action).length : ctx.samples.length - Math.round(afterAll.head * ctx.samples.length);
+	const effective = enters || leaves ? { head: 1 - badOut / ctx.samples.length, all: fitted.m.all } : fitted.m;
+	return { keys: fitted.keys, character, size: sizeKey, view: normalizeViewKey(view), widened: fitted.widened, before: seen(was, ctx, kept), after: afterAll, keptAfter: effective, entryExit: enters || leaves ? { enters, leaves } : null, travel, ref, facing };
 }

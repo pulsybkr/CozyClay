@@ -111,7 +111,7 @@ function createShotsDomain(appContext, initial = {}) {
     const raw = appContext.ports.read(), cameraPresetId = args.preset ?? null;
     const preset = args.preset === undefined ? null : presetFrameArgs(args.preset, raw, read(), TIMELINE_FPS);
     const plan = frameDraft({ name: 'frame_shot', args: preset?.args ?? args }, { ...raw, camera: raw.camera ?? state().camera,
-      frame: raw.view.frame, shotDocument: { shots: read() } }, { bounds: appContext.ports.bounds }); if (dry) return plan;
+      frame: raw.view.frame, shotDocument: { shots: read() } }, { bounds: appContext.ports.bounds, sampleStateAt: appContext.ports.sampleStateAt }); if (dry) return plan;
     if (preset?.namedSubjectIds?.length) plan.draft.shotDocument.shots = plan.draft.shotDocument.shots.map(shot => shot.id === plan.details.shotId ? { ...shot, subjectIds: [...preset.namedSubjectIds] } : shot);
     commitDraft(plan.draft);
     return { ...plan, affectedIds: [...plan.affectedIds, ...setPresetMetadata(cameraPresetId)] };

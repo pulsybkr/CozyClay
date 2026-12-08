@@ -40,3 +40,32 @@ export function frameSubject(subjectId, state, sensorFormats) {
   if (!state.camera || !sensorFormats[state.filmback?.sensorId] || !(state.filmback.aspectRatio > 0)) fail('TARGET_NOT_READY', 'The shot camera is not mounted yet (the editor is still loading); wait a moment and send the same frame_shot again.', { transient: true });
   return subject;
 }
+
+const ENVELOPE_SAMPLES = 9;
+
+/** Subject geometry envelope over `[shot.startFrame, shot.endFrame]` when framing a whole shot with `ports.sampleStateAt`,
+ *  else the single-frame `boxes`. Returns `{ points, spanned }` where `spanned` is true when multiple subjects or motion
+ *  across the shot widens the horizontal footprint beyond the single frame. */
+export function shotEnvelope(subjects, boxes, shot, state, ports, geometry, aabb) {
+  const single = boxes.flat(), multi = subjects.length > 1;
+  if (typeof ports?.sampleStateAt !== 'function' || !shot || !(shot.endFrame > shot.startFrame)) return { points: single, spanned: multi };
+  const start = Math.max(0, Math.round(shot.startFrame)), end = Math.min(state.frameCount - 1, Math.round(shot.endFrame));
+  if (!(end > start)) return { points: single, spanned: multi };
+  const count = Math.min(ENVELOPE_SAMPLES, end - start + 1);
+  const frames = [...new Set(Array.from({ length: count }, (_, i) => Math.round(start + ((end - start) * i) / Math.max(1, count - 1))))];
+  const ids = subjects.map(s => s.id), all = [...single];
+  let moved = false;
+  const base = aabb(single), cx0 = (base.x.min + base.x.max) / 2, cz0 = (base.z.min + base.z.max) / 2;
+  for (const f of frames) {
+    const sampled = ports.sampleStateAt(f, state);
+    if (!sampled?.characters) continue;
+    const found = ids.map(id => sampled.characters.find(c => c.id === id && !c.hidden));
+    if (found.some(c => !c)) continue;
+    const pts = found.flatMap(entry => geometry(entry, sampled, ports));
+    if (!pts.length) continue;
+    const b = aabb(pts);
+    if (Math.hypot((b.x.min + b.x.max) / 2 - cx0, (b.z.min + b.z.max) / 2 - cz0) > 0.05) moved = true;
+    all.push(...pts);
+  }
+  return moved ? { points: all, spanned: true } : { points: single, spanned: multi };
+}

@@ -28,8 +28,8 @@ const SEAT_FEET_M = 0.2; // a foot this high over a seat's base rests on it (lyi
 const DEG = 180 / Math.PI;
 const FACE_SIZES = new Set(["CU", "ECU"]);
 const OVER_SHOULDER = /\bots\b|over.the.shoulder|par-dessus l['’]épaule|amorce/i;
-const ENTERS = /\b(?:r?entr(?:e|ent))\b|\barriv|surgi|appara[iî]|débarqu|\benters?\b|\barriv(?:es?|ing)\b|comes? in/i;
-const LEAVES = /\bsort(?:ent)?\b|s[’']éloign|s[’']en va|\bquitt|\bpart(?:ent)?\b|dispara[iî]|\bleaves?\b|\bexits?\b|walks? away|goes? away/i;
+export const ENTERS = /\b(?:r?entr(?:e|ent))\b|\barriv|surgi|appara[iî]|débarqu|\benters?\b|\barriv(?:es?|ing)\b|comes? in/i;
+export const LEAVES = /\bsort(?:ent)?\b|s[’']éloign|s[’']en va|\bquitt|\bpart(?:ent)?\b|dispara[iî]|\bleaves?\b|\bexits?\b|walks? away|goes? away/i;
 const BENDS = /pench|baiss|inclin|ramass|accroupi|agenouill|à genoux|allong|couch|tomb|chut|bascul|effondr|s[’']écroul|bends?\b|bows?\b|leans?\b|kneel|crouch|lies? down|picks? up|falls?\b/i;
 // the wrist and the knuckles: the palm, which holds and leans (the fingers are a few centimetres more, inside REACH_MM)
 const HAND_POINTS = ["Hand", "HandMiddle1", "HandIndex1"].flatMap((bone) => [`Left${bone}`, `Right${bone}`]);
@@ -117,13 +117,17 @@ const share = (m, frame) => Math.round((100 * (frame - m.start)) / Math.max(1, m
 const objectName = (target) => target.rows.map((r) => `« ${r.name || r.id} »`).slice(0, 2).join(" ou ");
 const SOURCE = { plan: "accessoire déclaré par le plan", prise: "objet visé par la prise", action: "objet nommé par l'action" };
 
+/** Indices of `out` (boolean per sample) that are not a leading entrance or trailing exit declared by `action`. */
+export function unexpectedOut(out, action) {
+	let first = 0, last = out.length - 1;
+	if (ENTERS.test(String(action ?? ""))) while (first < out.length && out[first]) first++;
+	if (LEAVES.test(String(action ?? ""))) while (last >= first && out[last]) last--;
+	return out.map((flag, i) => (flag && i >= first && i <= last ? i : -1)).filter((i) => i >= 0);
+}
+
 /** The head out of the picture that counts: the measured frames out, less an entrance the action says at the start and an exit at the end. */
 function outFrames(m, action) {
-	const out = m.samples.map((s) => s.out === true);
-	let first = 0, last = out.length - 1;
-	if (ENTERS.test(action)) while (first < out.length && out[first]) first++;
-	if (LEAVES.test(action)) while (last >= first && out[last]) last--;
-	return m.samples.filter((s, i) => out[i] && i >= first && i <= last);
+	return unexpectedOut(m.samples.map((s) => s.out === true), action).map((i) => m.samples[i]);
 }
 
 /** The French lines of one measured shot: { fix, notes }. */

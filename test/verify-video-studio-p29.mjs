@@ -19,9 +19,13 @@ import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../bin/video-studio/motion-shots.mjs";
 import { bodyOf, cameraTrack, poseAt, shotCast } from "../bin/video-studio/shot-body.mjs";
+import { Vector3 } from "three";
 import { frameEpisodeShots } from "../bin/video-studio/frame-shots.mjs";
 import { createToolHandlers } from "../mcp/tool-handlers.mjs";
 import { createVideoStudioAgentTools } from "../bin/agent/video-studio-tools.mjs";
+import { frameDraft, projectSubject } from "../src/studio-agent-commands.js";
+import { validateStudioCommand } from "../src/studio-agent-protocol.js";
+import { focalMmToFov } from "../src/shot.js";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "cozyclay-video-p29-"));
 const slug = "p29-camera";
@@ -186,7 +190,79 @@ try {
 	const manual = (await new Map(createToolHandlers().map((h) => [h.name, h])).get("motion_manual").handler({})).content[0].text;
 	assert.match(manual, /call video_frame_shot \{ slug, shotId \}/, "the episode-shot manual says to frame again after moving a character");
 
-	console.log(`PASS verify-video-studio-p29 (walking head ${Math.round(seeded * 100)} % -> 100 %, sizes and views kept on 5 shots, cutaway untouched, S6/S7 told, view and height kept, wall and cabinet told, both sides, animate's camera line)`);
+	// F. Imposed view / size are written back into timeline.json (never on dry: true) so checks read the played value
+	const tlAfterS3 = JSON.parse(readFileSync(paths().timelineFile, "utf8"));
+	assert.equal(tlAfterS3.shots.find((s) => s.id === "S3").view, "profile right", "imposed view written to timeline.json");
+	const drySize = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S3", size: "medium shot", dry: true });
+	assert.equal(drySize.shots[0].size, "MS");
+	assert.equal(JSON.parse(readFileSync(paths().timelineFile, "utf8")).shots.find((s) => s.id === "S3").size, "close-up", "dry does not rewrite timeline.json");
+	const wetSize = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S3", size: "medium shot" });
+	assert.deepEqual(wetSize.shots[0].timelineUpdated, { size: "medium shot" });
+	assert.equal(JSON.parse(readFileSync(paths().timelineFile, "utf8")).shots.find((s) => s.id === "S3").size, "medium shot", "imposed size written to timeline.json");
+
+	// G. Entry/exit shots (ENTERS / LEAVES) do not nag about head leaving the picture on intentional entry/exit frames
+	const s6Scene = await lowvisSceneForShot({ slug, shotId: "S6", rootDir: tmpRoot }), who6 = s6Scene.scene.characters[0].id;
+	const longWalk = await animateEpisodeShot({ slug, shotId: "S6", rootDir: tmpRoot, spec: { [who6]: [[0, "idle", {}], [14, "walk", { to: [2.8, 0] }]] } });
+	assert.equal(longWalk.ok, true, longWalk.text);
+	const stayWarn = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S6", size: "close-up", dry: true });
+	assert.match(stayWarn.shots[0].notes?.join(" ") ?? "", /head still leaves the picture/, `non-exit long travel warns: ${JSON.stringify(stayWarn.shots[0].notes)}`);
+	const tlExit = JSON.parse(readFileSync(paths().timelineFile, "utf8"));
+	tlExit.shots.find((s) => s.id === "S6").action = "Il quitte le salon en marchant";
+	writeFileSync(paths().timelineFile, `${JSON.stringify(tlExit, null, 2)}\n`);
+	const exitOk = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S6", size: "close-up", dry: true });
+	assert.doesNotMatch(exitOk.shots[0].notes?.join(" ") ?? "", /head still leaves the picture/, `exit shot does not force 100 %: ${JSON.stringify(exitOk.shots[0].notes)}`);
+	assert.match(exitOk.shots[0].notes?.join(" ") ?? "", /Entry\/exit allowed/, "exit note reports allowed exit");
+	const enterWalk = await animateEpisodeShot({ slug, shotId: "S6", rootDir: tmpRoot, spec: { [who6]: [[0, "walk", { to: [1.5, 0] }]] } });
+	assert.equal(enterWalk.ok, true, enterWalk.text);
+	tlExit.shots.find((s) => s.id === "S6").action = "Il attend";
+	writeFileSync(paths().timelineFile, `${JSON.stringify(tlExit, null, 2)}\n`);
+	assert.match(frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S6", size: "close-up", view: "profile right", dry: true }).shots[0].notes?.join(" ") ?? "", /head still leaves the picture/, "cross-frame walk without entrance warns");
+	tlExit.shots.find((s) => s.id === "S6").action = "Il entre dans le salon et s'arrête";
+	writeFileSync(paths().timelineFile, `${JSON.stringify(tlExit, null, 2)}\n`);
+	const enterOk = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S6", size: "close-up", view: "profile right", dry: true });
+	assert.doesNotMatch(enterOk.shots[0].notes?.join(" ") ?? "", /head still leaves the picture/, `entrance shot does not force 100 %: ${JSON.stringify(enterOk.shots[0].notes)}`);
+	assert.match(enterOk.shots[0].notes?.join(" ") ?? "", /Entry\/exit allowed/, `entrance note reports allowed entrance: ${JSON.stringify(enterOk.shots[0])}`);
+
+	// H. Open Studio video_frame_shot saves live work before framing and reopens with nothing lost; Studio frameDraft uses whole-shot envelope
+	const liveCalls = [];
+	const liveDoc = JSON.parse(readFileSync(paths().projectFile, "utf8"));
+	liveDoc.scenes.scenes[0].objects.push({ ...ROW, id: "cube-live-lamp", name: "Lampe live", renderer: "cube", x: 1.5, z: 1.5, scaleX: 0.3, scaleY: 0.5, scaleZ: 0.3 });
+	let reopenedDoc = null;
+	const liveHub = {
+		command: async (name, args) => {
+			liveCalls.push(name);
+			if (name === "export_project_text") return { ok: true, text: JSON.stringify(liveDoc) };
+			if (name === "open_project_text") { reopenedDoc = JSON.parse(args.text); return { ok: true, activeSceneId: args.activeSceneId, scenes: [] }; }
+			throw new Error(`unexpected live command: ${name}`);
+		},
+	};
+	const liveTool = createVideoStudioAgentTools({ rootDir: tmpRoot, liveHub, workspaceHandle: "ws-1" }).find((t) => t.name === "video_frame_shot");
+	await liveTool.handler({ slug, shotId: "S1", dry: true });
+	assert.deepEqual(liveCalls, [], "dry mode never touches open Studio");
+	const liveRes = await liveTool.handler({ slug, shotId: "S1" });
+	assert.equal(liveRes.written, true);
+	assert.deepEqual(liveCalls, ["export_project_text", "open_project_text"], "saves before framing and reopens after");
+	assert.ok(reopenedDoc.scenes.scenes[0].objects.some((o) => o.id === "cube-live-lamp"), "unsaved live work survives video_frame_shot");
+
+	// Studio frameDraft: whole-shot envelope keeps a walking subject inside the frame from start to end
+	const charAt = (x) => ({ id: "c1", model: "proxy-figure", x, y: 0, z: 0, rot: 0, scale: 1, hidden: false });
+	const boxOf = (e) => ({ min: { x: e.x - 0.25, y: e.y, z: e.z - 0.15 }, max: { x: e.x + 0.25, y: e.y + 1.8, z: e.z + 0.15 } });
+	const cornersOf = (b) => [b.min.x, b.max.x].flatMap((x) => [b.min.y, b.max.y].flatMap((y) => [b.min.z, b.max.z].map((z) => new Vector3(x, y, z))));
+	const shotRow = { id: "shot-1", name: "Shot 1", startFrame: 0, endFrame: 47, cameraKeys: [], camera: { mode: "keys" }, subjectIds: ["c1"] };
+	const baseState = { frame: 0, frameCount: 48, characters: [charAt(0)], objects: [], shotDocument: { shots: [shotRow] }, filmback: { sensorId: "fullFrame", aspectRatio: 9 / 16 }, camera: { position: { x: 0, y: 1.5, z: 3 }, lookAt: { x: 0, y: 1.3, z: 0 }, focalMm: 35 } };
+	const sampleStateAt = (f, st) => ({ ...st, frame: f, characters: [charAt((1.4 * f) / 47)] });
+	const cmd = validateStudioCommand({ name: "frame_shot", args: { shotId: "shot-1", subjectIds: ["c1"], framing: { intent: { size: "medium shot", level: "eye", view: "front", side: "left", focalMm: 35 } } } });
+	const singleDraft = frameDraft(cmd, baseState, { bounds: ({ entity }) => boxOf(entity) });
+	const wholeDraft = frameDraft(cmd, baseState, { bounds: ({ entity }) => boxOf(entity), sampleStateAt });
+	assert.ok(Math.abs(wholeDraft.draft.camera.lookAt.x - 0.7) < 0.05, `whole-shot frameDraft aims at travel midpoint (${wholeDraft.draft.camera.lookAt.x.toFixed(2)})`);
+	assert.ok(Math.abs(singleDraft.draft.camera.lookAt.x) < 0.05, "without sampleStateAt stays at frame 0");
+	const fov = focalMmToFov(wholeDraft.draft.camera.focalMm, "fullFrame", 9 / 16);
+	for (const f of [0, 24, 47]) {
+		const proj = projectSubject(cornersOf(boxOf(charAt((1.4 * f) / 47))), wholeDraft.draft.camera, fov, 9 / 16);
+		assert.equal(proj.checks.clipped, false, `frame ${f} stays unclipped in whole-shot frameDraft`);
+	}
+
+	console.log(`PASS verify-video-studio-p29 (walking head ${Math.round(seeded * 100)} % -> 100 %, sizes and views kept on 5 shots, cutaway untouched, S6/S7 told, view/size persisted in timeline, entry/exit allowed, open-Studio save/reopen, whole-shot frameDraft)`);
 } finally {
 	rmSync(tmpRoot, { recursive: true, force: true });
 }

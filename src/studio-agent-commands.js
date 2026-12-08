@@ -10,7 +10,7 @@ import { focalMmToFov, SENSOR_FORMATS } from './shot.js';
 import { coplanarConflicts } from './coplanar-depth.js';
 import { clampWarning } from './receipt-findings.js';
 import { axisSubjects, occludersOf, sideOfAxis, framingCodes, subjectIssues, outlinePoints } from './studio-geometry-facts.js';
-import { frameSubject } from './studio-frame-subject.js'; import { subjectsCenter } from './shot-subjects.js';
+import { frameSubject, shotEnvelope } from './studio-frame-subject.js'; import { subjectsCenter } from './shot-subjects.js';
 import { StudioProtocolError, StudioSchemas, STUDIO_PATCH_KINDS, STUDIO_PATCH_DESCRIPTORS, validateStudioSchema, validateStudioIdentity, validateReceipt, freezeStudioData } from './studio-agent-protocol.js';
 import { sampleContactSheetFrames } from './studio-contact-sheet.js';
 import { attachedFrameOp, attachedPlace, parentFrameOp, writeAttached } from './studio-local-frame.js';
@@ -386,8 +386,6 @@ export function sampledFramingResult(args, scene, ports, frameCount, measured, r
 export function frameDraft(command, state, ports) {
   if (state.frameCount <= 0) fail('TARGET_NOT_READY', 'A nonempty timeline is required; installing a take with motion.compile grows it to cover the take.');
   const subjects = command.args.subjectIds.map(id => frameSubject(id, state, SENSOR_FORMATS)), subject = subjectsCenter(subjects), boxes = subjects.map(entry => geometry(entry, state, ports));
-  const points = boxes.flat(), bounds = aabb(points), height = bounds.y.max - bounds.y.min;
-  if (height <= EPS) throw new StudioProtocolError('TARGET_NOT_READY', `${subjects[0].id} has no measurable height yet (its body is still loading); wait a moment and send the same frame_shot again.`, { transient: true });
   let shot = command.args.shotId ? state.shotDocument.shots.find(s => s.id === command.args.shotId) : shotAtFrame(state.shotDocument.shots, state.frame) ?? state.shotDocument.shots.find(s => s.id === state.selectedShotId);
   const created = !shot && !state.shotDocument.shots.length && !command.args.shotId;
   if (created) shot = createShot('Shot 1', 0, state.frameCount - 1);
@@ -401,13 +399,15 @@ export function frameDraft(command, state, ports) {
   const frame = hold ? (existingKey?.frame ?? shot.startFrame) : command.args.keyAtFrame ?? state.frame;
   if (frame < shot.startFrame || frame > shot.endFrame || shot.endFrame >= state.frameCount) fail('INVALID_RANGE', 'Framing/key frame must be inside the shot range.');
   const intent = command.args.framing.intent;
+  const { points, spanned } = hold && intent ? shotEnvelope(subjects, boxes, shot, state, ports, geometry, aabb) : { points: boxes.flat(), spanned: subjects.length > 1 }, bounds = aabb(points), height = bounds.y.max - bounds.y.min;
+  if (height <= EPS) throw new StudioProtocolError('TARGET_NOT_READY', `${subjects[0].id} has no measurable height yet (its body is still loading); wait a moment and send the same frame_shot again.`, { transient: true });
   let camera = command.args.framing.exact;
   const focalMm = camera?.focalMm ?? intent.focalMm ?? state.camera.focalMm;
   const fov = focalMmToFov(focalMm, state.filmback.sensorId, state.filmback.aspectRatio);
   if (fov / DEG < 14 || fov / DEG > 90) fail('INVALID_ARGUMENT', 'Requested lens is outside the editor FOV range.');
   if (intent) {
     const lookAt = { x: (bounds.x.min + bounds.x.max) / 2, y: bounds.y.min + height * (1.3 / 1.8), z: (bounds.z.min + bounds.z.max) / 2 };
-    const width = subjects.length > 1 ? Math.hypot(bounds.x.max - bounds.x.min, bounds.z.max - bounds.z.min) : 0, distance = Math.max(height, width / state.filmback.aspectRatio) / (2 * FRAMING_FRACTIONS[intent.size] * Math.tan(fov / 2));
+    const width = spanned ? Math.hypot(bounds.x.max - bounds.x.min, bounds.z.max - bounds.z.min) : 0, distance = Math.max(height, width / state.filmback.aspectRatio) / (2 * FRAMING_FRACTIONS[intent.size] * Math.tan(fov / 2));
     const y = bounds.y.min + height * FRAMING_LEVELS[intent.level], dy = y - lookAt.y;
     if (distance * distance <= dy * dy + EPS) fail('INVALID_ARGUMENT', 'The exact lens cannot satisfy both requested size and level.');
     const horizontal = Math.sqrt(distance * distance - dy * dy);

@@ -51,19 +51,26 @@ function change(before, after) {
 }
 
 /** One scene shot framed on its subject: the row's new fields and what is told, or a status that writes nothing. */
-function sceneShot(scene, shot, row, settings) {
+function sceneShot(scene, shot, row, settings, dry, planShot = shot) {
 	const r = frameShotCamera(scene, { shot, row, settings });
 	if (r.why) return { status: "skipped", why: r.why };
-	const view = settings.view && normalizeViewKey(settings.view) !== normalizeViewKey(shot.view) ? ` The plan says view "${shot.view ?? "front"}": set it in the plan too (video_plan) if this view is meant, so the checks measure the face for it.` : "";
+	const planView = planShot?.view ?? shot.view ?? "front", planSize = planShot?.size ?? shot.size ?? "MS";
+	const viewChanged = Boolean(settings.view && normalizeViewKey(settings.view) !== normalizeViewKey(shot.view));
+	const sizeChanged = Boolean(settings.size && normalizeSizeKey(settings.size) !== normalizeSizeKey(shot.size));
+	const view = settings.view && normalizeViewKey(settings.view) !== normalizeViewKey(planView) ? ` The plan says view "${planView}": ${dry ? "set it in the plan too (video_plan)" : `updated in timeline.json to "${settings.view}"`} so the checks measure the face for it.` : "";
 	if (r.blocked) return { status: "blocked", text: `A ${isWallLike(r.blocked) ? "wall" : "piece of furniture"} ("${r.blocked.name || r.blocked.id}") stands between the camera and ${r.character.id}'s head on most of the shot: nothing written.${r.other ? ` The other side is clear: view "${r.other}".` : " Move the camera (height, offset), the object or the character."}` };
-	const notes = [];
-	if (r.after.head < 1) notes.push(`The head still leaves the picture on ${pct(1 - r.after.head)} of the shot: it travels ${r2(r.travel)} m, more than a still ${r.size} keeps; widen the size in the plan, shorten the travel, or plan a move that goes with it.`);
-	else if (r.after.all < 1) notes.push(`The hands or the action's object leave the picture on ${pct(1 - r.after.all)} of the shot (the head stays in).`);
+	const notes = [], check = r.keptAfter ?? r.after;
+	if (check.head < 1) notes.push(`The head still leaves the picture on ${pct(1 - check.head)} of the shot: it travels ${r2(r.travel)} m, more than a still ${r.size} keeps; widen the size in the plan, shorten the travel, or plan a move that goes with it.`);
+	else if (r.entryExit && r.after.head < 1) notes.push(`Entry/exit allowed by the action (${r.entryExit.enters && r.entryExit.leaves ? "entrance and exit" : r.entryExit.enters ? "entrance" : "exit"}): the head stays in the picture on 100 % of the interior of the shot (${pct(r.after.head)} overall).`);
+	else if (check.all < 1) notes.push(`The hands or the action's object leave the picture on ${pct(1 - check.all)} of the shot (the head stays in).`);
 	if (view) notes.push(view.trim());
+	if (settings.size && normalizeSizeKey(settings.size) !== normalizeSizeKey(planSize) && !dry) notes.push(`The plan size "${planSize}" was updated in timeline.json to "${settings.size}" so the checks read the played size.`);
 	const before = startCamera(scene, row);
+	const planPatch = !dry && (viewChanged || sizeChanged) ? { ...(viewChanged ? { view: settings.view } : {}), ...(sizeChanged ? { size: settings.size } : {}) } : null;
 	return {
-		status: "framed", character: r.character.id, row: { cameraKeys: r.keys, camera: { ...(row.camera ?? {}), mode: "keys" }, subjectIds: [r.character.id] },
+		status: "framed", character: r.character.id, row: { cameraKeys: r.keys, camera: { ...(row.camera ?? {}), mode: "keys" }, subjectIds: [r.character.id] }, planPatch,
 		told: { subject: r.character.id, size: r.size, view: r.view, move: shot.move ?? "static", camera: cameraOf(r.keys, r.ref, scene.stage), ...(r.widened > 1.01 ? { lensWidened: r2(r.widened) } : {}),
+			...(planPatch ? { timelineUpdated: planPatch } : {}),
 			headInPicture: { before: pct(r.before.head), after: pct(r.after.head) }, allInPicture: { before: pct(r.before.all), after: pct(r.after.all) },
 			headTravel: r2(r.travel), ...(before ? { moved: change(before, r.keys[0].framing) } : {}), ...(row.camera?.mode && row.camera.mode !== "keys" ? { replaced: `${row.camera.mode} camera` } : {}), ...(notes.length ? { notes } : {}) },
 	};
@@ -103,17 +110,21 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 	const settings = Object.fromEntries(Object.entries({ size, view, height, offset, focus }).filter(([, v]) => v !== undefined && v !== null && v !== ""));
 	if (ids.length > 1 && Object.keys(settings).length) throw new Error("size, view, height, offset and focus set one shot's camera: send them with one shotId.");
 	const state = load(slug, rootDir), report = [];
+	let timelineChanged = false;
 	for (const id of ids) {
 		const shot = state.planned.get(id), at = state.where.get(id);
 		if (!shot || !at) { report.push({ id, status: "skipped", why: shot ? "not synced into the project (video_sync_scene)" : "not in timeline.json" }); continue; }
-		const out = isFocusShot(shot) ? focusShot(at.scene, shot, at.row, settings, state.timeline.aspect || "9:16") : sceneShot(at.scene, shot, at.row, settings);
+		const planShot = (state.episode?.shots ?? []).find((s) => s.id === id) ?? shot;
+		const out = isFocusShot(shot) ? focusShot(at.scene, shot, at.row, settings, state.timeline.aspect || "9:16") : sceneShot(at.scene, shot, at.row, settings, dry, planShot);
 		if (out.row && !dry) Object.assign(at.row, out.row);
+		if (out.planPatch && !dry) { Object.assign(shot, out.planPatch); timelineChanged = true; }
 		report.push({ id, status: out.status, ...(out.why ? { why: out.why } : {}), ...(out.text ? { text: out.text } : {}), ...(out.told ?? {}) });
 	}
 	const framed = report.filter((r) => r.status === "framed").map((r) => r.id), written = framed.length > 0 && !dry;
 	if (written) {
 		const { project, paths, episode } = state;
 		writeFileSync(paths.projectFile, `${JSON.stringify(createProjectDocument({ scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout, name: project.name || episode.title || paths.slug, castStyle: project.castStyle, assets: project.assets, savedAt: Date.now(), workflow: project.workflow }), null, 2)}\n`, "utf8");
+		if (timelineChanged) writeFileSync(paths.timelineFile, `${JSON.stringify(state.timeline, null, 2)}\n`, "utf8");
 	}
 	const sameFraming = sameFramings(state, new Set(framed), (id) => (ids.length === 1 && id === ids[0] ? settings : {}));
 	const sceneId = framed.length ? state.where.get(framed[0]).scene.id : null;
