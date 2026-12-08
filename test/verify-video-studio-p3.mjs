@@ -76,7 +76,7 @@ try {
 		spec: {
 			[charKey]: [
 				[0, "turn", { to: 35 }],
-				[12, "pose", { R: [0.35, 1.55, 0.35], lean: 6 }],
+				[12, "pose", { R: [-0.3, 0.55, 0.22], lean: 6 }],
 				[sceneS2.frameCount - 1, "stand", {}],
 			],
 		},
@@ -124,7 +124,7 @@ try {
 	assert.equal(mcpScene.ok, true);
 	const mcpAnim = JSON.parse((await byName.get("video_animate_shot").handler({
 		slug: "p3-motion", shotId: "S2",
-		spec: { [charKey]: [[0, "turn", { to: -30 }], [12, "pose", { L: [-0.35, 1.55, 0.35] }], [sceneS2.frameCount - 1, "stand", {}]] },
+		spec: { [charKey]: [[0, "turn", { to: -30 }], [12, "pose", { L: [0.3, 0.55, 0.22] }], [sceneS2.frameCount - 1, "stand", {}]] },
 		rootDir: tmpRoot,
 	})).content[0].text);
 	assert.equal(mcpAnim.ok, true);
