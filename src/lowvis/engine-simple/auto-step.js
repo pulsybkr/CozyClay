@@ -11,7 +11,7 @@ import { rad } from "./math.js";
 /** Trunk hinge angle (deg) from the reach assist above which a standing character steps closer instead of bending. */
 export const STEP_INSTEAD_DEG = 30;
 const MIN_STEP_FRAMES = 12, MAX_STEP_FRAMES = 24;
-const STAND_DIST = 0.25, BODY_RADIUS = 0.18, FARTHEST = 1.2;
+const STAND_DIST = 0.25, BODY_RADIUS = 0.18, FARTHEST = 1.2, PALM_REACH = 0.095;
 const MIN_OBSTACLE_H = 0.08, MAX_OBSTACLE_Y = 1.8;
 const DEG = 180 / Math.PI;
 const r2 = v => Math.round(v * 100) / 100;
@@ -92,6 +92,15 @@ function movedBefore(spec, def, propId, frame, selfId) {
 		&& spec[other.id].some(a => a[0] <= frame && (a[1] === "carry" || a[1] === "hold" || a[1] === "place") && a[2]?.prop === propId));
 }
 
+/** Pull a palm-surface target back toward the character's shoulder by palm length so `reachHingeDeg` sees the wrist. */
+function wristFor(pt, curAt, s, isWrist) {
+	if (isWrist) return pt;
+	const dx = curAt[0] - pt[0], dy = 1.4 * s - pt[1], dz = curAt[1] - pt[2], l = Math.hypot(dx, dy, dz);
+	if (l < 1e-6) return pt;
+	const pull = Math.min(PALM_REACH * s, l * 0.5);
+	return [pt[0] + (dx / l) * pull, pt[1] + (dy / l) * pull, pt[2] + (dz / l) * pull];
+}
+
 /** Resolve world targets `[L, R]` of an upper-body action when targeting an object or world point, else null. */
 function actionTargets(verb, o, propMap, curAt, s, staleProp) {
 	const resolve = t => {
@@ -99,8 +108,8 @@ function actionTargets(verb, o, propMap, curAt, s, staleProp) {
 		if (Array.isArray(t.world) && t.world.length === 3) return t.world.slice();
 		const id = t.on ?? t.prop, p = propMap.get(id);
 		if (!p || staleProp(id)) return null;
-		if (t.on != null && Array.isArray(t.at) && t.at.length === 3) return toWorld(p, t.at);
-		return nearestOnProp(p, [curAt[0], 0.94 * s, curAt[1]]);
+		const surface = t.on != null && Array.isArray(t.at) && t.at.length === 3 ? toWorld(p, t.at) : nearestOnProp(p, [curAt[0], 0.94 * s, curAt[1]]);
+		return wristFor(surface, curAt, s, t.with === "wrist");
 	};
 	if (verb === "pose") {
 		const L = resolve(o.L ?? o.hands), R = resolve(o.R ?? o.hands);
@@ -109,7 +118,8 @@ function actionTargets(verb, o, propMap, curAt, s, staleProp) {
 	if (verb === "hold" || verb === "carry") {
 		const p = propMap.get(o.prop);
 		if (!p || staleProp(o.prop)) return null;
-		const pt = Array.isArray(o.at) && o.at.length === 3 ? toWorld(p, o.at) : nearestOnProp(p, [curAt[0], 0.94 * s, curAt[1]]);
+		const surface = Array.isArray(o.at) && o.at.length === 3 ? toWorld(p, o.at) : nearestOnProp(p, [curAt[0], 0.94 * s, curAt[1]]);
+		const pt = wristFor(surface, curAt, s, o.with === "wrist");
 		if (verb === "hold" && o.hand === "L") return [pt, null];
 		if (verb === "hold" && o.hand === "R") return [null, pt];
 		return [pt, pt];
@@ -158,10 +168,10 @@ export function withAutoSteps(spec, def) {
 			const targets = actionTargets(verb, o, propMap, curAt, s, id => movedBefore(spec, def, id, f, c.id));
 			if (!targets || bowAskedAt(sorted, f)) continue;
 
-			// Determine the active body action covering `f`: only step during a plain standing idle span!
+			// Determine the active body action covering `f`: only step during an explicit plain standing idle span!
 			const prevBody = bodyActs.findLast(b => b[0] <= f);
 			const nextBody = bodyActs.find(b => b[0] > f);
-			if (prevBody && (prevBody[1] !== "idle" || prevBody[2]?.feet || prevBody[2]?.on != null)) continue;
+			if (!prevBody || prevBody[1] !== "idle" || prevBody[2]?.feet || prevBody[2]?.on != null) continue;
 			if (bodyActs.some(b => b[0] === f && b[1] !== "idle")) continue;
 			const idleStart = prevBody ? prevBody[0] : 0;
 			// Do not collide with any previously inserted step
