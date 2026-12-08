@@ -35,7 +35,7 @@ function aimAxes(aim, B, tilt, grip) {
 /** The aim of frame f on the hand that last took a prop in one hand (U.hands[c.gripHand ?? 1]). Two plain directions
  *  blend as directions (h.aim) when no turn of a prop in that hand is known; any other pair, or a prop held in that hand
  *  alone (c.gripTurn: its turn in the hand, share.js and take.js), blends as two hand turns (h.axes). */
-export function aimOf(c, f, U, t) {
+export function aimOf(c, f, U, t, first = false, props = null) {
 	const B = c.body[f], ka = t.active(c.keys.aim, f);
 	if (!ka) return;
 	const off = ka.to === "off";
@@ -43,7 +43,9 @@ export function aimOf(c, f, U, t) {
 		const prev = t.ended(c.keys.aim, ka, f), on = prev && prev.to !== "off";
 		ka.from = (on ? prev.to : c.last.aim) ?? (off ? [0, 0, 1] : ka.to); ka.fromW = prev ? (on ? 1 : 0) : c.last.aimW ?? 0;
 	}
-	const w = EASE[ka.ease](t.prog(ka, f)), h = U.hands[c.gripHand ?? 1], grip = c.gripTurn?.[c.gripHand ?? 1];
+	const gripIdx = c.gripHand ?? 1, grip = c.gripTurn?.[gripIdx];
+	if (first && !grip && props && Object.values(props).some(p => (p.holder === c.id && p.hand != null) || (p.grips?.length === 1 && p.grips[0].c === c))) return;
+	const w = EASE[ka.ease](t.prog(ka, f)), h = U.hands[gripIdx];
 	c.cur.aimW = mix(ka.fromW, off ? 0 : 1, w);
 	if (!grip && Array.isArray(ka.from) && (off || Array.isArray(ka.to))) { c.cur.aim = off ? ka.from : mixV(ka.from, ka.to, w); h.aim = qRotate(qY(B.yaw), norm(c.cur.aim)); }
 	else { c.cur.aim = off || w < 0.5 ? ka.from : ka.to; h.axes = { a: aimAxes(ka.from, B, c.tilt, grip), b: aimAxes(off ? ka.from : ka.to, B, c.tilt, grip), w: off ? 1 : w }; }

@@ -180,7 +180,7 @@ import { bodyCarriers, buildUpper, expandRepeats, partBoxes, resolveParts, shift
 import { NOTES } from "./notes.js"; import { resolveFloor } from "./floor-place.js";
 import { aimOf, elbowsOf, ownPoint, ownReach } from "./own-body.js";
 import { carriersOf, moveRiders, propKey, ridesOf } from "./ride.js";
-import { afterFirstPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
+import { afterFirstPass, afterSecondPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
 import { reachEntry } from "./reach.js";
 import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js";
 import { placeTarget, placeWhy } from "./place.js"; import { balance, carryNear, liftKey, liftOff, liftU, massNotes, massOf } from "./load.js";
@@ -341,7 +341,7 @@ function buildOnce(written, def, carrier) {
 			return { a: arcSized(a.a, b.a, w, add(B.p, qRotate(B.q, mul(OFFSET[UPLEG[i]], c.s))), c.s), q: qSlerp(a.q, b.q, w), planted: false, to: k.to === "plant" ? null : b.a, w, key: k.f, done: prog(k, f) >= 1, self: k.to.place, ...(c.tilt ? { floor: -1e9 } : {}) };
 		}); balance(c, f, B, U, props, aux); if (c.held?.f === f) U.load = { kg: c.held.all, at: c.held.at }; // load.js: against a held mass (and in the reach assist's balance, low-reach.js)
 		const helpers = { active, prog, ended, target };
-		aimOf(c, f, U, helpers); elbowsOf(c, f, U, helpers);
+		aimOf(c, f, U, helpers, first, props); elbowsOf(c, f, U, helpers);
 		// Head: angles relative to the chest, measured from the neck (which the look does not move). With no target
 		// the gaze stays level while the chest leans (not when lying down).
 		const now = c.solved ?? c.pose, chestQ = now?.quat[J.Spine2] ?? B.q, neck = now?.pos[J.Neck] ?? add(B.p, [0, 0.46 * c.s, 0]);
@@ -416,7 +416,7 @@ function buildOnce(written, def, carrier) {
 				...U.feet.map((ft, i) => ft?.to && ft.done ? reachEntry(c, 2 + i, ft.key, ft.to, { floor: c.solved.lift[i] > 0.001 && c.solved.lift[i] }) : null),
 			], { target }));
 		}
-		moveRiders(props, f, byId, true); // riders on a body: on its joint as it ended this frame
+		afterSecondPass(props); moveRiders(props, f, byId, true); // single-hand shared grips follow pass-1 aim; riders on a body: on its joint as it ended this frame
 		for (const c of chars) { const a = c.solved.assist, down = a.drop + (a.sunk ?? 0); aux.assist[c.id].push(c.solved.low || a.back ? [a.bend, down, a.back ?? 0, c.solved.low ?? null] : [a.bend, down]); aux.aimed[c.id].push(c.U.hands.map(h => h.aimW ?? 0)); } // the reach assist's hinge and drop (and where a hand target is past the standing body's reach or the pelvis went back: how far back, low-reach.js lowBalance's low), each hand's aim weight (pi/held-rows.mjs, low-rows.mjs)
 		for (const c of chars) { otherReach(c, aux.reach[c.id].at(-1), byId, props, f, p => toBody(c.tilt, p), reachEntry); touchReach(c, aux.reach[c.id].at(-1), f, rawOf, reachEntry); } // touchReach: a place on a surface, as its thing ended the frame (hand-touch.js)
 		for (const c of chars) {
