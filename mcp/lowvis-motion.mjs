@@ -24,7 +24,8 @@ const VARIANT = "studio";
 const EPISODE = `\n\nEPISODE SHOTS (video_shot_scene, video_animate_shot)
 video_shot_scene gives a shot's scene: the set's objects as props, with the parts the Studio draws. Each video_animate_shot call sends the whole spec (and the scene when you change it).
 - An action on an object aims at the object by its id: a hand target {on: "<prop id>", at?} or {prop: "<prop id>"}, sit {on}, hold, carry, place. A point in the body frame is a mime: nothing is under the hand.
-- Stand the character within arm's reach of the object before the gesture (its at in the scene, or a walk that ends first): the engine does not step toward a target out of reach, it bends the trunk.
+- Stand the character within arm's reach of the object before the gesture (its at in the scene, or a walk that ends first): on clear floor a standing idle character auto-steps toward a target that would bend the trunk past 30 deg, otherwise the engine bends the trunk.
+- Hand poses: in pose, hand: { L?, R?: "open" | "relaxed" | "fist" | "point" } sets the visible figure's hand pose (default: fist while holding, relaxed when free).
 - Sit with sit {on: "<prop id>"}; add height where the seat is lower than the prop's top (a sofa drawn as one box).
 - hold, carry and place move a prop that is an object of the set; a prop added to the scene alone is not drawn.
 - To carry a box or bulky prop, prefer hold { prop, hand: "both" } on its sides over carry (carry spreads the hands to the full outer bounding box, flaps included); orient a held object with aim so its front/screen faces where it should.

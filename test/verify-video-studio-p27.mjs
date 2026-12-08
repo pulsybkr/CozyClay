@@ -74,11 +74,15 @@ const describe = {
 	agent: createVideoStudioAgentTools({ rootDir: root }).find((t) => t.name === "video_plan").description,
 	mcp: createToolHandlers({}).find((t) => t.name === "video_plan").description,
 };
-// a cue's "word index" (sound events, edit cues) is not a gesture
-const FINGERS = /pointe|\bindex\b|\bpoints? at\b/i;
+// Hand poses (G3: open, relaxed, fist, point) are now supported and documented; fine finger manipulation stays excluded.
 const texts = { setup, build, shoot, "agent manual": manuals.agent, "mcp manual": manuals.mcp, skill, directing, "agent video_plan": describe.agent, "mcp video_plan": describe.mcp };
-for (const [name, text] of Object.entries(texts)) expect(`${name}: no finger gesture promised`, !FINGERS.test(text.replaceAll("word index", "")), text.replaceAll("word index", "").match(FINGERS)?.[0]);
-expect("the hand is said as it is (open, or a fist)", setup.includes("La main est d'un bloc : ouverte, ou en poing") && Object.values(manuals).every((m) => m.includes("The hand is one piece (open, or a fist")));
+for (const [name, text] of Object.entries(texts)) {
+	// Never suggest fine finger gestures as a supported action without an explicit negation.
+	const stripped = text.replace(/no fine finger manipulation[^.;]*/gi, "").replace(/un geste fin des doigts[^.;]*/gi, "");
+	expect(`${name}: no fine finger manipulation promised`, !/\b(pinch(?:es|ing)?|leaf(?:s|ing)? through|type on|typing on)\b/i.test(stripped), stripped);
+}
+expect("the hand poses (relaxed, open, fist, point) are documented in setup and both manuals", setup.includes("La main a quatre poses : relâchée, ouverte, en poing") && setup.includes("pointer") && Object.values(manuals).every((m) => m.includes("The hand has four poses: relaxed, open, fist") && m.includes("point")));
+expect("fine finger manipulation is explicitly ruled out in setup, manuals, skill, and directing", setup.includes("geste fin des doigts") && Object.values(manuals).every((m) => m.includes("no fine finger manipulation")) && skill.includes("no fine finger manipulation") && directing.includes("no fine finger manipulation"));
 expect("setup: one action read in silhouette, a named seat, props", setup.includes("lisible en silhouette") && setup.includes("pas une intention") && setup.includes("s'asseoir seulement sur un siège du décor, nommé") && setup.includes('props: ["téléphone"]'));
 expect("build: the shot's props shown, arm's reach toward the camera", build.includes("[accessoires : téléphone]") && build.includes("moins de 0,5 m entre l'épaule et l'objet") && build.includes("tournés vers la caméra du plan"));
 expect("shoot: reach, target by name, key moment early and held, no torso bend", shoot.includes("moins de 0,5 m entre l'épaule et l'objet") && shoot.includes("Vise l'objet par son nom") && shoot.includes("premier tiers du plan, puis tient jusqu'à la fin") && shoot.includes("Ne compense jamais une distance par une flexion du buste"));

@@ -6,6 +6,8 @@
 // Browser-safe and node-safe: no three.js, no node:* import.
 import xBot from "../../motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { INDEX, JOINT_COUNT, qConj, qMul } from "../rig17.js";
+import { extractHandContacts } from "../../figure-arm-ik.js";
+import { extractHandPoses } from "../../figure-hands.js";
 
 export const TRACK_RIG = "x-bot-tpose";
 const BONES = xBot.bones, NAMES = BONES.map(bone => bone.name), JOINT_OF = BONES.map(bone => INDEX[bone.name] ?? -1);
@@ -36,7 +38,7 @@ export const MIDDLE_BIND = Object.fromEntries(["Left", "Right"].map(side => [sid
  * A character with a scale (clip.js) gives a track with that scale (codec.js): the unit skeleton's motion, its hips
  * divided by the scale, which the Studio plays on the character at that scale.
  */
-export function clipTrack(clip, index) {
+export function clipTrack(clip, index, { spec = null } = {}) {
 	const character = clip.characters[index], F = clip.frameCount, B = BONES.length, s = character.scale ?? 1;
 	const rot = new Float32Array(F * B * 4), hips = new Float32Array(F * 3), world = new Array(B);
 	for (let f = 0; f < F; f++) {
@@ -53,5 +55,6 @@ export function clipTrack(clip, index) {
 		}
 		for (let k = 0; k < 3; k++) hips[f * 3 + k] = character.pos[f * JOINT_COUNT * 3 + k] / s; // joint 0 is the Hips
 	}
-	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }) };
+	const contacts = extractHandContacts(clip, index, spec), handPoses = extractHandPoses(clip, index, spec);
+	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

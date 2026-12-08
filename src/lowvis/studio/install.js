@@ -23,6 +23,7 @@ import { TRACK_RIG, clipTrack } from "./take.js";
 import { attachOf, eulerXYZ, turnOnBone } from "./attach.js";
 import { scaleOf } from "./figure.js";
 import { lineSegments } from "./line-objects.js";
+import { extractPropHoldTrack } from "../../figure-hand-frames.js";
 
 /** Ids of the cast members a clip made: "lowvis-<clip character id>". */
 export const LOWVIS_ID = /^lowvis-/;
@@ -173,10 +174,11 @@ export function placeSetLater(before, id, known) {
  * turn: the clip was written over studioScene(describe, { turn: true }), so a listed object's box stands turned as the
  * object does and the clip's rotation already holds that turn (it is not added again; a turn the model changed is set).
  */
-export async function installClip(clip, run, { label = "lowvis", remove = null, existing = null, turn: turned = false, drafted = null, body: look = 1, source = null } = {}) {
+export async function installClip(clip, run, { label = "lowvis", remove = null, existing = null, turn: turned = false, drafted = null, body: look = 1, source = null, spec = null } = {}) {
 	for (const characterId of remove?.characterIds ?? []) await run("character.remove", { characterId });
 	if (remove?.objectIds?.length) await run("object.remove", { ids: remove.objectIds });
 	const objectIds = [], characterIds = [], switched = [], bodies = [], moved = [], placed = {}, lines = {}, tracks = {}, owners = {}, rides = [], attached = [], F = clip.frameCount, stop = () => ({ characterIds, objectIds, switched, placed, ok: false });
+	const charIds = clip.characters.map((figure, index) => existing?.characters?.[figure.id] ?? `lowvis-${safe(figure.id ?? index)}`);
 	for (const prop of clip.props ?? []) {
 		const known = existing?.props?.[prop.id], point = Boolean(known?.point), at = pivot(prop, 0, point), upright = Math.abs(at.quat[0]) < EPS && Math.abs(at.quat[2]) < EPS;
 		const own = turned && prop.shape !== "sphere" && !point; // the clip box is the object's own, turned as it is
@@ -222,10 +224,10 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 		const vis = prop.shown && Array.from(prop.shown).some(v => !v) ? Uint8Array.from(prop.shown) : null;
 		if (ride) rides.push({ id, ...ride, ...(known?.attach && keepsPlace(existing, clip, ride, id, known) ? { kept: true } : {}) });
 		if (!ride && (moves(prop) || (!known && !upright))) {
-			const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4);
+			const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4), owner = ownerOf(clip, prop), holdTrack = extractPropHoldTrack(clip, prop, owner, charIds);
 			for (let f = 0; f < F; f++) { const p = poseAt(f); pos.set(p.pos, f * 3); quat.set(p.quat, f * 4); }
-			tracks[id] = { pos, quat, ...(vis ? { vis } : {}) };
-			owners[id] = ownerOf(clip, prop);
+			tracks[id] = { pos, quat, ...(vis ? { vis } : {}), ...holdTrack };
+			owners[id] = owner;
 		} else if (vis) { tracks[id] = { vis }; owners[id] = ride ? ride.index : ownerOf(clip, prop); }
 	}
 	// a line: one box object per segment (line-objects.js), each on a track of the take of the character that holds it
@@ -274,7 +276,7 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 			if (!kept && !await run("object.attach", { objectId: id, characterId, bone, local })) return stop();
 			attached.push({ id, characterId, bone, joint, drift, ...(kept ? { kept: true } : {}) });
 		}
-		const raw = clipTrack(clip, index);
+		const raw = clipTrack(clip, index, { spec: spec ?? source?.spec ?? null });
 		raw.objects = Object.fromEntries(Object.entries(tracks).filter(([id]) => owners[id] === index)); // this character's take draws the props it handles
 		// the take keeps what this install puts on its bones, the clip's own place (attachedBefore of motion-kept.mjs reads it),
 		// and the id the writer gave this character (as: scene.js tells the character back under it)

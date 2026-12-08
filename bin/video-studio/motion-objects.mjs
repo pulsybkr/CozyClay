@@ -20,7 +20,7 @@ const RAD = Math.PI / 180;
  * (studioScene ids: a prop with a listed id IS that object), each with the tracks of the objects that character
  * handles; missing: the props the clip moves that are not objects of the set (a line by its id).
  */
-export async function shotTakes(clip, ids, look) {
+export async function shotTakes(clip, ids, look, spec = null) {
 	const takes = {}, made = new Map();
 	let n = 0;
 	const run = (action, args) => {
@@ -30,14 +30,14 @@ export async function shotTakes(clip, ids, look) {
 	};
 	// every listed object as one others are grouped under: installClip then keeps it on a track, never on a bone
 	const existing = { ...ids, props: Object.fromEntries(Object.entries(ids?.props ?? {}).map(([id, p]) => [id, { ...p, group: true }])) };
-	const done = await installClip(clip, run, { existing, turn: true, body: look });
+	const done = await installClip(clip, run, { existing, turn: true, body: look, spec });
 	const moving = new Set(done.moving ?? []), missing = new Set();
 	for (const [id, name] of made) if (moving.has(id)) missing.add(name.replace(/~\d+$/, ""));
 	const tracks = {};
 	clip.characters.forEach((c, i) => {
 		const studioId = ids?.characters?.[c.id];
 		const raw = studioId ? takes[studioId] : null;
-		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i)); return; }
+		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i, { spec })); return; }
 		tracks[studioId] = { ...raw, objects: Object.fromEntries(Object.entries(raw.objects ?? {}).filter(([id]) => !id.startsWith(MADE))) };
 	});
 	return { tracks, missing: [...missing] };
@@ -61,7 +61,7 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 			if (!rows.has(id)) continue;
 			const entry = per.get(id) ?? per.set(id, { frames: new Map(), spans: [] }).get(id);
 			entry.frames.set(characterId, (entry.frames.get(characterId) ?? 0) + end - start + 1);
-			entry.spans.push({ start, end, track, F: decoded.frameCount });
+			entry.spans.push({ start, end, track, F: decoded.frameCount, characterId });
 		}
 	}
 	const out = new Map();
@@ -69,13 +69,48 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 		const owner = order.reduce((best, c) => ((frames.get(c) ?? 0) > (frames.get(best) ?? 0) ? c : best), order.find(c => frames.has(c)));
 		const rest = restOf(rows.get(id)), pos = new Float32Array(totalFrames * 3), quat = new Float32Array(totalFrames * 4);
 		const shown = spans.some(s => s.track.vis), vis = shown ? new Uint8Array(totalFrames).fill(1) : null;
+		const held = spans.some(s => s.track.hand), hand = held ? new Uint8Array(totalFrames) : null;
+		const holder = held ? new Uint8Array(totalFrames) : null, holders = [], holderSlot = new Map();
 		for (let f = 0; f < totalFrames; f++) { pos.set(rest.pos, f * 3); quat.set(rest.quat, f * 4); }
-		for (const { start, end, track, F } of spans) for (let f = start; f <= end; f++) {
+		for (const { start, end, track, F, characterId } of spans.slice().sort((a, b) => a.start - b.start)) for (let f = start; f <= end; f++) {
 			const src = Math.min(F - 1, f - start);
 			if (track.pos) { pos.set(track.pos.subarray(src * 3, src * 3 + 3), f * 3); quat.set(track.quat.subarray(src * 4, src * 4 + 4), f * 4); }
 			if (vis && track.vis) vis[f] = track.vis[src];
+			if (hand) {
+				const bits = track.hand ? track.hand[src] : 0;
+				const cid = !bits ? null : track.holder ? (track.holder[src] > 0 ? track.holders?.[track.holder[src] - 1] ?? null : null) : characterId;
+				if (bits && cid) {
+					let slot = holderSlot.get(cid);
+					if (!slot) { holders.push(cid); slot = holders.length; holderSlot.set(cid, slot); }
+					hand[f] = bits;
+					holder[f] = slot;
+				} else {
+					hand[f] = 0;
+					holder[f] = 0;
+				}
+			}
 		}
-		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}) };
+		const multi = Boolean(held && holders.some(cid => cid !== owner));
+		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}), ...(multi ? { holders, holder } : {}) };
 	}
 	return out;
+}
+
+/** Stitches per-shot optional Uint8Array channels (`contacts`, `handPoses`) for `characterId` over `totalFrames`. */
+export function sceneHandChannels(hits, characterId, totalFrames, skeleton) {
+	let contacts = null, handPoses = null;
+	for (const { shotRow, data } of hits) {
+		const decoded = decodeRawTrack(data.tracks[characterId], skeleton);
+		const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
+		const endF = Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1)));
+		if (decoded.contacts) {
+			contacts ??= new Uint8Array(totalFrames);
+			for (let f = startF; f <= endF; f++) contacts[f] = decoded.contacts[Math.min(decoded.frameCount - 1, f - startF)];
+		}
+		if (decoded.handPoses) {
+			handPoses ??= new Uint8Array(totalFrames);
+			for (let f = startF; f <= endF; f++) handPoses[f] = decoded.handPoses[Math.min(decoded.frameCount - 1, f - startF)];
+		}
+	}
+	return { ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

@@ -17,7 +17,7 @@ import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { sampleFraming } from "./clip-frames.mjs";
 import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
-import { sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
+import { sceneHandChannels, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 
@@ -161,10 +161,10 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 			hips,
 			objects: objectTracks.get(character.id) ?? {},
 			...(Math.abs(scale - 1) > 1e-6 ? { scale } : {}),
+			...sceneHandChannels(hits, character.id, totalFrames, REST_SKEL),
 		});
 		character.motionTake = {
-			schema: "cozyclay.take.v3",
-			rig: TRACK_RIG,
+			schema: "cozyclay.take.v3", rig: TRACK_RIG, takeId: `${sceneId}:${character.id}`,
 			spec: {
 				schema: "cozyclay.motion-spec.v1",
 				fps: 24,
@@ -227,7 +227,7 @@ export async function animateEpisodeShot({
 	if (result.status !== "ok") return { ok: false, shotId, set: info.set, status: result.status, text: result.text ?? result.error ?? "lowvis compile rejected" };
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
-	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure));
+	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure), result.spec);
 	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing, action: info.action });
 	const shotSheetFile = result.files?.find((f) => f.endsWith("-shot.png")) ?? null;
 	if (refused.length && !accept) {

@@ -73,9 +73,16 @@ function decodeFloats(text, count, what) {
 /** RawTrack -> EncodedRawTrack (design 2.6). */
 export function encodeRawTrack(raw) {
 	const objects = {};
-	for (const [id, track] of Object.entries(raw.objects ?? {})) objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}) };
+	for (const [id, track] of Object.entries(raw.objects ?? {})) {
+		const hand = track.hand && Array.from(track.hand).some(v => v !== 0) ? toBase64(Uint8Array.from(track.hand)) : null;
+		const holders = hand && Array.isArray(track.holders) && track.holders.length && track.holder ? track.holders.slice() : null;
+		const holder = holders ? toBase64(Uint8Array.from(track.holder)) : null;
+		objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}), ...(hand ? { hand } : {}), ...(holders ? { holders, holder } : {}) };
+	}
+	const contacts = raw.contacts && Array.from(raw.contacts).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.contacts)) : null;
+	const handPoses = raw.handPoses && Array.from(raw.handPoses).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.handPoses)) : null;
 	return { schema: SCHEMA, rig: raw.rig, fps: FPS, frames: raw.frameCount, bones: raw.bones.slice(),
-		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }) };
+		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }
 
 /** EncodedRawTrack on skeleton sk -> RawTrack; throws RAW_TRACK_INVALID: <reason> when it does not fit sk. */
@@ -93,8 +100,21 @@ export function decodeRawTrack(encoded, sk) {
 		if (!plain(track) || (track.vis === undefined && track.pos === undefined)) invalid(`objects.${id} must be { pos, quat, vis? } or { vis }`);
 		const vis = track.vis === undefined ? null : fromBase64(track.vis, `objects.${id}.vis`);
 		if (vis && (vis.length !== F || vis.some(v => v > 1))) invalid(`objects.${id}.vis must be ${F} bytes of 0 or 1`);
-		objects[id] = { ...(track.pos === undefined && vis ? {} : { pos: decodeFloats(track.pos, F * 3, `objects.${id}.pos`), quat: decodeFloats(track.quat, F * 4, `objects.${id}.quat`) }), ...(vis ? { vis } : {}) };
+		const hand = track.hand === undefined ? null : fromBase64(track.hand, `objects.${id}.hand`);
+		if (hand && (hand.length !== F || hand.some(v => v > 3))) invalid(`objects.${id}.hand must be ${F} bytes of 0..3`);
+		let holders = null, holder = null;
+		if (track.holders !== undefined || track.holder !== undefined) {
+			if (!Array.isArray(track.holders) || !track.holders.length || track.holders.length > 255 || track.holders.some(s => typeof s !== "string" || !s)) invalid(`objects.${id}.holders must be a non-empty list of character ids`);
+			holder = fromBase64(track.holder, `objects.${id}.holder`);
+			if (holder.length !== F || holder.some(v => v > track.holders.length)) invalid(`objects.${id}.holder must be ${F} bytes of 0..${track.holders.length}`);
+			holders = track.holders.slice();
+		}
+		objects[id] = { ...(track.pos === undefined && vis ? {} : { pos: decodeFloats(track.pos, F * 3, `objects.${id}.pos`), quat: decodeFloats(track.quat, F * 4, `objects.${id}.quat`) }), ...(vis ? { vis } : {}), ...(hand ? { hand } : {}), ...(holders ? { holders, holder } : {}) };
 	}
+	const contacts = encoded.contacts === undefined ? null : fromBase64(encoded.contacts, "contacts");
+	if (contacts && (contacts.length !== F || contacts.some(v => v > 3))) invalid(`contacts must be ${F} bytes of 0..3`);
+	const handPoses = encoded.handPoses === undefined ? null : fromBase64(encoded.handPoses, "handPoses");
+	if (handPoses && (handPoses.length !== F || handPoses.some(v => v > 15))) invalid(`handPoses must be ${F} bytes of 0..15`);
 	return { schema: TAKE_SCHEMA, fps: FPS, frameCount: F, rig: sk.model, bones: sk.names.slice(), rot, hips, objects,
-		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }) };
+		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

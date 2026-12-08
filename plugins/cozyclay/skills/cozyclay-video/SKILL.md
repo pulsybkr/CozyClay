@@ -45,7 +45,7 @@ every shot's picture bright enough) and sends at most one
 model takes the same correction once (`· reprise par le chef`). The review starts from what the checks still flag. In
 the finish step, call `video_render_clips`, `video_subtitles` and `video_master` directly, one at a time, never inside
 `script` (it stops after 2 minutes); the step is done only when the final MP4 exists. An action the engine cannot play
-is said before animating, with the nearest one it can play (an open hand that shows, not a finger gesture); a line
+is said before animating, with the nearest one it can play (an open hand or a point, not fine finger manipulation); a line
 `Non réalisé : …` is only for a gesture that failed anyway: the director keeps it for the user.
 
 `video_check_shots { slug }` captures the open set's shots in the Studio itself at their still frame (cached for
@@ -83,7 +83,7 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
 
 ### 3. Direct Word-Cued Timeline (`video_plan`)
 - Define `sets`, `shots` (`size`, `view`, `move`, `subject`, `action`), `edit` cues (`"start"`, `"mot"`, `"mot#2"`, `"mot+6"`, `"w:12"`, `"+18"`, `"s:4.2"`, `"f:96"`, `reverse`, `look`), and `fx` (see 3a: flash, impact, shake, zoom_punch, crash_zoom, push_in, handheld, slowmo, speed_ramp, freeze, glitch, vhs on `"S2"`, `"S3+4"`), `transitions`, `grades` and `finish`.
-- **Actions that read without sound**: one action per scene shot, written as what the eye sees in silhouette ("holds his phone in front of him, sitting on the sofa", not "checks his messages"). An object it touches is named as in the set; a character sits only on a seat of the set, named. `shots[].props: ["phone"]` lists the props the hand takes or carries (short names); the set must hold an object of that name. The hand is one piece (open, or a fist on what it holds): no finger gesture, show with an open hand instead. The engine does not step toward an object out of reach: it bends the torso.
+- **Actions that read without sound**: one action per scene shot, written as what the eye sees in silhouette ("holds his phone in front of him, sitting on the sofa", not "checks his messages"). An object it touches is named as in the set; a character sits only on a seat of the set, named. `shots[].props: ["phone"]` lists the props the hand takes or carries (short names); the set must hold an object of that name. The hand has four poses: relaxed, open, fist (on what it holds), or point (index finger extended, via `pose` `hand: { L|R: "open"|"relaxed"|"fist"|"point" }`); no fine finger manipulation (typing, pinching, leafing through pages), show with an open hand or point instead. On clear floor a standing idle character auto-steps toward a target that would bend the trunk past 30°; otherwise the engine bends the torso.
 - Writes `timeline.json` and `out/shotlist.md` with pace & anti-monotony audit:
   - Target **≥ 24 cuts/min** in the opening 15 s (shots **1.5–3.5 s**).
   - Never place two consecutive segments with the exact same `set + size + view`.

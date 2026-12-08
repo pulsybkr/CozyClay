@@ -136,6 +136,20 @@ export function afterFirstPass(props, chars, f) {
 	for (const p of Object.values(props)) p.at1 = { c: p.c.slice(), q: p.q.slice() };
 }
 
+/** After the second pass: a prop held in one hand alone via grips follows that hand's final (aimed) turn and place. */
+export function afterSecondPass(props) {
+	for (const p of Object.values(props)) {
+		if (p.grips?.length !== 1 || !p.gripTurn || p.slide) continue;
+		const g = p.grips[0];
+		if (!((g.c.U?.hands?.[g.i]?.aimW ?? 0) > 0)) continue;
+		const hq = g.c.poseNow.quat[HAND[g.i]];
+		p.q = qMul(hq, p.gripTurn);
+		p.c = sub(meetPoint(g.c.poseNow, g.i, g.point, g.c.s), qRotate(p.q, g.g));
+		const z = qRotate(p.q, [0, 0, 1]);
+		p.yaw = Math.atan2(z[0], z[2]);
+	}
+}
+
 /** Second pass: each hand of c that holds a shared prop goes to its place on it (toBody: a world point into the space
  *  the pose is solved in), which its reach entry measures it against, finished on every frame of the hold; on the frame
  *  it took hold, h.took is how far it was from that place (the prop then moved to it): a fact of the entry's own.

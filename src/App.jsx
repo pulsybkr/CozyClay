@@ -4547,7 +4547,7 @@ export default function App() {
 							)}
 
 							{/* Every X Bot character draws in the launch's figure look (cube unless named), or its skin (an anime figure of the cast); its own meshes hide. Y Bots and imported rigs keep their mesh. */}
-							{characterViews.map((view) => view.model === TRACK_RIG && rigs[view.id] && (view.entry.skin ? <VroidSkin key={`${view.id}:${rigMountEpoch}`} rig={rigs[view.id]} skin={view.entry.skin} faces={view.entry.faces} mouth={view.entry.mouth} seed={view.id} scale={view.scale} shots={shots} wind={lighting.wind} springs={view.entry.springs !== false} /> : <LowvisSkin key={`${view.id}:${rigMountEpoch}`} rig={rigs[view.id]} tint={view.tint} colour={view.colour} scale={view.scale} pickId={view.pickId} />))}
+							{characterViews.map((view) => view.model === TRACK_RIG && rigs[view.id] && (view.entry.skin ? <VroidSkin key={`${view.id}:${rigMountEpoch}`} rig={rigs[view.id]} skin={view.entry.skin} clip={view.clip} faces={view.entry.faces} mouth={view.entry.mouth} seed={view.id} scale={view.scale} shots={shots} wind={lighting.wind} springs={view.entry.springs !== false} /> : <LowvisSkin key={`${view.id}:${rigMountEpoch}`} rig={rigs[view.id]} tint={view.tint} colour={view.colour} scale={view.scale} pickId={view.pickId} />))}
 							<group>
 							{characterViews.map((view) => (
 								// Always wrapped, grouped or not: giving or taking a parent

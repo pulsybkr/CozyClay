@@ -12,7 +12,12 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { subscribeToMeshScene } from "./scene-mesh-cache.js";
 import { buildImportedRig } from "./imported-rig-root.js";
-import { carryPoseOnto } from "./character-playback.js";
+import { carryPoseHands, carryPoseOnto } from "./character-playback.js";
+import { contactWeights } from "./figure-arm-ik.js";
+import { handCurlsAt } from "./figure-hands.js";
+import { registerFigureHands, worldPalmFrames } from "./figure-hand-frames.js";
+import { MIDDLE_BIND } from "./lowvis/studio/take.js";
+import { sampleAt } from "./sample-at.js";
 import { controlBones } from "./motion3/playback.js";
 import { skeletonFor } from "./motion3/rigs/index.js";
 import { applyFace, bindFace, faceWeights } from "./vrm-face.js";
@@ -30,7 +35,7 @@ globalThis.__cozySkinsShown = () => shown.size;
 const BODY = "x-bot-tpose"; // the Studio rig a skin follows (lowvis/studio/take.js TRACK_RIG)
 const CM = 0.01;
 
-export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", scale = 1, shots = null, wind = 0, springs: sway = true }) {
+export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, seed = "", scale = 1, shots = null, wind = 0, springs: sway = true }) {
 	const [loaded, setLoaded] = useState(null); // { id, scene }: a scene loaded for another asset is not this skin's
 	const assetId = skin?.rigImport?.assetId;
 	useEffect(() => (assetId ? subscribeToMeshScene(assetId, scene => setLoaded({ id: assetId, scene })) : undefined), [assetId]);
@@ -69,12 +74,37 @@ export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", sc
 		parent.add(holder);
 		shown.add(holder);
 		const names = skeletonFor(BODY).names, update = holder.updateMatrixWorld;
-		holder.updateMatrixWorld = function followBody(force) {
+		const midIdx = { Left: names.indexOf("LeftHandMiddle1"), Right: names.indexOf("RightHandMiddle1") };
+		const pPos = new THREE.Vector3(), pQuat = new THREE.Quaternion(), pScale = new THREE.Vector3();
+		const heldFromBones = quats => {
+			const out = { Left: 0, Right: 0 };
+			for (const side of ["Left", "Right"]) {
+				const q = quats[midIdx[side]], b = MIDDLE_BIND[side];
+				if (q && b) out[side] = 2 * Math.acos(Math.min(1, Math.abs(q[0] * b[0] + q[1] * b[1] + q[2] * b[2] + q[3] * b[3]))) > 0.65 ? 1 : 0;
+			}
+			return out;
+		};
+		const readPose = frame => {
 			const { bones, hips } = controlBones(rig, names);
 			const quats = bones.map(bone => (bone ? bone.quaternion.toArray() : [0, 0, 0, 1]));
-			const at = bones[hips]?.position;
-			carryPoseOnto(figure, skin.model, BODY, quats, at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0]);
+			const at = bones[hips]?.position, hp = at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0];
+			const mf = clip ? sampleAt({ frameCount: clip.frames ?? clip.frameCount, motion: clip }, null, frame).motionFrame : frame;
+			const ikWeights = clip?.contacts ? contactWeights(clip.contacts, mf) : null;
+			const handCurls = handCurlsAt(clip?.handPoses ?? null, mf, clip?.handPoses ? null : heldFromBones(quats));
+			return { quats, hp, opts: { ...(ikWeights ? { ikWeights } : {}), handCurls } };
+		};
+		const unregHands = registerFigureHands(seed, frame => {
+			const { quats, hp, opts } = readPose(frame);
+			const canonical = carryPoseHands(skin.model, BODY, quats, hp, opts);
+			if (!canonical) return null;
+			parent.updateWorldMatrix(true, false);
+			parent.matrixWorld.decompose(pPos, pQuat, pScale);
+			return worldPalmFrames(canonical, [pPos.x, pPos.y, pPos.z], [pQuat.x, pQuat.y, pQuat.z, pQuat.w], scale);
+		});
+		holder.updateMatrixWorld = function followBody(force) {
 			const frame = drawingFrame();
+			const { quats, hp, opts } = readPose(frame);
+			carryPoseOnto(figure, skin.model, BODY, quats, hp, opts);
 			applyFace(face, faceWeights(faces, frame, { seed, face: source?.userData?.vrmFace, mouth }));
 			const done = update.call(this, force);
 			// the chains turn once the body's world matrices are fresh
@@ -82,8 +112,8 @@ export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", sc
 			return done;
 		};
 		invalidate();
-		return () => { shown.delete(holder); holder.updateMatrixWorld = update; holder.remove(figure); parent.remove(holder); invalidate(); };
-	}, [rig, figure, face, springs, shots, faces, mouth, seed, scale, skin, source, invalidate]);
+		return () => { unregHands(); shown.delete(holder); holder.updateMatrixWorld = update; holder.remove(figure); parent.remove(holder); invalidate(); };
+	}, [rig, figure, clip, face, springs, shots, faces, mouth, seed, scale, skin, source, invalidate]);
 
 	useEffect(() => () => figure?.traverse(node => { if (node.isMesh) for (const material of [node.material].flat()) material?.dispose?.(); }), [figure]);
 	return null;
