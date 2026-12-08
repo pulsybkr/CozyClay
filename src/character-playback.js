@@ -14,6 +14,7 @@ import { fk } from "./motion3/compiler/skeleton.js";
 import { mul, T, quatFromMat } from "./motion3/compiler/math.js";
 import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
+import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
 
 const orders = new WeakMap(), bonesByRig = new WeakMap(), carries = new WeakMap();
 const IMPORTED = "imported:"; // the rig root's name before its model id (imported-rig-root.js)
@@ -24,7 +25,7 @@ const IMPORTED = "imported:"; // the rig root's name before its model id (import
  * its own rest as the same bone turns from its rest in `from` (R_to = R_from x T(rest_from) x rest_to). The hips keep
  * their path on the ground and drop or rise from their rest height in proportion to the two rests' hip heights.
  */
-function carryAcross(from, to, quats, hips) {
+function carryAcross(from, to, quats, hips, ikWeights = null) {
 	let carry = carries.get(to);
 	if (carry?.from !== from) {
 		const hf = from.index.Hips, ht = to.index.Hips;
@@ -38,7 +39,8 @@ function carryAcross(from, to, quats, hips) {
 		const p = to.parent[j];
 		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
 	});
-	return fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
+	const dst = fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
+	return ikWeights ? applyArmIk(from, to, src, dst, ikWeights) : dst;
 }
 
 /** The registered data of an imported model with its retarget plan (registerCastRigs builds it), else null. */
@@ -91,7 +93,8 @@ export function playTakeFrame(rig, take, frame) {
 	if (order?.bones !== take.bones || order.from !== from) orders.set(hit, order = { bones: take.bones, from, at: from.names.map(name => take.bones.indexOf(name)) });
 	const r = take.rot, h = take.hips, quats = order.at.map(b => { const i = (f * B + b) * 4; return b < 0 ? [0, 0, 0, 1] : [r[i], r[i + 1], r[i + 2], r[i + 3]]; });
 	const hips = [h[f * 3], h[f * 3 + 1], h[f * 3 + 2]];
-	writeImported(rig, hit, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips));
+	const ikWeights = !own && take.contacts ? contactWeights(take.contacts, f) : null;
+	writeImported(rig, hit, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips, ikWeights));
 }
 
 /** The canonical pose `state` ({ P, R } of the adapted rig) onto the file's own bones of `rig`. */
@@ -110,9 +113,9 @@ function writeImported(rig, hit, state) {
  * order, hips in metres) onto `rig`, the rig root of the imported `model` (a VRoid skin over that body, vroid-skin.jsx).
  * False when the model is not registered.
  */
-export function carryPoseOnto(rig, model, from, quats, hips) {
+export function carryPoseOnto(rig, model, from, quats, hips, opts = null) {
 	const hit = planFor(model);
 	if (!rig || !hit) return false;
-	writeImported(rig, hit, carryAcross(skeletonFor(from), hit.sk, quats, hips));
+	writeImported(rig, hit, carryAcross(skeletonFor(from), hit.sk, quats, hips, opts?.ikWeights ?? null));
 	return true;
 }

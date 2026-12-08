@@ -20,7 +20,7 @@ const RAD = Math.PI / 180;
  * (studioScene ids: a prop with a listed id IS that object), each with the tracks of the objects that character
  * handles; missing: the props the clip moves that are not objects of the set (a line by its id).
  */
-export async function shotTakes(clip, ids, look) {
+export async function shotTakes(clip, ids, look, spec = null) {
 	const takes = {}, made = new Map();
 	let n = 0;
 	const run = (action, args) => {
@@ -30,14 +30,14 @@ export async function shotTakes(clip, ids, look) {
 	};
 	// every listed object as one others are grouped under: installClip then keeps it on a track, never on a bone
 	const existing = { ...ids, props: Object.fromEntries(Object.entries(ids?.props ?? {}).map(([id, p]) => [id, { ...p, group: true }])) };
-	const done = await installClip(clip, run, { existing, turn: true, body: look });
+	const done = await installClip(clip, run, { existing, turn: true, body: look, spec });
 	const moving = new Set(done.moving ?? []), missing = new Set();
 	for (const [id, name] of made) if (moving.has(id)) missing.add(name.replace(/~\d+$/, ""));
 	const tracks = {};
 	clip.characters.forEach((c, i) => {
 		const studioId = ids?.characters?.[c.id];
 		const raw = studioId ? takes[studioId] : null;
-		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i)); return; }
+		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i, { spec })); return; }
 		tracks[studioId] = { ...raw, objects: Object.fromEntries(Object.entries(raw.objects ?? {}).filter(([id]) => !id.startsWith(MADE))) };
 	});
 	return { tracks, missing: [...missing] };
@@ -76,6 +76,20 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 			if (vis && track.vis) vis[f] = track.vis[src];
 		}
 		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}) };
+	}
+	return out;
+}
+
+/** Stitches per-shot hand contact masks for `characterId` over `totalFrames`, or null when no shot has contacts. */
+export function sceneContacts(hits, characterId, totalFrames, skeleton) {
+	let out = null;
+	for (const { shotRow, data } of hits) {
+		const decoded = decodeRawTrack(data.tracks[characterId], skeleton);
+		if (!decoded.contacts) continue;
+		out ??= new Uint8Array(totalFrames);
+		const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
+		const endF = Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1)));
+		for (let f = startF; f <= endF; f++) out[f] = decoded.contacts[Math.min(decoded.frameCount - 1, f - startF)];
 	}
 	return out;
 }

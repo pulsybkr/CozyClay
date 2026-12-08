@@ -173,7 +173,7 @@ export function placeSetLater(before, id, known) {
  * turn: the clip was written over studioScene(describe, { turn: true }), so a listed object's box stands turned as the
  * object does and the clip's rotation already holds that turn (it is not added again; a turn the model changed is set).
  */
-export async function installClip(clip, run, { label = "lowvis", remove = null, existing = null, turn: turned = false, drafted = null, body: look = 1, source = null } = {}) {
+export async function installClip(clip, run, { label = "lowvis", remove = null, existing = null, turn: turned = false, drafted = null, body: look = 1, source = null, spec = null } = {}) {
 	for (const characterId of remove?.characterIds ?? []) await run("character.remove", { characterId });
 	if (remove?.objectIds?.length) await run("object.remove", { ids: remove.objectIds });
 	const objectIds = [], characterIds = [], switched = [], bodies = [], moved = [], placed = {}, lines = {}, tracks = {}, owners = {}, rides = [], attached = [], F = clip.frameCount, stop = () => ({ characterIds, objectIds, switched, placed, ok: false });
@@ -274,7 +274,7 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 			if (!kept && !await run("object.attach", { objectId: id, characterId, bone, local })) return stop();
 			attached.push({ id, characterId, bone, joint, drift, ...(kept ? { kept: true } : {}) });
 		}
-		const raw = clipTrack(clip, index);
+		const raw = clipTrack(clip, index, { spec: spec ?? source?.spec ?? null });
 		raw.objects = Object.fromEntries(Object.entries(tracks).filter(([id]) => owners[id] === index)); // this character's take draws the props it handles
 		// the take keeps what this install puts on its bones, the clip's own place (attachedBefore of motion-kept.mjs reads it),
 		// and the id the writer gave this character (as: scene.js tells the character back under it)

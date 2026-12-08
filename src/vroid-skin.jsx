@@ -13,6 +13,8 @@ import * as THREE from "three";
 import { subscribeToMeshScene } from "./scene-mesh-cache.js";
 import { buildImportedRig } from "./imported-rig-root.js";
 import { carryPoseOnto } from "./character-playback.js";
+import { contactWeights } from "./figure-arm-ik.js";
+import { sampleAt } from "./sample-at.js";
 import { controlBones } from "./motion3/playback.js";
 import { skeletonFor } from "./motion3/rigs/index.js";
 import { applyFace, bindFace, faceWeights } from "./vrm-face.js";
@@ -30,7 +32,7 @@ globalThis.__cozySkinsShown = () => shown.size;
 const BODY = "x-bot-tpose"; // the Studio rig a skin follows (lowvis/studio/take.js TRACK_RIG)
 const CM = 0.01;
 
-export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", scale = 1, shots = null, wind = 0, springs: sway = true }) {
+export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, seed = "", scale = 1, shots = null, wind = 0, springs: sway = true }) {
 	const [loaded, setLoaded] = useState(null); // { id, scene }: a scene loaded for another asset is not this skin's
 	const assetId = skin?.rigImport?.assetId;
 	useEffect(() => (assetId ? subscribeToMeshScene(assetId, scene => setLoaded({ id: assetId, scene })) : undefined), [assetId]);
@@ -73,8 +75,10 @@ export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", sc
 			const { bones, hips } = controlBones(rig, names);
 			const quats = bones.map(bone => (bone ? bone.quaternion.toArray() : [0, 0, 0, 1]));
 			const at = bones[hips]?.position;
-			carryPoseOnto(figure, skin.model, BODY, quats, at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0]);
 			const frame = drawingFrame();
+			const mf = clip ? sampleAt({ frameCount: clip.frames ?? clip.frameCount, motion: clip }, null, frame).motionFrame : frame;
+			const ikWeights = clip?.contacts ? contactWeights(clip.contacts, mf) : null;
+			carryPoseOnto(figure, skin.model, BODY, quats, at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0], ikWeights ? { ikWeights } : null);
 			applyFace(face, faceWeights(faces, frame, { seed, face: source?.userData?.vrmFace, mouth }));
 			const done = update.call(this, force);
 			// the chains turn once the body's world matrices are fresh
@@ -83,7 +87,7 @@ export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", sc
 		};
 		invalidate();
 		return () => { shown.delete(holder); holder.updateMatrixWorld = update; holder.remove(figure); parent.remove(holder); invalidate(); };
-	}, [rig, figure, face, springs, shots, faces, mouth, seed, scale, skin, source, invalidate]);
+	}, [rig, figure, clip, face, springs, shots, faces, mouth, seed, scale, skin, source, invalidate]);
 
 	useEffect(() => () => figure?.traverse(node => { if (node.isMesh) for (const material of [node.material].flat()) material?.dispose?.(); }), [figure]);
 	return null;
