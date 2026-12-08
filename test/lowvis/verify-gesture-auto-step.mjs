@@ -131,4 +131,25 @@ const hipsXZ = (clip, f) => {
 	console.log("ok G4 blocked path: no step inserted through furniture");
 }
 
+// 6. Tight idle window (22 frames at scale 0.943) still steps within speed cap, while a too-short window (6 frames) refuses.
+{
+	const scene = {
+		frames: 44,
+		characters: [{ id: "a", at: [0, 0], heading: 0, scale: 0.943 }],
+		props: [
+			{ id: "counter", at: [0, 0.45, 1.38], size: [1.0, 0.9, 0.4] },
+			{ id: "cup", at: [0, 0.955, 1.2], size: [0.09, 0.11, 0.09], moves: true },
+		],
+	};
+	const okSpec = { a: [[0, "idle"], [22, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }]] };
+	const stepped = withAutoSteps(okSpec, scene);
+	assert.notEqual(stepped, okSpec, "tight 22-frame idle window at scale 0.943 still steps");
+	const { clip, aux } = buildClip(okSpec, scene);
+	assert.ok(maxHingeDeg(aux) < STEP_INSTEAD_DEG, "hinge stays under 30 deg on tight window");
+	assert.ok(hipsXZ(clip, 32)[1] > 0.45, "character stepped closer on tight window");
+	const tooShort = { a: [[0, "idle"], [6, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }]] };
+	assert.equal(withAutoSteps(tooShort, scene), tooShort, "6-frame window does not teleport");
+	console.log("ok G4 tight window: stepped cleanly on 22 frames, skipped 6-frame window");
+}
+
 console.log("PASS verify-gesture-auto-step");

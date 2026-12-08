@@ -182,8 +182,10 @@ export function withAutoSteps(spec, def) {
 			const afterDeg = reachHingeDeg(stand.at, stand.heading, targets, s);
 			if (afterDeg >= needDeg - 10) continue;
 
-			const stepFrames = Math.max(MIN_STEP_FRAMES, Math.min(MAX_STEP_FRAMES, Math.ceil((walkDist / (0.85 * s)) * 24)));
-			if (f - availStart < stepFrames) continue;
+			const avail = f - availStart;
+			const idealFrames = Math.max(MIN_STEP_FRAMES, Math.min(MAX_STEP_FRAMES, Math.ceil((walkDist / (0.85 * s)) * 24)));
+			const stepFrames = Math.min(avail, idealFrames);
+			if (stepFrames < MIN_STEP_FRAMES || walkDist / (stepFrames / 24) > 1.6 * s) continue;
 			const stepStart = f - stepFrames;
 			// Make sure no body action starts inside [stepStart, f]
 			if (nextBody && nextBody[0] <= f) continue;
