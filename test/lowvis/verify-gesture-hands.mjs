@@ -140,4 +140,67 @@ console.log("ok G3 all 4 poses (open, relaxed, fist, point) anatomically distinc
 	console.log("ok G3 rig without finger bones unaffected");
 }
 
+// 6. Release followed by another hold without explicit pose restores fist (and neighboring transitions).
+{
+	const scene = {
+		frames: 54,
+		characters: [{ id: "a", at: [0, 0], heading: 0 }],
+		props: [
+			{ id: "cup", at: [-0.2, 0.95, 0.35], size: [0.08, 0.1, 0.08], moves: true },
+			{ id: "mug", at: [0.2, 0.95, 0.35], size: [0.08, 0.1, 0.08], moves: true },
+		],
+	};
+	// 6a: hold -> release -> hold (no explicit hand key)
+	const specA = {
+		a: [
+			[0, "idle"],
+			[0, "hold", { prop: "cup", hand: "R", over: 0 }],
+			[12, "release", { prop: "cup", hand: "R" }],
+			[24, "hold", { prop: "cup", hand: "R", over: 0 }],
+		],
+	};
+	const hpA = extractHandPoses(buildClip(specA, scene).clip, 0, specA);
+	const pA = (f, side) => HAND_POSES[(hpA[f] >> (side * 2)) & 3];
+	assert.equal(pA(4, 1), "fist", "hold 1 is fist");
+	assert.equal(pA(16, 1), "relaxed", "released span is relaxed");
+	assert.equal(pA(30, 1), "fist", "hold 2 after release returns to fist (not stuck relaxed)");
+
+	// 6b: explicit point -> hold (no explicit hand) resets to fist; hold + same-frame explicit open -> open; release -> relaxed; next hold -> fist
+	const specB = {
+		a: [
+			[0, "idle"],
+			[0, "pose", { R: [-0.15, 0.25, 0.35], hand: { R: "point" }, over: 0 }],
+			[10, "hold", { prop: "cup", hand: "R", over: 0 }],
+			[20, "release", { prop: "cup", hand: "R" }],
+			[28, "hold", { prop: "cup", hand: "R", over: 0 }],
+			[28, "pose", { hand: { R: "open" }, over: 0 }],
+			[38, "release", { prop: "cup", hand: "R" }],
+			[44, "hold", { prop: "cup", hand: "R", over: 0 }],
+		],
+	};
+	const hpB = extractHandPoses(buildClip(specB, scene).clip, 0, specB);
+	const pB = (f, side) => HAND_POSES[(hpB[f] >> (side * 2)) & 3];
+	assert.equal(pB(4, 1), "point", "initial explicit point");
+	assert.equal(pB(14, 1), "fist", "hold after explicit point closes to fist");
+	assert.equal(pB(24, 1), "relaxed", "released after hold is relaxed");
+	assert.equal(pB(32, 1), "open", "same-frame explicit open wins on hold");
+	assert.equal(pB(40, 1), "relaxed", "released after explicit-open hold returns to relaxed");
+	assert.equal(pB(48, 1), "fist", "subsequent hold without explicit hand closes to fist");
+
+	// 6c: dual-hand hold: releasing right prop without explicit hand keeps left hand fist!
+	const specC = {
+		a: [
+			[0, "idle"],
+			[0, "hold", { prop: "mug", hand: "L", over: 0 }],
+			[0, "hold", { prop: "cup", hand: "R", over: 0 }],
+			[16, "release", { prop: "cup" }],
+		],
+	};
+	const hpC = extractHandPoses(buildClip(specC, scene).clip, 0, specC);
+	const pC = (f, side) => HAND_POSES[(hpC[f] >> (side * 2)) & 3];
+	assert.equal(pC(24, 1), "relaxed", "released right hand becomes relaxed");
+	assert.equal(pC(24, 0), "fist", "left hand still holding mug stays fist");
+	console.log("ok G3 hold/release/re-hold, point->hold, same-frame explicit override, and dual-hand release");
+}
+
 console.log("PASS verify-gesture-hands");

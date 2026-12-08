@@ -51,38 +51,44 @@ export function extractHandPoses(clip, index, spec = null) {
 		const grips = handGrips(clip, index);
 		for (let f = 0; f < F; f++) holds[f] = (grips.Left?.[f] ? 1 : 0) | (grips.Right?.[f] ? 2 : 0);
 	}
-	for (let f = 0; f < F; f++) {
-		const lCode = holds[f] & 1 ? POSE_CODE.fist : POSE_CODE.relaxed;
-		const rCode = holds[f] & 2 ? POSE_CODE.fist : POSE_CODE.relaxed;
-		out[f] = lCode | (rCode << 2);
-	}
+	const explicit = [new Map(), new Map()];
+	const released = [new Set(), new Set()];
+	const grabbed = [new Set(), new Set()];
 	const acts = Array.isArray(spec?.[c.id]) ? spec[c.id] : null;
 	if (acts) {
-		const keys = [[], []];
 		for (const entry of acts) {
 			if (!Array.isArray(entry)) continue;
 			const [f, verb, o = {}] = entry;
 			if (!Number.isFinite(f) || typeof verb !== "string") continue;
-			const frame = Math.max(0, Math.round(f));
+			const frame = Math.max(0, Math.min(F - 1, Math.round(f)));
 			if (verb === "pose" && o.hand !== undefined) {
 				const h = o.hand;
 				const lVal = typeof h === "string" ? h : h?.L;
 				const rVal = typeof h === "string" ? h : h?.R;
 				const lCode = parseHandPose(lVal), rCode = parseHandPose(rVal);
-				if (lCode >= 0) keys[0].push({ f: frame, code: lCode });
-				if (rCode >= 0) keys[1].push({ f: frame, code: rCode });
+				if (lCode >= 0) explicit[0].set(frame, lCode);
+				if (rCode >= 0) explicit[1].set(frame, rCode);
 			} else if (verb === "release") {
 				const sides = o.hand === "L" ? [0] : o.hand === "R" ? [1] : [0, 1];
-				for (const s of sides) keys[s].push({ f: frame, code: POSE_CODE.relaxed });
+				for (const s of sides) released[s].add(frame);
+			} else if (verb === "hold" || verb === "carry") {
+				const sides = verb === "hold" && o.hand === "L" ? [0] : verb === "hold" && o.hand === "R" ? [1] : [0, 1];
+				for (const s of sides) grabbed[s].add(frame);
 			}
 		}
-		for (let side = 0; side < 2; side++) {
-			const list = keys[side].sort((a, b) => a.f - b.f);
-			for (let i = 0; i < list.length; i++) {
-				const start = list[i].f, end = i + 1 < list.length ? Math.min(F - 1, list[i + 1].f - 1) : F - 1;
-				const shift = side * 2, clearMask = ~(3 << shift), val = list[i].code << shift;
-				for (let f = start; f <= end; f++) out[f] = (out[f] & clearMask) | val;
-			}
+	}
+	for (let side = 0; side < 2; side++) {
+		const bit = 1 << side, shift = side * 2;
+		let override = -1, explicitAt = -1, lastGrab = -1;
+		for (let f = 0; f < F; f++) {
+			const holding = Boolean(holds[f] & bit);
+			const wasHolding = f > 0 && Boolean(holds[f - 1] & bit);
+			if (grabbed[side].has(f)) { lastGrab = f; override = -1; }
+			if (released[side].has(f)) override = -1;
+			if (holding !== wasHolding && !(holding && explicitAt >= lastGrab)) override = -1;
+			if (explicit[side].has(f)) { override = explicit[side].get(f); explicitAt = f; }
+			const code = override >= 0 ? override : (holding ? POSE_CODE.fist : POSE_CODE.relaxed);
+			out[f] |= code << shift;
 		}
 	}
 	return out.some(v => v !== 0) ? out : null;
