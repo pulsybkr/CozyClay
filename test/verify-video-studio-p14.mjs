@@ -4,7 +4,7 @@
 // pass; the judge asked four pictures at a time, a 429 asked once more; the judge told what the characters look like.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assessSet } from "../bin/video-studio/set-quality.mjs";
@@ -150,6 +150,48 @@ try {
 	globalThis.fetch = realFetch;
 	delete process.env.TYPESAFE_API_KEY;
 	process.env.COZYCLAY_JUDGE = "off";
+
+	// 6. The decor check judges the wide shots only (EWS, WS, MWS, whatever the timeline writes), never a face before a wall;
+	// a decor with none is not judged (a note, no fix, judged false), and brightness is still measured on its widest shots.
+	const timelineBefore = readFileSync(paths.timelineFile, "utf8");
+	const decorOf = async (sizes, luma = "0xa0a0a0") => {
+		const tl = JSON.parse(timelineBefore);
+		tl.shots = sizes.map((size, i) => ({ ...tl.shots[i % 2], id: `S${i + 1}`, size }));
+		writeFileSync(paths.timelineFile, JSON.stringify(tl));
+		salon.shotDocument.shots = sizes.map((_, i) => ({ ...shotsOfSalon[i % 2], id: `S${i + 1}` }));
+		picture = color(luma);
+		const judgedIds = new Set();
+		process.env.TYPESAFE_API_KEY = "test";
+		delete process.env.COZYCLAY_JUDGE;
+		globalThis.fetch = async (url, init) => { for (const id of Object.keys(JSON.parse(init.body).assets)) judgedIds.add(id.split("-")[0]); return okJev(url, init); };
+		const result = await check.handler({ slug, decor: true });
+		globalThis.fetch = realFetch;
+		delete process.env.TYPESAFE_API_KEY;
+		process.env.COZYCLAY_JUDGE = "off";
+		return { result, judgedIds: [...judgedIds].sort(), file: JSON.parse(readFileSync(join(paths.outDir, "checks", "set-salon.decor.json"), "utf8")) };
+	};
+	const oneWide = await decorOf(["WS", "MCU", "CU"]);
+	assert.deepEqual(oneWide.judgedIds, ["S1"], "a wide shot and two tight ones: only the wide one goes to the judge");
+	assert.equal(oneWide.result.judged, true);
+	assert.deepEqual(oneWide.result.shots, ["S1", "S2"], "the two widest shots are still captured and measured");
+	const spelled = await decorOf(["medium-wide shot", "wide shot"]);
+	assert.deepEqual(spelled.judgedIds, ["S1", "S2"], "sizes written in full are recognised");
+	const tight = await decorOf(["MS", "CU"]);
+	assert.deepEqual(tight.judgedIds, [], "no wide shot: the decor judge is not asked");
+	assert.equal(tight.result.judged, false);
+	assert.deepEqual(tight.file.fix, [], "no fix: neither a fault nor a pass");
+	assert.ok(tight.file.notes.some((line) => line.includes("décor non jugé") && line.includes("aucun plan large")), "the record says so");
+	assert.deepEqual(tight.result.notes, tight.file.notes);
+	assert.match(tight.result.next, /Décor non jugé/);
+	assert.doesNotMatch(tight.result.next, /habité/, "no success announced");
+	assert.deepEqual(tight.result.shots, ["S1", "S2"], "brightness still measured on the widest shots");
+
+	// 7. Burnt pictures are flagged, clear readable ones are not, dark ones still are.
+	const burnt = (await decorOf(["MS", "CU"], "0xf8f8f8")).file.fix;
+	assert.ok(burnt.some((line) => line.startsWith("S1 est trop clair") && line.includes("light.intensity") && line.includes("0,7")), `burnt: ${burnt.join(" | ")}`);
+	assert.deepEqual((await decorOf(["MS", "CU"], "0xa0a0a0")).file.fix, [], "a clear, readable picture is not flagged");
+	assert.ok((await decorOf(["MS", "CU"], "0x141414")).file.fix.some((line) => line.startsWith("S1 est trop sombre")), "a dark one still is");
+	writeFileSync(paths.timelineFile, timelineBefore);
 
 	salon.shotDocument.shots = [];
 	const none = await check.handler({ slug });

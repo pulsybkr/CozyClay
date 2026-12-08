@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { readEpisode } from "../video-studio/episode.mjs";
-import { checksFile, judgeRichness, judgeStills, richnessIssues, unjudged, verdictIssues } from "../video-studio/judge.mjs";
+import { checksFile, judgeStills, verdictIssues } from "../video-studio/judge.mjs";
+import { SIZE_ORDER, checkFrames, figureLook, frameOf, judgedState, widestOf } from "../video-studio/check-stills.mjs";
 import { normalizeSizeKey } from "../video-studio/framing.mjs";
 import { declaredOpenAir, isOpenAir } from "../video-studio/open-air.mjs";
 import { exposureIssues } from "../video-studio/exposure.mjs";
@@ -32,37 +33,17 @@ function toStillSize(png, { width, height }) {
 	return execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-vf", `scale=${width}:${height}`, "-f", "image2pipe", "-vcodec", "png", "-"], { input: png, maxBuffer: 64 * 1024 * 1024 });
 }
 
-const SIZE_ORDER = ["EWS", "WS", "MWS", "MS", "MCU", "CU", "ECU"];
-const DECOR_SHOTS = 2; // the set's widest shots, the ones that show the most of the place
-
-/** What the characters are drawn as in the pictures (judge.mjs style): the cast's anime figures once dressed in them (a skin, cast-skins.mjs), the box mannequins otherwise; null when mixed or unknown. */
-function figureLook(scene) {
-	const shown = (scene.stage?.characters ?? []).filter((c) => !c.hidden);
-	if (!shown.length) return null;
-	const skinned = shown.filter((c) => c.skin).length;
-	if (skinned === shown.length) return "anime";
-	return skinned || shown.some((c) => c.rigImport) ? null : "mannequin";
-}
-
-/** judged: true, "partiel" (some shots without a verdict), or false (no judge, or no verdict at all), with the shots left unjudged. */
-function judgedState(judged) {
-	const missing = judged.available ? unjudged(judged.verdicts) : [];
-	const total = Object.keys(judged.verdicts ?? {}).length;
-	return { judged: judged.available && (!missing.length ? true : missing.length < total ? "partiel" : false), unjudged: missing };
-}
-
-/** The decor check: the set's widest shots judged for how furnished the place looks (build step). */
+/** The decor check: the set's widest shots captured, the wide ones judged for how furnished the place looks (build step); brightness on all of them. */
 async function checkDecor({ scene, rows, planned, output, capture, paths, open }) {
-	const widest = [...rows].sort((a, b) => SIZE_ORDER.indexOf(normalizeSizeKey(planned.get(a.id)?.size)) - SIZE_ORDER.indexOf(normalizeSizeKey(planned.get(b.id)?.size))).slice(0, DECOR_SHOTS);
 	const frames = [];
-	for (const row of widest) frames.push({ id: row.id, png: await capture(stillTarget({ scene, shotRow: row, shot: planned.get(row.id), output }).frame) });
-	const judged = await judgeRichness(frames, { open, look: figureLook(scene) });
-	const state = judgedState(judged);
-	const fix = [...richnessIssues(judged.verdicts, { open }), ...exposureIssues(frames)];
-	writeRecord(paths, `${scene.id}.decor`, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), ...state, verdicts: judged.verdicts, fix, notes: [] });
+	for (const row of widestOf(rows, (r) => planned.get(r.id)?.size)) frames.push(frameOf(planned.get(row.id), await capture(stillTarget({ scene, shotRow: row, shot: planned.get(row.id), output }).frame)));
+	const verdict = await checkFrames(frames, { decor: true, open, look: figureLook(scene) });
+	const { judged, unjudged, verdicts, fix, notes } = verdict;
+	writeRecord(paths, `${scene.id}.decor`, { at: new Date().toISOString(), sceneId: scene.id, shots: frames.map((f) => f.id), judged, unjudged, verdicts, fix, notes });
 	return {
-		ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), ...state, issues: fix,
-		next: !judged.available && !fix.length ? "Juge indisponible : vérifie le décor avec une capture." : fix.length ? "Enrichis (ou éclaire, s'il est trop sombre) le décor là où ces plans regardent, puis relance video_check_shots { decor: true } (un plan « non jugé » se relance tel quel)." : "Le décor paraît habité sur ses plans les plus larges.",
+		ok: true, sceneId: scene.id, shots: frames.map((f) => f.id), judged, unjudged, issues: fix, notes,
+		next: verdict.noWide && !fix.length ? "Décor non jugé : aucun plan large (très large, large ou moyen-large) dans ce décor ; ce n'est ni un défaut ni un succès. Ajoute un plan large si le lieu doit être contrôlé, sinon passe à la suite."
+			: !verdict.available && !fix.length ? "Juge indisponible : vérifie le décor avec une capture." : fix.length ? "Enrichis (ou éclaire, s'il est trop sombre ou brûlé) le décor là où ces plans regardent, puis relance video_check_shots { decor: true } (un plan « non jugé » se relance tel quel)." : "Le décor paraît habité sur ses plans les plus larges.",
 	};
 }
 

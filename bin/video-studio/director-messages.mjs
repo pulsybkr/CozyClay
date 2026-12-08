@@ -20,6 +20,15 @@ const header = (label) => `[Réalisateur · ${label}]`;
 const GESTURES = "Le moteur d'animation sait faire : marcher vers un point, se tourner, regarder quelqu'un ou quelque chose, s'asseoir sur un vrai siège et se relever, pointer, saluer, prendre un objet rigide posé à portée, le tenir, le poser, le tendre à quelqu'un. Il ne sait pas : plier ou déplier un tissu, manipuler un objet collé à un autre (biscuits dans un bol), des gestes fins des doigts, deux manipulations d'objets dans le même plan.";
 const bibleLine = (bible) => (bible ? `\nBible de l'épisode (à respecter : apparence des personnages, style, palette) : ${bible}\n` : "\n");
 const KEEP_STUDIO = "N'utilise pas video_dress_set, video_sync_scene ni video_animate_shot : tout se fait dans le Studio ouvert. Si une commande répond STALE_SCENE ou STALE_TARGET, arrête-toi et dis-le, sans chercher à rouvrir le projet.";
+// A shot's planned move is made with camera keys: a rail of two close marks (laid to hold a camera or creep slowly) stays
+// still on screen, and the render's move restore (move-restore.mjs) can only guess what it should have been.
+const PLANNED_MOVES = "   Le mouvement prévu de chaque plan (son move, sauf static) se fait avec des clés de caméra : une clé à la première image du plan (celle que pose frame_shot), une seconde à sa dernière image qui fait ce mouvement : plus près du sujet pour push ou creep, plus loin pour pull, tournée autour de lui pour orbit ou swing (frame_shot { shotId, subjectIds, keyAtFrame: <dernière image> } pour un plan de scène, patch_elements shot.cameraKeys pour un plan de coupe). Le mouvement doit se voir à l'image : la distance au sujet change d'au moins 15 % pour un push ou un pull (7 % pour un creep), un orbit tourne d'environ 20°. Réserve shot.setCameraRail à un vrai travelling, une caméra qui parcourt plus d'un mètre ; jamais un rail de quelques centimètres pour tenir la caméra ou pour une poussée lente : à l'image, il reste fixe.";
+/** The camera step's move lines: the plan's rule, then the lively moves (cameraMovesMessage's lines, without its opening
+ * line, which asks for a rail per shot). */
+function movesGuide(shots) {
+	const lively = cameraMovesMessage(shots).split("\n").slice(1).join("\n");
+	return `${PLANNED_MOVES}${lively ? `\n   Les mouvements vifs voulus :\n${lively}` : ""}`;
+}
 
 function shotLine(shot, { frames = false } = {}) {
 	const range = frames ? `images ${shot.start}–${shot.end} (${sec(shot.start)}–${sec(shot.end + 1)} s), ` : `${sec(shot.end - shot.start + 1)} s, `;
@@ -73,19 +82,19 @@ Termine par video_save_project { slug: "${slug}" }.`;
 }
 
 export function shootMessage({ slug, set, k, n, shots, frameCount, bible, actsNote = "", motionNote = "" }) {
-	const particles = effectsMessage(shots), moves = cameraMovesMessage(shots);
+	const particles = effectsMessage(shots), moves = movesGuide(shots);
 	const acting = shots.some(isCharacterShot), withCast = shots.filter(isCharacterShot);
 	const motion = acting ? `1. Anime-le en un seul appel à l'outil motion, sur toute sa durée (${frameCount} images à 24 fps, ${sec(frameCount)} s), avec les personnages là où ils sont et les objets du décor ; chaque personnage y porte son nom de la bible (« Noé », pas « person1 ») :
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${motionNote}
 ${PROPS_FIRST}
    Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, ouvrir la porte). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES} Si une action du plan dépasse ces limites, joue sa version la plus proche que le moteur sait faire plutôt que de l'abandonner. Les plans de coupe (sans personnage) ne demandent aucun geste : le moteur les laisse. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. Si un geste demandé n'a pas pu être fait (une assise, une prise d'objet), écris-le dans ta réponse finale, ligne « Non réalisé : … ».${particles ? `\n${particles}` : ""}` : `${NO_MOTION}
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${particles ? `\n${particles}` : ""}`;
-	const camera = acting ? `2. Cadre ensuite chaque plan de scène (${withCast.map((shot) => shot.id).join(", ")}) sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.${moves ? `\n${moves}` : ""}` : "2. Contrôle les caméras des plans de ce décor, une par une.";
+	const camera = acting ? `2. Cadre ensuite chaque plan de scène (${withCast.map((shot) => shot.id).join(", ")}) sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur.\n${moves}` : `2. Contrôle les caméras des plans de ce décor, une par une.\n${moves}`;
 	const broll = brollCameras(shots);
 	return `${header(`décor ${k}/${n} · animation et caméras`)} Décor « ${set.name} » : commence par run_action scene.switch { sceneId: "${set.sceneId}" }. Le décor est construit : ne le modifie pas.${bibleLine(bible)}
 ${motion}
 ${camera}${broll ? `\n${broll}` : ""}
-3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides (un plan de coupe est jugé sur son focus). Il mesure aussi ce que chaque caméra voit vraiment : un plan large ou moyen qui regarde surtout un mur nu ou du vide est signalé avec les coordonnées de la zone. Habille cette zone là où la caméra regarde (asset_library_search puis import, ou déplace un meuble contre ce mur), et ferme le décor de ce côté si on voit au-delà ; recadre seulement si l'habillage ne suffit pas. Corrige-les avec frame_shot (plans de scène) ou shot.setCameraRail (plans de coupe) et relance-le jusqu'à ce qu'il passe.
+3. Lance video_check_shots { slug: "${slug}" } : il capture chaque plan et signale ceux qu'un corps au premier plan masque, coupés, vus de dos ou vides (un plan de coupe est jugé sur son focus). Il mesure aussi ce que chaque caméra voit vraiment : un plan large ou moyen qui regarde surtout un mur nu ou du vide est signalé avec les coordonnées de la zone. Habille cette zone là où la caméra regarde (asset_library_search puis import, ou déplace un meuble contre ce mur), et ferme le décor de ce côté si on voit au-delà ; recadre seulement si l'habillage ne suffit pas. Corrige-les avec frame_shot (plans de scène) ou patch_elements shot.cameraKeys (plans de coupe), en gardant le mouvement prévu du plan, et relance-le jusqu'à ce qu'il passe.
 ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;
 }

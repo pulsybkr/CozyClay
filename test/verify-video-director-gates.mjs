@@ -2,7 +2,7 @@
 // The director's checks that hold: (1) a planned camera move a reframe left still is given back at render time, in memory
 // only, and its old still clip is not served again; (2) a planned particle with no emitter in the set is a shoot defect;
 // (3) the finish wants a music track (or sound.music === false) and a fresh, passing video_mixcheck, and the master warns
-// when the mix fails; (4) the finish gets two correction turns; (5) the VRoid service is asked again, a creation never
+// when the mix fails; (4) the finish and the build get two correction turns; (5) the VRoid service is asked again, a creation never
 // twice, and a service away is said at setup; (6) the director's last word is a report on disk and a sentence naming it.
 // No real service: mock voice, mock clips, a fake fetch and a fake Modal runner.
 import assert from "node:assert/strict";
@@ -157,6 +157,27 @@ try {
 		assert.ok(/redonnés au rendu[\s\S]*S1/.test(text), "the moves given back at render time");
 		assert.ok(done.summary.includes(report) && done.summary.includes("non corrigé") && done.summary.includes("1 mouvement"), done.summary);
 		assert.deepEqual(nextDirectorStep({ slug, rootDir: tmpRoot }).summary, done.summary, "a done director answers the same sentence");
+	}
+
+	// 4b. The build gets two correction turns too: the decor check never ran, so the defect stays through every turn.
+	{
+		const other = startDirector({ rootDir: tmpRoot, idea: "decor", slug: "gates-build", mp4: false }).slug;
+		const st = readDirector({ slug: other, rootDir: tmpRoot });
+		const p = episodePaths(other, { rootDir: tmpRoot });
+		writeFileSync(p.timelineFile, readFileSync(paths.timelineFile));
+		mkdirSync(join(p.dir, "out"), { recursive: true });
+		copyFileSync(paths.projectFile, p.projectFile);
+		Object.assign(st, { steps: [{ id: "setup", kind: "setup" }, { id: "build:salon", kind: "build", set: "salon" }, { id: "shoot:salon", kind: "shoot", set: "salon" }], index: 1, pending: { id: "build:salon", fixes: 0, sentAt: new Date(Date.now() - 1000).toISOString() } });
+		writeDirector(st, tmpRoot);
+		const first = nextDirectorStep({ slug: other, rootDir: tmpRoot });
+		assert.equal(first.step?.fix, true, "first correction for the build");
+		assert.ok(first.step.message.includes("decor: true"), "the unrun decor check is the defect sent");
+		const second = nextDirectorStep({ slug: other, rootDir: tmpRoot });
+		assert.equal(second.step?.fix, true, "second correction for the build");
+		const next = nextDirectorStep({ slug: other, rootDir: tmpRoot });
+		assert.equal(next.step?.id, "shoot:salon", "then the next step arrives");
+		assert.equal(next.step.fix, false);
+		assert.ok(readDirector({ slug: other, rootDir: tmpRoot }).notes.some((note) => note.step === "build:salon" && note.issues.some((i) => i.includes("decor: true"))), "what stayed unmet is noted");
 	}
 
 	// 6b. The unjudged shots of a set's last check reach the report.

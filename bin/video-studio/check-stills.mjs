@@ -10,8 +10,17 @@ import { isFocusShot } from "./shot-kind.mjs";
 import { judgeRichness, judgeStills, richnessIssues, unjudged, verdictIssues } from "./judge.mjs";
 import { stillTarget } from "./stills.mjs";
 
-const SIZE_ORDER = ["EWS", "WS", "MWS", "MS", "MCU", "CU", "ECU"];
+export const SIZE_ORDER = ["EWS", "WS", "MWS", "MS", "MCU", "CU", "ECU"];
 const DECOR_SHOTS = 2; // the set's widest shots, the ones that show the most of the place
+const WIDE_SIZES = ["EWS", "WS", "MWS"]; // the only sizes that show a place: a medium or closer shot is a face before a wall, which no furniture can fix
+
+/** The set's widest items (DECOR_SHOTS of them, whatever their size): the ones the decor check takes pictures of. */
+export function widestOf(items, sizeOf) {
+	return [...items].sort((a, b) => SIZE_ORDER.indexOf(normalizeSizeKey(sizeOf(a))) - SIZE_ORDER.indexOf(normalizeSizeKey(sizeOf(b)))).slice(0, DECOR_SHOTS);
+}
+
+/** A frame for the checks: the capture, its normalised size (the decor judge takes the wide ones only), a focus for a broll or insert shot. */
+export const frameOf = (shot, png) => ({ id: shot.id, png, size: normalizeSizeKey(shot.size), ...(!isFocusShot(shot) ? {} : { focus: shot.focus || "the place" }) });
 
 /** The project scene a planned shot is drawn in (as video_stills finds it: id, set-<id>, name, else the first). */
 function sceneOf(scenes, set) {
@@ -44,7 +53,7 @@ export function setsToCheck({ timeline, scenes, set = null, decor = false }) {
 	return [...bySet.values()].map((entry) => ({
 		...entry,
 		open: isOpenAir(entry.scene, { open: declaredOpenAir(timeline.sets?.[entry.setId]) }),
-		shots: decor ? [...entry.shots].sort((a, b) => SIZE_ORDER.indexOf(normalizeSizeKey(a.shot.size)) - SIZE_ORDER.indexOf(normalizeSizeKey(b.shot.size))).slice(0, DECOR_SHOTS) : entry.shots,
+		shots: decor ? widestOf(entry.shots, (s) => s.shot.size) : entry.shots,
 	}));
 }
 
@@ -71,30 +80,34 @@ export function stillLines({ slug, scene, states }) {
 }
 
 /** judged: true, "partiel" (some shots without a verdict), or false (no judge, or no verdict at all), with the shots left unjudged. */
-function judgedState(judged) {
+export function judgedState(judged) {
 	const missing = judged.available ? unjudged(judged.verdicts) : [];
 	const total = Object.keys(judged.verdicts ?? {}).length;
 	return { judged: judged.available && (!missing.length ? true : missing.length < total ? "partiel" : false), unjudged: missing };
 }
 
 /**
- * The verdict on one set's pictures: [{ id, png, focus? }] -> { judged, unjudged, model, verdicts, fix, notes, available }.
- * decor: how furnished the place looks (open: an open-air place); else each shot's framing. Brightness either way.
+ * The verdict on one set's pictures: [{ id, png, size?, focus? }] -> { judged, unjudged, model, verdicts, fix, notes, available, noWide }.
+ * decor: how furnished the place looks, judged on the wide shots only (open: an open-air place); a decor with none is
+ * not judged (a note, no fix, noWide: true); else each shot's framing. Brightness on every frame either way.
  * judge: { env, fetchImpl, pauseMs } for judge.mjs; measure: exposure.mjs's luma measure (tests).
  */
 export async function checkFrames(frames, { decor = false, open = false, look = null, judge = {}, measure } = {}) {
-	if (!frames.length) return { judged: false, unjudged: [], model: null, verdicts: {}, fix: [], notes: [], available: false };
-	const judged = decor ? await judgeRichness(frames, { ...judge, open, look }) : await judgeStills(frames, { ...judge, look });
+	if (!frames.length) return { judged: false, unjudged: [], model: null, verdicts: {}, fix: [], notes: [], available: false, noWide: false };
+	const bright = () => exposureIssues(frames, measure ? { measure } : {}); // every picture's brightness, measured (no judge needed)
+	const wide = decor ? frames.filter((f) => WIDE_SIZES.includes(f.size)) : frames;
+	if (decor && !wide.length) {
+		const note = `décor non jugé : aucun plan large dans ce décor (plans : ${frames.map((f) => `${f.id} ${f.size}`).join(", ")}) ; un plan moyen ou rapproché montre un visage devant un mur, pas le lieu : ajoute un plan large (très large, large ou moyen-large) si le lieu doit paraître habité`;
+		return { judged: false, unjudged: [], model: null, verdicts: {}, fix: bright(), notes: [note], available: false, noWide: true };
+	}
+	const judged = decor ? await judgeRichness(wide, { ...judge, open, look }) : await judgeStills(wide, { ...judge, look });
 	const { fix, notes } = decor ? { fix: richnessIssues(judged.verdicts, { open }), notes: [] } : verdictIssues(judged.verdicts);
-	fix.push(...exposureIssues(frames, measure ? { measure } : {})); // every picture's brightness, measured (no judge needed)
-	return { ...judgedState(judged), model: judged.model ?? null, verdicts: judged.verdicts, fix, notes, available: judged.available };
+	fix.push(...bright());
+	return { ...judgedState(judged), model: judged.model ?? null, verdicts: judged.verdicts, fix, notes, available: judged.available, noWide: false };
 }
 
-/** A frame for the judge: a B-roll or insert shot is judged on its focus. */
-export const frameOf = (shot, png) => ({ id: shot.id, png, ...(!isFocusShot(shot) ? {} : { focus: shot.focus || "the place" }) });
-
-/** What to do next on the MCP surface, from every checked set's outcome. */
-export function nextStep({ decor, fixCount, unjudgedIds, stillFix, available }) {
+/** What to do next on the MCP surface, from every checked set's outcome (noWide: no set had a wide shot to judge). */
+export function nextStep({ decor, fixCount, unjudgedIds, stillFix, available, noWide = false }) {
 	const again = `video_check_shots${decor ? " { decor: true }" : ""}`;
 	const stills = stillFix ? "Les images manquantes ou périmées d'abord : lance video_stills comme indiqué. " : "";
 	if (fixCount > unjudgedIds.length + stillFix) {
@@ -104,6 +117,7 @@ export function nextStep({ decor, fixCount, unjudgedIds, stillFix, available }) 
 		return `${stills}Corrige ces plans : ${how} ; puis video_stills et ${again}${unjudgedIds.length ? " (les plans « non jugé » seront jugés à nouveau)" : ""}. Corrige jusqu'à ce qu'il passe.`;
 	}
 	if (stillFix) return `${stills}Puis relance ${again} ; corrige jusqu'à ce qu'il passe.`;
+	if (noWide) return "Décor non jugé : aucun plan large (très large, large ou moyen-large) dans ce décor ; ce n'est ni un défaut ni un succès. Ajoute un plan large si le lieu doit être contrôlé, sinon passe à la suite.";
 	if (unjudgedIds.length) return `Le juge n'a pas répondu pour ${unjudgedIds.join(", ")} : ces plans ne sont pas validés ; relance ${again}.`;
 	if (!available) return "Juge indisponible (pas de TYPESAFE_API_KEY) : seule la luminosité a été mesurée ; regarde les plans avec video_storyboard { attachImage: true }.";
 	return decor ? "Le décor paraît habité sur ses plans les plus larges." : "Les plans contrôlés passent le contrôle.";

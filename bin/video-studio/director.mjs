@@ -19,9 +19,10 @@ import { buildMessage, finishMessage, fixMessage, reviewMessage, setupMessage, s
 import { actsContext, ensureEpisodeLength, motionBlocksNote } from "./director-long.mjs";
 import { normalizeLength } from "./length.mjs";
 
-// The correction turns a step gets before what stays unmet goes to notes (the one place they are set): the shoot frames
-// the cameras and then dresses what they see; the finish mixes, checks the mix and exports. Other steps: one.
-const FIX_TURNS = { shoot: 2, finish: 2 };
+// The correction turns a step gets before what stays unmet goes to notes (the one place they are set): the build makes
+// a set that is not bare; the shoot frames the cameras and then dresses what they see; the finish mixes, checks the mix
+// and exports. Other steps: one.
+const FIX_TURNS = { build: 2, shoot: 2, finish: 2 };
 const maxFixes = (step) => FIX_TURNS[step.kind] ?? 1;
 // A tab that has not asked for its next step for this long has let its lane go (closed tab): another may take it.
 export const LANE_LEASE_MS = 30 * 60_000;

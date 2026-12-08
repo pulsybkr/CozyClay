@@ -60,7 +60,8 @@ export function normalizeViewKey(raw) {
 	return Object.hasOwn(VIEW_ANGLES, compact) ? compact : "front";
 }
 
-function lookAngles(pos, target) {
+/** The yaw and pitch (radians) that aim a camera at `pos` on `target`: yaw = atan2(-dx, -dz), the Studio's convention. */
+export function lookAngles(pos, target) {
 	const dx = target.x - pos.x;
 	const dy = target.y - pos.y;
 	const dz = target.z - pos.z;
@@ -93,8 +94,11 @@ function firstHit(a, b, boxes) {
  * The camera placer of a shot: makeFraming(wantDist, azOffsetDeg, yDelta, fovDelta) stands the camera wantDist from `aim` on
  * the floor at azRad + azOffsetDeg, baseY + yDelta high, aimed at `aim`, with a fovDeg + fovDelta lens. A wall of
  * `obstacles` between the aim and that spot, or within WALL_GAP behind it, brings the camera in front of it with a wider lens.
+ * slope: the camera's height above the aim per metre it stands off on the floor; given, the camera moves along its line of
+ * sight (aim.y + slope * distance + yDelta high) instead of at baseY + yDelta: a camera that looks down on its subject
+ * more than across (an insert seen from above) comes closer by coming down, where a floor dolly would barely move it.
  */
-export function framingMaker({ aim, azRad, baseY, fovDeg, obstacles = [] }) {
+export function framingMaker({ aim, azRad, baseY, fovDeg, obstacles = [], slope = null }) {
 	return (wantDist, azOffsetDeg, yDelta, fovDelta = 0) => {
 		const a = azRad + (azOffsetDeg * Math.PI) / 180;
 		const probe = wantDist + WALL_GAP;
@@ -106,7 +110,7 @@ export function framingMaker({ aim, azRad, baseY, fovDeg, obstacles = [] }) {
 		const fov = dist < wantDist ? Math.min(80, (2 * Math.atan(Math.tan((wantFov * Math.PI) / 360) * (wantDist / dist)) * 180) / Math.PI) : wantFov;
 		const pos = {
 			x: Number((aim.x + Math.sin(a) * dist).toFixed(3)),
-			y: Number(Math.max(0.3, baseY + yDelta).toFixed(3)),
+			y: Number(Math.max(0.3, (slope === null ? baseY : aim.y + slope * dist) + yDelta).toFixed(3)),
 			z: Number((aim.z + Math.cos(a) * dist).toFixed(3)),
 		};
 		const { yaw, pitch } = lookAngles(pos, aim);

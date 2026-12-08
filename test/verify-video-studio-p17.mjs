@@ -134,6 +134,50 @@ try {
 	globalThis.fetch = realFetch;
 	delete process.env.TYPESAFE_API_KEY;
 
+	// 7 bis. The decor check judges the wide shots only (EWS, WS, MWS, whatever the timeline writes), never a face before a
+	// wall; a decor with none is not judged (a note, no fix, judged false), brightness still measured on its widest stills.
+	const salonShots = timeline.shots.filter((s) => s.set === "salon"), otherShots = timeline.shots.filter((s) => s.set !== "salon"), salonRows = salon().shotDocument.shots;
+	const decorOf = async (sizes, luma = "0xa0a0a0") => {
+		timeline.shots = [...sizes.map((size, i) => ({ ...salonShots[i % 2], id: `D${i + 1}`, size })), ...otherShots];
+		writeFileSync(paths.timelineFile, JSON.stringify(timeline));
+		const doc = project();
+		doc.scenes.scenes.find((scene) => scene.id === "set-salon").shotDocument.shots = sizes.map((_, i) => ({ ...salonRows[i % 2], id: `D${i + 1}` }));
+		writeFileSync(paths.projectFile, JSON.stringify(doc));
+		sizes.forEach((_, i) => drawStill(`D${i + 1}`, color(luma)));
+		const judgedIds = new Set();
+		process.env.TYPESAFE_API_KEY = "test";
+		delete process.env.COZYCLAY_JUDGE;
+		globalThis.fetch = async (url, init) => {
+			for (const id of Object.keys(JSON.parse(init.body).assets)) judgedIds.add(id.split("-")[0]);
+			return { ok: true, status: 200, json: async () => ({ model: "jev-test", answers: { richness: { score: 3 }, bare: { noul: 0.1 } } }) };
+		};
+		const result = answer(await call("video_check_shots", { slug, set: "salon", decor: true }));
+		globalThis.fetch = realFetch;
+		delete process.env.TYPESAFE_API_KEY;
+		process.env.COZYCLAY_JUDGE = "off";
+		return { result, judgedIds: [...judgedIds].sort(), file: record("set-salon.decor") };
+	};
+	const oneWide = await decorOf(["WS", "MCU", "CU"]);
+	assert.deepEqual(oneWide.judgedIds, ["D1"], "a wide shot and two tight ones: only the wide one goes to the judge");
+	assert.deepEqual(oneWide.result.shots, ["D1", "D2"], "the two widest stills are still measured");
+	const spelled = await decorOf(["medium-wide shot", "wide shot"]);
+	assert.deepEqual(spelled.judgedIds, ["D1", "D2"], "sizes written in full are recognised");
+	const tight = await decorOf(["MS", "CU"]);
+	assert.deepEqual(tight.judgedIds, [], "no wide shot: the decor judge is not asked");
+	assert.equal(tight.result.judged, false);
+	assert.deepEqual(tight.file.fix, [], "no fix: neither a fault nor a pass");
+	assert.ok(tight.file.notes.some((line) => line.includes("décor non jugé") && line.includes("aucun plan large")), "the record says so");
+	assert.deepEqual(tight.result.notes, tight.file.notes);
+	assert.match(tight.result.next, /Décor non jugé/);
+	assert.doesNotMatch(tight.result.next, /habité/, "no success announced");
+	assert.deepEqual(tight.result.sets[0].shots, ["D1", "D2"]);
+
+	// 7 ter. Burnt pictures are flagged, clear readable ones are not, dark ones still are.
+	const burnt = (await decorOf(["MS", "CU"], "0xf8f8f8")).file.fix;
+	assert.ok(burnt.some((line) => line.startsWith("D1 est trop clair") && line.includes("light.intensity") && line.includes("0,7")), `burnt: ${burnt.join(" | ")}`);
+	assert.deepEqual((await decorOf(["MS", "CU"], "0xa0a0a0")).file.fix, [], "a clear, readable picture is not flagged");
+	assert.ok((await decorOf(["MS", "CU"], "0x141414")).file.fix.some((line) => line.startsWith("D1 est trop sombre")), "a dark one still is");
+
 	// 8. video_cast against a fake VRoid service: browse, make a figure (put on the project's « Léo »), images opt-out.
 	process.env.COZYCLAY_VROID_URL = "http://vroid.test";
 	const { bytes: vrm } = buildUe5Glb();

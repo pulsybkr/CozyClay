@@ -111,7 +111,10 @@ try {
 	const buildFix = nextDirectorStep({ slug, rootDir: tmpRoot });
 	assert.equal(buildFix.step.fix, true);
 	assert.ok(buildFix.step.message.includes("objets") && buildFix.step.message.includes("decor: true"), "the decor check was not run");
-	// 3c. The worker's correction fell short: the chef's model takes it once, in the same conversation.
+	const buildFix2 = nextDirectorStep({ slug, rootDir: tmpRoot });
+	assert.equal(buildFix2.step.fix, true, "the build gets a second correction");
+	assert.ok(buildFix2.step.message.includes("objets") && buildFix2.step.message.includes("decor: true"));
+	// 3c. The worker's corrections fell short: the chef's model takes it once, in the same conversation.
 	const chef = nextDirectorStep({ slug, rootDir: tmpRoot });
 	assert.equal(chef.step.id, "build:salon");
 	assert.ok(chef.step.label.includes("reprise par le chef") && chef.step.fix && chef.step.fresh === false);

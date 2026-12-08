@@ -44,7 +44,7 @@ async function checkSet({ entry, paths, manifest, slug, decor }) {
 	const record = { at: new Date().toISOString(), sceneId: entry.scene.id, shots: frames.map((f) => f.id), judged: verdict.judged, unjudged: verdict.unjudged, ...(decor ? {} : { model: verdict.model }), verdicts: verdict.verdicts, fix, notes: verdict.notes };
 	mkdirSync(join(paths.outDir, "checks"), { recursive: true });
 	writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, "utf8");
-	return { sceneId: entry.scene.id, set: entry.setId, shots: record.shots, judged: verdict.judged, unjudged: verdict.unjudged, issues: fix, notes: verdict.notes, checksFile: file, stillFix: stills.length, available: verdict.available };
+	return { sceneId: entry.scene.id, set: entry.setId, shots: record.shots, judged: verdict.judged, unjudged: verdict.unjudged, issues: fix, notes: verdict.notes, checksFile: file, stillFix: stills.length, available: verdict.available, noWide: verdict.noWide };
 }
 
 /** true when every set was judged in full, false when none was, "partiel" otherwise. */
@@ -70,8 +70,8 @@ async function checkShots({ slug, set, decor, rootDir }) {
 	return {
 		ok: checked > 0, ...(checked ? {} : { reason: "no_stills" }), slug: paths.slug, decor,
 		shots: results.flatMap((r) => r.shots), judged: overall(results.map((r) => r.judged)), unjudged: unjudgedShots, issues, notes: results.flatMap((r) => r.notes),
-		sets: results.map(({ stillFix: _s, available: _a, ...r }) => r),
-		next: nextStep({ decor, fixCount: issues.length, unjudgedIds: unjudgedShots.map((m) => m.id), stillFix: results.reduce((n, r) => n + r.stillFix, 0), available: results.some((r) => r.available) }),
+		sets: results.map(({ stillFix: _s, available: _a, noWide: _n, ...r }) => r),
+		next: nextStep({ decor, fixCount: issues.length, unjudgedIds: unjudgedShots.map((m) => m.id), stillFix: results.reduce((n, r) => n + r.stillFix, 0), available: results.some((r) => r.available), noWide: results.every((r) => r.noWide) }),
 	};
 }
 

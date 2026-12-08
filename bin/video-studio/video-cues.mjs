@@ -31,7 +31,7 @@ const moveKey = (move) => String(move || "").toLowerCase().replace(/[^a-z0-9]/g,
 export function cameraMovesMessage(shots) {
 	const lines = shots.filter((shot) => MOVE_HINTS[moveKey(shot.move)]).map((shot) => `   - ${shot.id} (${shot.move}) : ${MOVE_HINTS[moveKey(shot.move)]}.`);
 	if (!lines.length) return "";
-	return `   Mouvements de caméra voulus (un seul rail par plan : shot.setCameraRail avec 2 à 4 repères, jamais une clé toutes les quelques images) :\n${lines.join("\n")}`;
+	return `   Mouvements de caméra voulus (deux clés par plan, une au début et une à la fin, jamais une clé toutes les quelques images ; un rail seulement pour un travelling de plus d'un mètre) :\n${lines.join("\n")}`;
 }
 
 const PRESET_NOTE = {
