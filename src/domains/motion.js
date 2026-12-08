@@ -41,7 +41,7 @@ import { rangePinObjectMatrixAt } from "../range-pin-object-transform.js";
 import { PLACEMENT_TRACK, placementRows } from "../motion/placement-keys.js"; import { createPoseKeys } from "./motion/pose-keys.js";
 import { ensureRangePinState, overlappingRangePin, rangePinConflictFrames, rangePinOverlapMessage, sameRangePinPreview } from "./motion/motion-range-pin-rules.js"; import { bakeFixIsland } from "./motion/fix-islands.js";
 
-import { takeSource, normalizeTakeSource, compileTakeSource, renderTakeEdit } from "./motion/take-source.js"; import { applyBaked } from "../motion3/take-baked.js"; import { convertBandKeys } from "../motion/fix-keys.js";
+import { takeSource, normalizeTakeSource, compileTakeSource, renderTakeEdit, restoredTakeKey } from "./motion/take-source.js"; import { applyBaked } from "../motion3/take-baked.js"; import { convertBandKeys } from "../motion/fix-keys.js";
 import { characterName } from "../character-name.js";
 import { sameMotionIntent, emptyMotionLayer, encodeMotionKeys, decodeMotionKeys, cloneRangePin, encodeRangePins, decodeRangePins, encodeRangePinResiduals, decodeRangePinResiduals } from "./motion/motion-intent-codec.js";
 // Plain intent owns take identities and JSON keys. Decoded buffers and rig
@@ -64,7 +64,7 @@ export function createMotionDomain(appContext, characters) {
 		return { resourceId, frames: take.frames, fps: take.fps, prompt: take.prompt ?? '', studioTakeId: take.studioTakeId ?? resourceId, ...(source ? { source } : {}), ...(take.edit ? { edit: take.edit } : {}), ...(take.baked ? { baked: take.baked } : {}) };
 	}
 	const restoredTake = (id, { takeId, edit, baked, ...source }) => snapshotTake({ schema: source.schema, frames: Math.round(source.spec.frames), fps: 24,
-		prompt: source.spec.label ?? '', studioTakeId: takeId, edit, baked }, `restore:${id}:${takeId ?? 'take-v3'}`, source, false);
+		prompt: source.spec.label ?? '', studioTakeId: takeId ?? `restore:${id}:take-v3`, edit, baked }, restoredTakeKey(id, { takeId, ...source }), source, false);
 	const normalize = rows => rows.map(row => ({ ...emptyMotionLayer(row.id), ...row,
 		take: snapshotTake(row.take), fullTake: snapshotTake(row.fullTake ?? row.take),
 		ikKeys: convertBandKeys(row.ikKeys ?? [], (row.take?.frames ?? Infinity) - 1), ikPins: row.ikPins ?? [], ikPinResiduals: row.ikPinResiduals ?? [], committedIkEdits: row.committedIkEdits ?? [] }));

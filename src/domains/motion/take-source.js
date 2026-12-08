@@ -47,6 +47,16 @@ export function normalizeTakeSource(value) {
 		...(normalizeBaked(value.baked) ? { baked: normalizeBaked(value.baked) } : {}) }); // hand fixes merged into the take (take-baked.js)
 }
 
+/** The cache key of a take restored from a saved source for character `id`: its content's digest with the take id, so
+ *  two scenes whose character shares an id never share a cached take, even with no take id (stitched before takeIds) or
+ *  the same one (a scene saved by the Studio keeps "restore:<id>:take-v3"). The same content is the same key. */
+export function restoredTakeKey(id, { takeId, edit, baked, ...source }) {
+	const text = JSON.stringify([source.rig, source.scale ?? null, source.spec, source.placement]);
+	let h = 0x811c9dc5; // FNV-1a, 32 bits
+	for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+	return `restore:${id}:${takeId ?? "take-v3"}:${(h >>> 0).toString(36)}`;
+}
+
 /** What a scene saves for a motion layer's take descriptor: its source, take id and timing edit (take-edit.js), or null. */
 export const savedTakeSource = descriptor => descriptor?.source ? { ...descriptor.source, takeId: descriptor.studioTakeId, ...(descriptor.edit ? { edit: descriptor.edit } : {}), ...(descriptor.baked ? { baked: descriptor.baked } : {}) } : null;
 
