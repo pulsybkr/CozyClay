@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+// G4: automatic step before a gesture whose hand target would hinge the trunk past 30 deg.
+// Verifies:
+//  1. Target at 1.2 m on clear floor: character automatically steps closer before the gesture, reach-assist trunk hinge
+//     stays under 30 deg, and compile-tool reports no `inside:` collision row.
+//  2. A spec that explicitly asks to bow (`bow: 35`) is left completely unchanged (no step inserted).
+//  3. A seated character (`sit`) is never moved.
+//  4. A character whose spec fixes its feet/place (`idle { feet }`) is never moved.
+//  5. An obstacle blocking the path prevents stepping through furniture (`pathClear` false, no step inserted).
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
+import { pathClear, STEP_INSTEAD_DEG, withAutoSteps } from "../../src/lowvis/engine-simple/auto-step.js";
+import { createCompileTool } from "../../src/lowvis/pi/compile-tool.mjs";
+import { INDEX as J, JOINT_COUNT } from "../../src/lowvis/rig17.js";
+
+const DEG = 180 / Math.PI;
+const maxHingeDeg = aux => Math.max(...aux.assist.a.map(r => r[0] * DEG));
+const hipsXZ = (clip, f) => {
+	const c = clip.characters[0], o = (f * JOINT_COUNT + J.Hips) * 3;
+	return [c.pos[o], c.pos[o + 2]];
+};
+
+// 1. Target at 1.2 m on a clear floor: character steps forward, trunk hinge stays under 30 deg, and no `inside:` row.
+{
+	const scene = {
+		frames: 48,
+		characters: [{ id: "a", at: [0, 0], heading: 0 }],
+		props: [
+			{ id: "counter", at: [0, 0.45, 1.38], size: [0.8, 0.9, 0.4] },
+			{ id: "cup", at: [0, 0.95, 1.2], size: [0.08, 0.1, 0.08], moves: true },
+		],
+	};
+	const spec = {
+		a: [
+			[0, "idle"],
+			[24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }],
+		],
+	};
+	const stepped = withAutoSteps(spec, scene);
+	assert.notEqual(stepped, spec, "auto-step inserted a walk for 1.2 m target");
+	const { clip, aux } = buildClip(spec, scene);
+	const hinge = maxHingeDeg(aux);
+	const [hx, hz] = hipsXZ(clip, 34);
+	assert.ok(hz > 0.45, `expected character to step forward toward z=1.2, hips at [${hx.toFixed(2)}, ${hz.toFixed(2)}]`);
+	assert.ok(hinge < STEP_INSTEAD_DEG, `expected trunk hinge < ${STEP_INSTEAD_DEG} deg after auto-step, got ${hinge.toFixed(1)} deg`);
+	// Verify via compile-tool that no `inside:` row is produced
+	const outDir = mkdtempSync(join(tmpdir(), "g4-step-"));
+	const tool = createCompileTool({ name: "g4-step", outDir, clipFile: join(outDir, "clip.json"), variant: "studio" });
+	const res = await tool.call({ scene, spec });
+	assert.equal(res.status, "ok");
+	const insideRows = res.rows.filter(r => r.key.startsWith("inside:"));
+	assert.equal(insideRows.length, 0, `unexpected inside rows after auto-step: ${JSON.stringify(insideRows)}`);
+	console.log(`ok G4 1.2 m target: stepped to z=${hz.toFixed(2)} m, max hinge ${hinge.toFixed(1)} deg (< 30 deg), 0 inside rows`);
+}
+
+// 2. Spec asking to bow (`bow: 35`) is unchanged (no step inserted).
+{
+	const scene = {
+		frames: 48,
+		characters: [{ id: "a", at: [0, 0], heading: 0 }],
+		props: [{ id: "cup", at: [0, 0.85, 1.2], size: [0.08, 0.1, 0.08] }],
+	};
+	const spec = {
+		a: [
+			[0, "idle"],
+			[24, "pose", { R: { on: "cup", at: [0, 0, 0] }, bow: 35, over: 10 }],
+		],
+	};
+	assert.equal(withAutoSteps(spec, scene), spec, "spec with bow is untouched");
+	console.log("ok G4 bow spec: unchanged (no auto-step)");
+}
+
+// 3. Seated character (`sit`) is never moved.
+{
+	const scene = {
+		frames: 48,
+		characters: [{ id: "a", at: [0, 0], heading: 0 }],
+		props: [
+			{ id: "sofa", at: [0, 0.225, -0.2], size: [1.6, 0.45, 0.8] },
+			{ id: "cup", at: [0, 0.85, 1.2], size: [0.08, 0.1, 0.08] },
+		],
+	};
+	const spec = {
+		a: [
+			[0, "sit", { on: "sofa", height: 0.45, over: 0 }],
+			[24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }],
+		],
+	};
+	assert.equal(withAutoSteps(spec, scene), spec, "seated character is never moved");
+	console.log("ok G4 seated character: unchanged (never moved)");
+}
+
+// 4. Character whose spec fixes its place (`idle` with explicit `feet`) is never moved.
+{
+	const scene = {
+		frames: 48,
+		characters: [{ id: "a", at: [0, 0], heading: 0 }],
+		props: [{ id: "cup", at: [0, 0.85, 1.2], size: [0.08, 0.1, 0.08] }],
+	};
+	const spec = {
+		a: [
+			[0, "idle", { feet: { L: [0.12, 0.1], R: [-0.12, -0.1] } }],
+			[24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }],
+		],
+	};
+	assert.equal(withAutoSteps(spec, scene), spec, "character with fixed feet is never moved");
+	console.log("ok G4 fixed-feet character: unchanged");
+}
+
+// 5. Furniture obstacle blocking the path: pathClear is false and no step is inserted through the obstacle.
+{
+	const scene = {
+		frames: 48,
+		characters: [{ id: "a", at: [0, 0], heading: 0 }],
+		props: [
+			{ id: "barrier", at: [0, 0.5, 0.5], size: [2.0, 1.0, 0.3] },
+			{ id: "cup", at: [0, 0.85, 1.2], size: [0.08, 0.1, 0.08] },
+		],
+	};
+	assert.equal(pathClear([0, 0], [0, 0.85], scene.props, 1), false, "pathClear detects solid furniture barrier");
+	const spec = {
+		a: [
+			[0, "idle"],
+			[24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }],
+		],
+	};
+	assert.equal(withAutoSteps(spec, scene), spec, "blocked path inserts no step through furniture");
+	console.log("ok G4 blocked path: no step inserted through furniture");
+}
+
+console.log("PASS verify-gesture-auto-step");

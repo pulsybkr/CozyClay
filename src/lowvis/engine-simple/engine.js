@@ -182,7 +182,7 @@ import { aimOf, elbowsOf, ownPoint, ownReach } from "./own-body.js";
 import { carriersOf, moveRiders, propKey, ridesOf } from "./ride.js";
 import { afterFirstPass, afterSecondPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
 import { reachEntry } from "./reach.js";
-import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js";
+import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js"; import { withAutoSteps } from "./auto-step.js";
 import { placeTarget, placeWhy } from "./place.js"; import { balance, carryNear, liftKey, liftOff, liftU, massNotes, massOf } from "./load.js";
 import { flowAdd, handsMoved, heldSwing, startHand, startScalar, swungBefore, travelSpans } from "./flow.js";
 import { LINES, isLine, lineLines, lineMiddle, lineProblems, linesOut, makeLines, solveLines, splitLines } from "./line.js"; import { handTouch, keepPlace, keyTouch, meetPoints, toBody, touchLog, touchNotes, touchReach } from "./hand-touch.js";
@@ -195,7 +195,7 @@ const HAND = [J.LeftHand, J.RightHand], UPLEG = [J.LeftUpLeg, J.RightUpLeg];
  *  aux.reach[characterId][frame] = [L hand, R hand, L foot, R foot], each null or { key, d }: d metres between the limb
  *  and the target the action of frame `key` gave it, on the frames after that action's blend has ended. A spec with a
  *  body on a prop that moves is built again with that body carried (carry.js; aux.carried where the two do not settle). */
-export function buildClip(written, def = DEMOS[written.demo]) { def = splitLines(def); return keepSteps(() => carriedBuild(written, def, (w, d, car) => planHolds(() => buildOnce(w, d, car)), bodyCarriers(written, def))); } // planHolds: hand-hold.js; keepSteps: line-memo.js
+export function buildClip(written, def = DEMOS[written.demo]) { def = splitLines(def); written = withAutoSteps(written, def); return keepSteps(() => carriedBuild(written, def, (w, d, car) => planHolds(() => buildOnce(w, d, car)), bodyCarriers(written, def))); } // planHolds: hand-hold.js; keepSteps: line-memo.js
 function buildOnce(written, def, carrier) {
 	const repeat = expandRepeats(written, def.frames), spec = resolveFloor(resolveParts(repeat.spec, def), def); // a place on a drawn part as the prop's own (parts.js), a floor target on a prop as [x, z] (floor-place.js)
 	const F = def.frames, clip = createClip({ demo: spec.demo, engine: "simple", frameCount: F });
