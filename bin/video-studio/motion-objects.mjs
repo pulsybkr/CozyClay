@@ -43,6 +43,19 @@ export async function shotTakes(clip, ids, look, spec = null) {
 	return { tracks, missing: [...missing] };
 }
 
+/** Fills each frame `covered` (a Uint8Array) leaves out from the nearest covered frame, copy(to, from): the last covered
+ *  frame before it, else (back) the first after it. A frame no compiled shot covers (a cutaway or an insert nobody
+ *  animates) keeps what the body or object did next to it, not a rest pose. Nothing covered: nothing done. */
+export function holdGaps(covered, copy, back = true) {
+	const first = covered.indexOf(1);
+	if (first < 0) return;
+	for (let f = 0, last = -1; f < covered.length; f++) {
+		if (covered[f]) last = f;
+		else if (last >= 0) copy(f, last);
+		else if (back) copy(f, first);
+	}
+}
+
 /** A set object's place as a take's object track holds it: its base pivot and its turn (the Studio's XYZ degrees). */
 const restOf = row => ({ pos: [Number(row.x) || 0, Number(row.y) || 0, Number(row.z) || 0], quat: qMul(qMul(qAxisAngle([1, 0, 0], (Number(row.rotX) || 0) * RAD), qAxisAngle([0, 1, 0], (Number(row.rot) || 0) * RAD)), qAxisAngle([0, 0, 1], (Number(row.rotZ) || 0) * RAD)) });
 
@@ -70,10 +83,11 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 		const rest = restOf(rows.get(id)), pos = new Float32Array(totalFrames * 3), quat = new Float32Array(totalFrames * 4);
 		const shown = spans.some(s => s.track.vis), vis = shown ? new Uint8Array(totalFrames).fill(1) : null;
 		const held = spans.some(s => s.track.hand), hand = held ? new Uint8Array(totalFrames) : null;
-		const holder = held ? new Uint8Array(totalFrames) : null, holders = [], holderSlot = new Map();
+		const holder = held ? new Uint8Array(totalFrames) : null, holders = [], holderSlot = new Map(), covered = new Uint8Array(totalFrames);
 		for (let f = 0; f < totalFrames; f++) { pos.set(rest.pos, f * 3); quat.set(rest.quat, f * 4); }
 		for (const { start, end, track, F, characterId } of spans.slice().sort((a, b) => a.start - b.start)) for (let f = start; f <= end; f++) {
 			const src = Math.min(F - 1, f - start);
+			covered[f] = 1;
 			if (track.pos) { pos.set(track.pos.subarray(src * 3, src * 3 + 3), f * 3); quat.set(track.quat.subarray(src * 4, src * 4 + 4), f * 4); }
 			if (vis && track.vis) vis[f] = track.vis[src];
 			if (hand) {
@@ -90,6 +104,8 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 				}
 			}
 		}
+		// after a shot that moved it, the object stays where that shot left it (in the hand that held it); before, the set's place
+		holdGaps(covered, (to, from) => { pos.copyWithin(to * 3, from * 3, from * 3 + 3); quat.copyWithin(to * 4, from * 4, from * 4 + 4); if (hand) { hand[to] = hand[from]; holder[to] = holder[from]; } }, false);
 		const multi = Boolean(held && holders.some(cid => cid !== owner));
 		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}), ...(multi ? { holders, holder } : {}) };
 	}
@@ -99,10 +115,12 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 /** Stitches per-shot optional Uint8Array channels (`contacts`, `handPoses`) for `characterId` over `totalFrames`. */
 export function sceneHandChannels(hits, characterId, totalFrames, skeleton) {
 	let contacts = null, handPoses = null;
+	const covered = new Uint8Array(totalFrames);
 	for (const { shotRow, data } of hits) {
 		const decoded = decodeRawTrack(data.tracks[characterId], skeleton);
 		const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
 		const endF = Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1)));
+		covered.fill(1, startF, endF + 1);
 		if (decoded.contacts) {
 			contacts ??= new Uint8Array(totalFrames);
 			for (let f = startF; f <= endF; f++) contacts[f] = decoded.contacts[Math.min(decoded.frameCount - 1, f - startF)];
@@ -112,5 +130,6 @@ export function sceneHandChannels(hits, characterId, totalFrames, skeleton) {
 			for (let f = startF; f <= endF; f++) handPoses[f] = decoded.handPoses[Math.min(decoded.frameCount - 1, f - startF)];
 		}
 	}
+	holdGaps(covered, (to, from) => { if (contacts) contacts[to] = contacts[from]; if (handPoses) handPoses[to] = handPoses[from]; }); // as the body (holdGaps)
 	return { ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

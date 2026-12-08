@@ -17,7 +17,7 @@ import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { sampleFraming } from "./clip-frames.mjs";
 import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
-import { sceneHandChannels, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
+import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 
@@ -138,7 +138,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 		// hips in units of that body, so the Studio, which plays it at that size about the placement, puts each frame's hips
 		// where the shot's clip has them in the world, whatever size each shot was compiled at (each track's own scale)
 		const scale = bodyScale({ ...character, model: TRACK_RIG }, look);
-		const { rot, hips } = defaultRestTrack(totalFrames, character, scale);
+		const { rot, hips } = defaultRestTrack(totalFrames, character, scale), covered = new Uint8Array(totalFrames);
 		for (const { shotRow, data } of hits) {
 			const decoded = decodeRawTrack(data.tracks[character.id], REST_SKEL), k = (decoded.scale ?? 1) / scale;
 			const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
@@ -147,8 +147,11 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 				const srcF = Math.min(decoded.frameCount - 1, f - startF);
 				rot.set(decoded.rot.subarray(srcF * BONE_COUNT * 4, (srcF + 1) * BONE_COUNT * 4), f * BONE_COUNT * 4);
 				for (let a = 0; a < 3; a += 1) hips[f * 3 + a] = decoded.hips[srcF * 3 + a] * k;
+				covered[f] = 1;
 			}
 		}
+		// a frame no compiled shot covers (a cutaway, an insert, a shot not animated yet): the nearest compiled pose and place
+		holdGaps(covered, (to, from) => { rot.copyWithin(to * BONE_COUNT * 4, from * BONE_COUNT * 4, (from + 1) * BONE_COUNT * 4); hips.copyWithin(to * 3, from * 3, from * 3 + 3); });
 
 		character.model = TRACK_RIG;
 		const encoded = encodeRawTrack({
