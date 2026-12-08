@@ -15,6 +15,7 @@ import { mul, T, quatFromMat } from "./motion3/compiler/math.js";
 import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
 import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
+import { canonicalPalmFrames } from "./figure-hand-frames.js";
 
 const orders = new WeakMap(), bonesByRig = new WeakMap(), carries = new WeakMap();
 const IMPORTED = "imported:"; // the rig root's name before its model id (imported-rig-root.js)
@@ -25,7 +26,7 @@ const IMPORTED = "imported:"; // the rig root's name before its model id (import
  * its own rest as the same bone turns from its rest in `from` (R_to = R_from x T(rest_from) x rest_to). The hips keep
  * their path on the ground and drop or rise from their rest height in proportion to the two rests' hip heights.
  */
-function carryAcross(from, to, quats, hips, ikWeights = null) {
+function carryState(from, to, quats, hips, ikWeights = null) {
 	let carry = carries.get(to);
 	if (carry?.from !== from) {
 		const hf = from.index.Hips, ht = to.index.Hips;
@@ -40,8 +41,10 @@ function carryAcross(from, to, quats, hips, ikWeights = null) {
 		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
 	});
 	const dst = fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
-	return ikWeights ? applyArmIk(from, to, src, dst, ikWeights) : dst;
+	const out = ikWeights ? applyArmIk(from, to, src, dst, ikWeights) : dst;
+	return { carry, src, out };
 }
+function carryAcross(from, to, quats, hips, ikWeights = null) { return carryState(from, to, quats, hips, ikWeights).out; }
 
 /** The registered data of an imported model with its retarget plan (registerCastRigs builds it), else null. */
 function planFor(model) {
@@ -118,4 +121,12 @@ export function carryPoseOnto(rig, model, from, quats, hips, opts = null) {
 	if (!rig || !hit) return false;
 	writeImported(rig, hit, carryAcross(skeletonFor(from), hit.sk, quats, hips, opts?.ikWeights ?? null));
 	return true;
+}
+
+/** Canonical palm frames `{ Left, Right }` for a carried pose (used by G2 held-object attachment). */
+export function carryPoseHands(model, from, quats, hips, opts = null) {
+	const hit = planFor(model);
+	if (!hit) return null;
+	const srcSk = skeletonFor(from), { carry, src, out } = carryState(srcSk, hit.sk, quats, hips, opts?.ikWeights ?? null);
+	return canonicalPalmFrames(srcSk, hit.sk, carry.rest, src, out);
 }

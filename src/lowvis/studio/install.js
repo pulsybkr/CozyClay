@@ -23,6 +23,7 @@ import { TRACK_RIG, clipTrack } from "./take.js";
 import { attachOf, eulerXYZ, turnOnBone } from "./attach.js";
 import { scaleOf } from "./figure.js";
 import { lineSegments } from "./line-objects.js";
+import { extractPropHoldHands } from "../../figure-hand-frames.js";
 
 /** Ids of the cast members a clip made: "lowvis-<clip character id>". */
 export const LOWVIS_ID = /^lowvis-/;
@@ -222,10 +223,10 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 		const vis = prop.shown && Array.from(prop.shown).some(v => !v) ? Uint8Array.from(prop.shown) : null;
 		if (ride) rides.push({ id, ...ride, ...(known?.attach && keepsPlace(existing, clip, ride, id, known) ? { kept: true } : {}) });
 		if (!ride && (moves(prop) || (!known && !upright))) {
-			const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4);
+			const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4), owner = ownerOf(clip, prop), hand = extractPropHoldHands(clip, prop, owner);
 			for (let f = 0; f < F; f++) { const p = poseAt(f); pos.set(p.pos, f * 3); quat.set(p.quat, f * 4); }
-			tracks[id] = { pos, quat, ...(vis ? { vis } : {}) };
-			owners[id] = ownerOf(clip, prop);
+			tracks[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}) };
+			owners[id] = owner;
 		} else if (vis) { tracks[id] = { vis }; owners[id] = ride ? ride.index : ownerOf(clip, prop); }
 	}
 	// a line: one box object per segment (line-objects.js), each on a track of the take of the character that holds it

@@ -66,7 +66,7 @@ export function placedTake(raw, placement = { position: [0, 0, 0], yaw: 0 }, met
 	}
 	const objects = {};
 	for (const [id, track] of Object.entries(raw.objects ?? {})) {
-		objects[id] = { ...(track.pos ? { pos: new Float32Array(track.pos), quat: new Float32Array(track.quat), world: new Uint8Array(F).fill(1) } : {}), ...(track.vis ? { vis: new Uint8Array(track.vis) } : {}) };
+		objects[id] = { ...(track.pos ? { pos: new Float32Array(track.pos), quat: new Float32Array(track.quat), world: new Uint8Array(F).fill(1) } : {}), ...(track.vis ? { vis: new Uint8Array(track.vis) } : {}), ...(track.hand ? { hand: new Uint8Array(track.hand) } : {}) };
 	}
 	return { schema: TAKE_SCHEMA, fps: raw.fps ?? 24, frameCount: F, rig: raw.rig, bones: raw.bones.slice(), rot, hips, objects,
 		placement: { position: [at[0] ?? 0, at[1] ?? 0, at[2] ?? 0], yaw }, ...(s === 1 ? {} : { scale: s }), ...(raw.contacts ? { contacts: new Uint8Array(raw.contacts) } : {}), ...meta };

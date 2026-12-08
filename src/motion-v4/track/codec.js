@@ -73,7 +73,10 @@ function decodeFloats(text, count, what) {
 /** RawTrack -> EncodedRawTrack (design 2.6). */
 export function encodeRawTrack(raw) {
 	const objects = {};
-	for (const [id, track] of Object.entries(raw.objects ?? {})) objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}) };
+	for (const [id, track] of Object.entries(raw.objects ?? {})) {
+		const hand = track.hand && Array.from(track.hand).some(v => v !== 0) ? toBase64(Uint8Array.from(track.hand)) : null;
+		objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}), ...(hand ? { hand } : {}) };
+	}
 	const contacts = raw.contacts && Array.from(raw.contacts).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.contacts)) : null;
 	return { schema: SCHEMA, rig: raw.rig, fps: FPS, frames: raw.frameCount, bones: raw.bones.slice(),
 		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}) };
@@ -94,7 +97,9 @@ export function decodeRawTrack(encoded, sk) {
 		if (!plain(track) || (track.vis === undefined && track.pos === undefined)) invalid(`objects.${id} must be { pos, quat, vis? } or { vis }`);
 		const vis = track.vis === undefined ? null : fromBase64(track.vis, `objects.${id}.vis`);
 		if (vis && (vis.length !== F || vis.some(v => v > 1))) invalid(`objects.${id}.vis must be ${F} bytes of 0 or 1`);
-		objects[id] = { ...(track.pos === undefined && vis ? {} : { pos: decodeFloats(track.pos, F * 3, `objects.${id}.pos`), quat: decodeFloats(track.quat, F * 4, `objects.${id}.quat`) }), ...(vis ? { vis } : {}) };
+		const hand = track.hand === undefined ? null : fromBase64(track.hand, `objects.${id}.hand`);
+		if (hand && (hand.length !== F || hand.some(v => v > 3))) invalid(`objects.${id}.hand must be ${F} bytes of 0..3`);
+		objects[id] = { ...(track.pos === undefined && vis ? {} : { pos: decodeFloats(track.pos, F * 3, `objects.${id}.pos`), quat: decodeFloats(track.quat, F * 4, `objects.${id}.quat`) }), ...(vis ? { vis } : {}), ...(hand ? { hand } : {}) };
 	}
 	const contacts = encoded.contacts === undefined ? null : fromBase64(encoded.contacts, "contacts");
 	if (contacts && (contacts.length !== F || contacts.some(v => v > 3))) invalid(`contacts must be ${F} bytes of 0..3`);

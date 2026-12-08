@@ -69,13 +69,15 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 		const owner = order.reduce((best, c) => ((frames.get(c) ?? 0) > (frames.get(best) ?? 0) ? c : best), order.find(c => frames.has(c)));
 		const rest = restOf(rows.get(id)), pos = new Float32Array(totalFrames * 3), quat = new Float32Array(totalFrames * 4);
 		const shown = spans.some(s => s.track.vis), vis = shown ? new Uint8Array(totalFrames).fill(1) : null;
+		const held = spans.some(s => s.track.hand), hand = held ? new Uint8Array(totalFrames) : null;
 		for (let f = 0; f < totalFrames; f++) { pos.set(rest.pos, f * 3); quat.set(rest.quat, f * 4); }
 		for (const { start, end, track, F } of spans) for (let f = start; f <= end; f++) {
 			const src = Math.min(F - 1, f - start);
 			if (track.pos) { pos.set(track.pos.subarray(src * 3, src * 3 + 3), f * 3); quat.set(track.quat.subarray(src * 4, src * 4 + 4), f * 4); }
 			if (vis && track.vis) vis[f] = track.vis[src];
+			if (hand && track.hand) hand[f] = track.hand[src];
 		}
-		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}) };
+		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}) };
 	}
 	return out;
 }
