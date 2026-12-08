@@ -44,18 +44,18 @@ export function frameSubject(subjectId, state, sensorFormats) {
 const ENVELOPE_SAMPLES = 9;
 
 /** Subject geometry envelope over `[shot.startFrame, shot.endFrame]` when framing a whole shot with `ports.sampleStateAt`,
- *  else the single-frame `boxes`. Returns `{ points, spanned }` where `spanned` is true when multiple subjects or motion
- *  across the shot widens the horizontal footprint beyond the single frame. */
+ *  else the single-frame `boxes`. Returns `{ points, spanned }` where `spanned` is true when multiple subjects or horizontal
+ *  motion/deformation across the shot changes the horizontal footprint beyond the single frame. */
 export function shotEnvelope(subjects, boxes, shot, state, ports, geometry, aabb) {
   const single = boxes.flat(), multi = subjects.length > 1;
-  if (typeof ports?.sampleStateAt !== 'function' || !shot || !(shot.endFrame > shot.startFrame)) return { points: single, spanned: multi };
+  if (!single.length || typeof ports?.sampleStateAt !== 'function' || !shot || !(shot.endFrame > shot.startFrame)) return { points: single, spanned: multi };
   const start = Math.max(0, Math.round(shot.startFrame)), end = Math.min(state.frameCount - 1, Math.round(shot.endFrame));
   if (!(end > start)) return { points: single, spanned: multi };
   const count = Math.min(ENVELOPE_SAMPLES, end - start + 1);
   const frames = [...new Set(Array.from({ length: count }, (_, i) => Math.round(start + ((end - start) * i) / Math.max(1, count - 1))))];
   const ids = subjects.map(s => s.id), all = [...single];
-  let moved = false;
-  const base = aabb(single), cx0 = (base.x.min + base.x.max) / 2, cz0 = (base.z.min + base.z.max) / 2;
+  let horizChanged = false, vertChanged = false;
+  const base = aabb(single);
   for (const f of frames) {
     const sampled = ports.sampleStateAt(f, state);
     if (!sampled?.characters) continue;
@@ -64,8 +64,11 @@ export function shotEnvelope(subjects, boxes, shot, state, ports, geometry, aabb
     const pts = found.flatMap(entry => geometry(entry, sampled, ports));
     if (!pts.length) continue;
     const b = aabb(pts);
-    if (Math.hypot((b.x.min + b.x.max) / 2 - cx0, (b.z.min + b.z.max) / 2 - cz0) > 0.05) moved = true;
+    if (Math.hypot(b.x.min - base.x.min, b.z.min - base.z.min) > 0.05 || Math.hypot(b.x.max - base.x.max, b.z.max - base.z.max) > 0.05) horizChanged = true;
+    if (Math.max(Math.abs(b.y.min - base.y.min), Math.abs(b.y.max - base.y.max)) > 0.05) vertChanged = true;
     all.push(...pts);
   }
-  return moved ? { points: all, spanned: true } : { points: single, spanned: multi };
+  return horizChanged ? { points: all, spanned: true }
+    : vertChanged ? { points: all, spanned: multi }
+      : { points: single, spanned: multi };
 }

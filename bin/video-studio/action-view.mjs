@@ -117,8 +117,11 @@ const share = (m, frame) => Math.round((100 * (frame - m.start)) / Math.max(1, m
 const objectName = (target) => target.rows.map((r) => `« ${r.name || r.id} »`).slice(0, 2).join(" ou ");
 const SOURCE = { plan: "accessoire déclaré par le plan", prise: "objet visé par la prise", action: "objet nommé par l'action" };
 
-/** Indices of `out` (boolean per sample) that are not a leading entrance or trailing exit declared by `action`. */
+/** Indices of `out` (boolean per sample) that are not a leading entrance or trailing exit declared by `action`.
+ *  A shot whose subject is never seen in frame at all (every sample out) has no valid entrance or exit: every index counts. */
 export function unexpectedOut(out, action) {
+	if (!out.length) return [];
+	if (out.every(Boolean)) return out.map((_, i) => i);
 	let first = 0, last = out.length - 1;
 	if (ENTERS.test(String(action ?? ""))) while (first < out.length && out[first]) first++;
 	if (LEAVES.test(String(action ?? ""))) while (last >= first && out[last]) last--;

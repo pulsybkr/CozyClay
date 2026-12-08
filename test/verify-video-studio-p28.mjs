@@ -16,7 +16,7 @@ import { skeletonFor } from "../src/motion3/rigs/index.js";
 import { mul, quatFromMat, rx, T } from "../src/motion3/compiler/math.js";
 import { encodeRawTrack } from "../src/motion-v4/track/codec.js";
 import { readProjectDocument } from "../src/project.js";
-import { actionMoment, actionViewIssues, BEND_DEG, INSIDE_MM, LATE_SHARE, OUT_SHARE, REACH_MM, SAMPLES, shotAction } from "../bin/video-studio/action-view.mjs";
+import { actionMoment, actionViewIssues, BEND_DEG, INSIDE_MM, LATE_SHARE, OUT_SHARE, REACH_MM, SAMPLES, shotAction, unexpectedOut } from "../bin/video-studio/action-view.mjs";
 import { propIssues } from "../bin/video-studio/action-props.mjs";
 import { lookAngles } from "../bin/video-studio/framing.mjs";
 import { setsToCheck, stillState } from "../bin/video-studio/check-stills.mjs";
@@ -154,6 +154,15 @@ try {
 	assert.equal(fixOf(scene(walksIn, []), shot({ action: "Léo attend." })).length, 1, "out on 40 % of the shot");
 	assert.deepEqual(fixOf(scene(walksIn, []), shot({ action: "Léo entre dans le salon." })), [], "an entrance the action says");
 	assert.deepEqual(fixOf(scene(walksIn, []), shot({ action: "Léo traverse la porte de la classe en courant." })), [], "crossing the doorway is an entrance (fbi-found-me S23)");
+	assert.equal(fixOf(scene(leo(), [], [away]), shot({ action: "Léo entre dans le salon." })).length, 1, "an entrance shot whose subject is never in frame is still a fix");
+	assert.equal(fixOf(scene(leo(), [], [away]), shot({ action: "Léo sort du salon." })).length, 1, "an exit shot whose subject is never in frame is still a fix");
+	assert.equal(fixOf(scene(leo(), [], [away]), shot({ action: "Léo entre et sort du salon." })).length, 1, "an enter+exit shot whose subject is never in frame is still a fix");
+	assert.deepEqual(unexpectedOut([true, true, true, true], "Léo entre dans le salon."), [0, 1, 2, 3], "all-out ENTERS flags every sample");
+	assert.deepEqual(unexpectedOut([true, true, true, true], "Léo sort du salon."), [0, 1, 2, 3], "all-out LEAVES flags every sample");
+	assert.deepEqual(unexpectedOut([true, false, false, true], "Léo entre et sort du salon."), [], "valid pass-through entrance+exit passes");
+	assert.deepEqual(unexpectedOut([true, false, true, false, true], "Léo entre et sort du salon."), [2], "mid-shot dropout during pass-through is flagged");
+	assert.deepEqual(unexpectedOut([true, false, false, true, true], "Léo entre dans le salon."), [3, 4], "trailing out on entrance-only shot is flagged");
+	assert.deepEqual(unexpectedOut([true, true, false, false, true], "Léo sort du salon."), [0, 1], "leading out on exit-only shot is flagged");
 	const leavesLate = leo({ at: (f) => [f >= 40 ? -0.9 : 0, 0, 0] }); // out on the last two measured frames only
 	assert.deepEqual(fixOf(scene(leavesLate, []), shot({ action: "Léo attend." })), [], "out on 2 of 12 frames");
 	assert.match(fixOf(scene(leavesLate, [carnet(0, { dx: -0.9 })]))[0] ?? "", /sort du cadre au moment du contact \(image 43\)/, "but out when the hand meets the notebook");

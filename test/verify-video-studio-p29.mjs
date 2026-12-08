@@ -24,6 +24,7 @@ import { frameEpisodeShots } from "../bin/video-studio/frame-shots.mjs";
 import { createToolHandlers } from "../mcp/tool-handlers.mjs";
 import { createVideoStudioAgentTools } from "../bin/agent/video-studio-tools.mjs";
 import { frameDraft, projectSubject } from "../src/studio-agent-commands.js";
+import { shotEnvelope } from "../src/studio-frame-subject.js";
 import { validateStudioCommand } from "../src/studio-agent-protocol.js";
 import { focalMmToFov } from "../src/shot.js";
 
@@ -261,6 +262,30 @@ try {
 		const proj = projectSubject(cornersOf(boxOf(charAt((1.4 * f) / 47))), wholeDraft.draft.camera, fov, 9 / 16);
 		assert.equal(proj.checks.clipped, false, `frame ${f} stays unclipped in whole-shot frameDraft`);
 	}
+	// Symmetric widening (2 -> 10 without center shift), Z widening, narrowing, vertical growth, and static compatibility
+	const aabbOf = (pts) => ({ x: { min: Math.min(...pts.map((p) => p.x)), max: Math.max(...pts.map((p) => p.x)) }, y: { min: Math.min(...pts.map((p) => p.y)), max: Math.max(...pts.map((p) => p.y)) }, z: { min: Math.min(...pts.map((p) => p.z)), max: Math.max(...pts.map((p) => p.z)) } });
+	const symBox = (hw, h = 1.8, hd = 0.2) => ({ min: { x: -hw, y: 0, z: -hd }, max: { x: hw, y: h, z: hd } });
+	const symWiden = shotEnvelope([charAt(0)], [cornersOf(symBox(1))], shotRow, baseState, { sampleStateAt: (f, st) => ({ ...st, frame: f, characters: [{ ...charAt(0), hw: f >= 24 ? 5 : 1 }] }) }, (e) => cornersOf(symBox(e.hw ?? 1)), aabbOf);
+	const symWidenBox = aabbOf(symWiden.points);
+	assert.equal(symWidenBox.x.max - symWidenBox.x.min, 10, "symmetric X widening 2 -> 10 keeps full width 10");
+	assert.equal(symWiden.spanned, true, "symmetric X widening sets spanned: true");
+	const wideCmd = validateStudioCommand({ name: "frame_shot", args: { shotId: "shot-1", subjectIds: ["c1"], framing: { intent: { size: "wide shot", level: "eye", view: "front", side: "left", focalMm: 35 } } } });
+	const wideFixed = frameDraft(wideCmd, baseState, { bounds: ({ entity }) => symBox(entity.hw ?? 1) });
+	const wideGrown = frameDraft(wideCmd, baseState, { bounds: ({ entity }) => symBox(entity.hw ?? 1), sampleStateAt: (f, st) => ({ ...st, frame: f, characters: [{ ...charAt(0), hw: f >= 24 ? 5 : 1 }] }) });
+	assert.ok(wideGrown.draft.camera.position.z > wideFixed.draft.camera.position.z * 2, `symmetric widening pulls camera back (${wideFixed.draft.camera.position.z.toFixed(2)} -> ${wideGrown.draft.camera.position.z.toFixed(2)})`);
+	assert.equal(projectSubject(cornersOf(symBox(5)), wideGrown.draft.camera, fov, 9 / 16).checks.clipped, false, "widened width-10 pose stays unclipped");
+	const symDepth = shotEnvelope([charAt(0)], [cornersOf(symBox(0.3, 1.8, 1))], shotRow, baseState, { sampleStateAt: (f, st) => ({ ...st, frame: f, characters: [{ ...charAt(0), hd: f >= 24 ? 5 : 1 }] }) }, (e) => cornersOf(symBox(0.3, 1.8, e.hd ?? 1)), aabbOf);
+	assert.equal(aabbOf(symDepth.points).z.max - aabbOf(symDepth.points).z.min, 10, "symmetric Z widening 2 -> 10 keeps depth 10");
+	assert.equal(symDepth.spanned, true);
+	const symNarrow = shotEnvelope([charAt(0)], [cornersOf(symBox(5))], shotRow, baseState, { sampleStateAt: (f, st) => ({ ...st, frame: f, characters: [{ ...charAt(0), hw: f >= 24 ? 1 : 5 }] }) }, (e) => cornersOf(symBox(e.hw ?? 5)), aabbOf);
+	assert.equal(aabbOf(symNarrow.points).x.max - aabbOf(symNarrow.points).x.min, 10, "narrowing 10 -> 2 keeps width 10");
+	assert.equal(symNarrow.spanned, true, "narrowing 10 -> 2 keeps spanned: true so frameDraft frames the wide start");
+	const vertJump = shotEnvelope([charAt(0)], [cornersOf(symBox(0.3, 1.8))], shotRow, baseState, { sampleStateAt: (f, st) => ({ ...st, frame: f, characters: [{ ...charAt(0), h: f >= 24 ? 2.8 : 1.8 }] }) }, (e) => cornersOf(symBox(0.3, e.h ?? 1.8)), aabbOf);
+	assert.equal(aabbOf(vertJump.points).y.max, 2.8, "vertical growth captures jump apex");
+	assert.equal(vertJump.spanned, false, "pure vertical growth does not trigger multi-subject horizontal span");
+	const staticEnv = shotEnvelope([charAt(0)], [cornersOf(symBox(0.3, 1.8))], shotRow, baseState, { sampleStateAt: (f, st) => ({ ...st, frame: f, characters: [charAt(0)] }) }, () => cornersOf(symBox(0.3, 1.8)), aabbOf);
+	assert.equal(staticEnv.spanned, false, "static single subject stays unspanned");
+	assert.equal(staticEnv.points.length, 8, "static single subject keeps single-frame points");
 
 	console.log(`PASS verify-video-studio-p29 (walking head ${Math.round(seeded * 100)} % -> 100 %, sizes and views kept on 5 shots, cutaway untouched, S6/S7 told, view/size persisted in timeline, entry/exit allowed, open-Studio save/reopen, whole-shot frameDraft)`);
 } finally {

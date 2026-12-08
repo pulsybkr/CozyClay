@@ -12,6 +12,9 @@ export const BODY_INSIDE_MM = 50;
 /** A reach-assist hip hinge deeper than this (deg; held-rows.mjs HINGE = 45) without an asked bow/bend is refused. */
 export const TRUNK_HINGE_DEG = 45;
 const BEND_ACTION = /pench|baiss|inclin|ramass|accroupi|agenouill|à genoux|allong|couch|tomb|chut|bascul|bends?\b|bows?\b|leans?\b|kneel|crouch|lies? down|picks? up|falls?\b/i;
+const BEND_POSTURE = new Set(["crouch", "kneel", "lie"]);
+const RESET_POSTURE = new Set(["stand", "walk", "run", "sit", "push", "launch", "turn"]);
+const DEFAULT_OVER = 12;
 /** A world point within this of a prop's box is a place on that prop (the engine's own rule for a hand on a thing, m). */
 const ON_PROP = 0.05;
 /** Where a stand point is looked for: this far from the target over the floor (m, times the body's scale), then further
@@ -65,14 +68,30 @@ function standPoint(point, hips, prop, s) {
 
 const hipsAt = (c, f) => { const i = (Math.max(0, f ?? 0) * JOINT_COUNT + INDEX.Hips) * 3; return [c.pos[i], c.pos[i + 1], c.pos[i + 2]]; };
 
-/** True when the spec or shot action explicitly asks the character to bow, bend, crouch, kneel or pick something up. */
-function bendAsked(spec, who, action) {
+/** True when the spec asks `who` to bend/crouch/kneel/lie/bow/lean at `frame` (or the shot action asks to bend).
+ *  When `releaseBlend` is true (checked for a run's end frame), the `over`-frame blend-out after clearing a bend counts. */
+function bendAskedAt(spec, who, action, frame, releaseBlend = false) {
 	if (BEND_ACTION.test(String(action ?? ""))) return true;
-	for (const [, verb, o = {}] of Array.isArray(spec?.[who]) ? spec[who] : []) {
-		if (["crouch", "kneel", "lie"].includes(verb)) return true;
-		if (verb === "pose" && (Number(o?.bow) > 0 || Math.abs(Number(o?.lean) || 0) >= 25)) return true;
+	const at = Number.isFinite(frame) ? frame : 0;
+	const acts = (Array.isArray(spec?.[who]) ? spec[who] : [])
+		.filter((a) => Array.isArray(a) && Number.isFinite(Number(a[0])) && Number(a[0]) <= at)
+		.sort((a, b) => Number(a[0]) - Number(b[0]));
+	const overOf = (o) => (o?.over != null && Number.isFinite(Number(o.over)) ? Math.max(0, Number(o.over)) : DEFAULT_OVER);
+	let posture = false, bow = 0, lean = 0, hipY = 0, blendEnd = -Infinity;
+	for (const [fRaw, verb, o = {}] of acts) {
+		const f = Number(fRaw), wasBent = posture || bow > 0 || Math.abs(lean) >= 25 || hipY <= -0.15;
+		if (BEND_POSTURE.has(verb)) posture = true;
+		else if (RESET_POSTURE.has(verb)) posture = false;
+		if (verb === "pose" && o && typeof o === "object") {
+			if (o.bow !== undefined) bow = Number(o.bow) || 0;
+			if (o.lean !== undefined) lean = Number(o.lean) || 0;
+			if (Array.isArray(o.hip) && Number.isFinite(Number(o.hip[1]))) hipY = Number(o.hip[1]);
+		}
+		const isBent = posture || bow > 0 || Math.abs(lean) >= 25 || hipY <= -0.15;
+		if (wasBent && !isBent) blendEnd = Math.max(blendEnd, f + overOf(o));
+		else if (isBent) blendEnd = -Infinity;
 	}
-	return false;
+	return posture || bow > 0 || Math.abs(lean) >= 25 || hipY <= -0.15 || (releaseBlend && at < blendEnd);
 }
 
 /** Nearest prop aimed at by character `who` around `frame`, for stand-point advice on a hinge refusal. */
@@ -116,13 +135,22 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 			text: `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${p ? `: its box spans x ${span(0)}, z ${span(2)}` : ""}.` });
 	}
 	for (const row of rows) {
-		if (!row.key.startsWith("assist:") || !row.who || !(row.value > TRUNK_HINGE_DEG)) continue;
-		if (bendAsked(spec, row.who, action)) continue;
-		const body = bodies.get(row.who), s = body?.scale ?? 1, deg = Math.round(row.value);
-		const hips = body ? hipsAt(body, row.frame) : null, aim = hips ? latestAim(spec, row.who, row.frame ?? 0, props, hips) : null;
+		if (!row.key.startsWith("assist:") || !row.who) continue;
+		const runs = Array.isArray(row.inst) && row.inst.length ? row.inst : [{ a: row.frame ?? 0, b: row.frame ?? 0, frame: row.frame ?? 0, value: row.value }];
+		const unasked = runs.filter((r) => r.value > TRUNK_HINGE_DEG && !(
+			bendAskedAt(spec, row.who, action, r.a ?? r.frame)
+			&& bendAskedAt(spec, row.who, action, r.frame)
+			&& bendAskedAt(spec, row.who, action, r.b ?? r.frame, true)
+		));
+		if (!unasked.length) continue;
+		const worst = unasked.reduce((best, r) => (r.value > best.value ? r : best), unasked[0]);
+		const frame = !bendAskedAt(spec, row.who, action, worst.frame) ? worst.frame
+			: !bendAskedAt(spec, row.who, action, worst.a ?? worst.frame) ? (worst.a ?? worst.frame) : (worst.b ?? worst.frame);
+		const body = bodies.get(row.who), s = body?.scale ?? 1, deg = Math.round(worst.value);
+		const hips = body ? hipsAt(body, frame) : null, aim = hips ? latestAim(spec, row.who, frame ?? 0, props, hips) : null;
 		const stand = aim ? standPoint(aim.point, hips, aim.prop, s) : null;
-		out.push({ kind: "hinge", who: row.who, deg, frame: row.frame, ...(aim ? { prop: aim.prop.id } : {}), ...(stand ? { stand } : {}),
-			text: `${row.who}'s trunk is bent ${deg}° by the reach assist at f${row.frame} (without a bow asked in the spec). Stand ${row.who} within arm's reach before the gesture${stand ? `: at [${stand.at.join(", ")}] heading ${stand.heading}` : ""} (its at in the scene, or a walk there first); the engine bends the trunk toward a target out of reach, it does not step.` });
+		out.push({ kind: "hinge", who: row.who, deg, frame, ...(aim ? { prop: aim.prop.id } : {}), ...(stand ? { stand } : {}),
+			text: `${row.who}'s trunk is bent ${deg}° by the reach assist at f${frame} (without a bow asked in the spec). Stand ${row.who} within arm's reach before the gesture${stand ? `: at [${stand.at.join(", ")}] heading ${stand.heading}` : ""} (its at in the scene, or a walk there first); the engine bends the trunk toward a target out of reach, it does not step.` });
 	}
 	for (const id of missing) out.push({ kind: "missing", prop: id, text: `the spec moves ${id}, which is not an object of the set: add it to the set first (video_dress_set), then use the id video_shot_scene gives it. A prop added to the scene alone is never drawn.` });
 	return out;

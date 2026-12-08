@@ -19,7 +19,7 @@ import { generateEpisodeVoice } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../bin/video-studio/motion-shots.mjs";
-import { TRUNK_HINGE_DEG } from "../bin/video-studio/motion-gate.mjs";
+import { refusals, TRUNK_HINGE_DEG } from "../bin/video-studio/motion-gate.mjs";
 import { createToolHandlers } from "../mcp/tool-handlers.mjs";
 import { createVideoStudioAgentTools } from "../bin/agent/video-studio-tools.mjs";
 
@@ -161,6 +161,24 @@ try {
 	assert.ok(!(bowed.refused ?? []).some((r) => r.kind === "hinge"), `asked bow is not refused for hinge (${JSON.stringify(bowed.refused)})`);
 	const pickUp = await animateEpisodeShot({ slug, shotId: "S2", rootDir: tmpRoot, scene: midFar, spec: hingeSpec, install: false });
 	assert.ok(!(pickUp.refused ?? []).some((r) => r.kind === "hinge"), `"picks up" action is not refused for hinge (${JSON.stringify(pickUp.refused)})`);
+	// Temporal bend exemption: a later crouch/kneel or an already-ended crouch/bow must NOT exempt an unasked hinge
+	const lateKneelSpec = { [who]: [[0, "idle", { over: 0 }], [6, "pose", { R: { on: "Mug" } }], [s1.frameCount - 6, "kneel", {}]] };
+	const lateKneel = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: midFar, spec: lateKneelSpec, install: false });
+	assert.equal(lateKneel.ok, false, "a later kneel does not exempt an earlier unasked reach-assist hinge");
+	assert.ok(lateKneel.refused.some((r) => r.kind === "hinge"), `late kneel still refuses early hinge (${JSON.stringify(lateKneel.refused)})`);
+	const earlyAssist = { key: "assist:a", who: "a", value: 60, frame: 5, inst: [{ a: 4, b: 8, frame: 5, value: 60 }] };
+	assert.equal(refusals({ rows: [earlyAssist], spec: { a: [[0, "pose", { R: [0, 0, 1] }], [90, "crouch", {}]] } }).length, 1, "crouch@90 does not exempt hinge@5");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "crouch", {}], [20, "stand", {}], [40, "pose", { R: [0, 0, 1] }]] } }).length, 1, "ended crouch@0->stand@20 does not exempt hinge@50");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "pose", { bow: 30 }], [20, "pose", { bow: 0 }], [40, "pose", { R: [0, 0, 1] }]] } }).length, 1, "cleared bow@0->bow:0@20 does not exempt hinge@50");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "pose", { lean: 30 }], [20, "pose", { lean: 0 }], [40, "pose", { R: [0, 0, 1] }]] } }).length, 1, "cleared lean@0->lean:0@20 does not exempt hinge@50");
+	const multiRun = refusals({ rows: [{ key: "assist:a", who: "a", value: 70, frame: 92, inst: [{ a: 4, b: 8, frame: 5, value: 60 }, { a: 90, b: 96, frame: 92, value: 70 }] }], spec: { a: [[0, "pose", { R: [0, 0, 1] }], [90, "crouch", {}]] } });
+	assert.equal(multiRun.length, 1, "multi-run assist still refuses the unasked early run");
+	assert.equal(multiRun[0].frame, 5);
+	assert.equal(multiRun[0].deg, 60);
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 92, inst: [{ a: 90, b: 96, frame: 92, value: 60 }] }], spec: { a: [[90, "crouch", {}]] } }).length, 0, "active crouch@90 allows hinge@92");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 10, inst: [{ a: 4, b: 32, frame: 10, value: 80 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0 }]] } }).length, 0, "bow@0 with release blend-out to f32 (< 24+12) stays allowed");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 10, inst: [{ a: 4, b: 55, frame: 10, value: 80 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0 }]] } }).length, 1, "hinge continuing past bow:0 release blend-out (f55 >= 36) is refused");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 28, inst: [{ a: 22, b: 35, frame: 28, value: 60 }] }], spec: { a: [[0, "kneel", {}], [15, "idle", {}]] } }).length, 0, "idle holds kneel posture so hinge@28 stays allowed");
 
 	// F5.3 Studio side video_animate_shot: refused without accept (no live reopen), installed with accept: true (saves & reopens)
 	const liveCalls = [];
