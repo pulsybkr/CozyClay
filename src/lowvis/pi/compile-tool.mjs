@@ -96,7 +96,8 @@ export function boundaryFrames(spec, F, max = SHEET, from = 0, to = F - 1) {
  *  shapes: { <prop id>: { h, parts } | null } from a Studio (shapes.mjs; null: drawn as its box), set on those props at each compile and the only parts
  *  a prop then has (a scene's own are not read; with no shapes, null, they are); setShapes(shapes): those of the props the Studio lists now (an id it leaves
  *  out keeps its last). The writer is told a prop's parts where they differ from those the request told it (at the height h). */
-export function createCompileTool({ name, outDir = runFiles(name, { prune: true }).outDir, clipFile = runFiles(name).clipFile, variant = "base", off = [], bodies = {}, figure = figureOf(), kept = null, shapes = null, partsSaid = [] }) {
+export function createCompileTool({ name, outDir = runFiles(name, { prune: true }).outDir, clipFile = runFiles(name).clipFile, variant = "base", off = [], bodies = {}, figure = figureOf(), kept = null, shapes = null, partsSaid = [], camera = null }) {
+	const camFn = typeof camera === "function" ? camera : typeof camera?.at === "function" ? camera.at : null, camCell = Array.isArray(camera?.cell) ? camera.cell : undefined;
 	// about: what a kind of told line measures and leaves out, said once in a session, in the answer where such a line first appears (rowsSaid)
 	// partsSaid: the manual's parts told already (with the request, harness.mjs); the others are told on use (manual-parts.mjs)
 	const seed = isObject(kept?.spec) ? structuredClone({ scene: isObject(kept.scene) ? kept.scene : null, spec: kept.spec }) : null;
@@ -165,7 +166,7 @@ export function createCompileTool({ name, outDir = runFiles(name, { prune: true 
 		const bad = problems(state.scene, placing ? {} : state.spec, { turn: !!feature.turn, body: !!feature.body, hollow: !!feature.inside, parts: !state.shapes }); if (bad.length) return reject(bad[0], bad.slice(0, 8));
 		if (placing) { const m = measured(state.scene, {}); if (m.built.error) return reject(m.built.error, [`engine error: ${m.built.error}`]); mkdirSync(resolve(clipFile, ".."), { recursive: true }); writeFileSync(clipFile, serializeClip(m.built.clip)); return { ...base, status: "placed", text: placedText(n, state.scene, sent.report, edited?.said), ms: performance.now() - t0 }; }
 		const look = isObject(sent.look) ? sent.look : null;
-		if (look?.view !== undefined && !VIEWS[look.view]) return reject(`look.view "${look.view}"`, [`look.view: want one of ${Object.keys(VIEWS).join(", ")}, got ${JSON.stringify(look.view)}`]);
+		if (look?.view !== undefined && !VIEWS[look.view] && !(look.view === "shot" && camFn)) return reject(`look.view "${look.view}"`, [`look.view: want one of ${[...Object.keys(VIEWS), ...(camFn ? ["shot"] : [])].join(", ")}, got ${JSON.stringify(look.view)}`]);
 		if (look?.frames !== undefined && (!Array.isArray(look.frames) || !look.frames.length || look.frames.length > MAX_LOOK || !look.frames.every(Number.isInteger))) return reject("look.frames", [`look.frames: want 1 to ${MAX_LOOK} whole frame numbers, got ${JSON.stringify(look.frames)}`]);
 		const ids = [...state.scene.characters, ...(state.scene.props ?? [])].map(e => e.id), focus = look?.focus == null ? null : [].concat(look.focus);
 		const joint = e => isObject(e) && state.scene.characters.some(c => c.id === e.of) && JOINTS.includes(e.joint);
@@ -205,11 +206,13 @@ export function createCompileTool({ name, outDir = runFiles(name, { prune: true 
 			const frames = part ? boundaryFrames(state.spec, F, SHEET, ...part) : boundaryFrames(state.spec, F), main = add(`sheet-${n}.png`, { frames, view: "three" }, "overview");
 			sheets[0].says = `overview${part ? ` of the changed stretch f${part[0]}-${part[1]}` : ""}, frames ${main.frames.join(" ")}, view three, the whole scene in frame`;
 			if (main.figurePx < SMALL_FIGURE) add(`sheet-${n}-close.png`, { frames, view: "three", focus: parsed.characters.map(c => c.id) }, "the overview's frames framed on the characters (the figure is small in the overview)");
+			if (camFn) add(`sheet-${n}-shot.png`, { frames, camera: camFn, ...(camCell ? { cell: camCell } : {}) }, `from the shot's camera, frames ${main.frames.join(" ")}, what the viewer sees`);
 		}
 		if (look) {
-			const view = look.view ?? "three", asked = draw({ frames: look.frames ?? boundaryFrames(state.spec, F), view, focus: focus ?? undefined, props: look.props }), named = focus?.map(e => isObject(e) ? `${e.of}'s ${e.joint}` : e);
-			sheets.push({ file: `sheet-${n}-look.png`, sheet: asked, says: `your look, frames ${asked.frames.join(" ")}, view ${view}, ${focus ? `framed on ${named.join(" and ")}` : "the whole scene in frame"}${look.props === "outline" ? ", props as outlines" : ""}` });
-			shown.push({ frames: asked.frames, view, focus: named ?? [] });
+			const view = look.view ?? "three", fromShot = view === "shot" && camFn;
+			const asked = draw({ frames: look.frames ?? boundaryFrames(state.spec, F), ...(fromShot ? { camera: camFn, ...(camCell ? { cell: camCell } : {}) } : { view, focus: focus ?? undefined }), props: look.props }), named = focus?.map(e => isObject(e) ? `${e.of}'s ${e.joint}` : e);
+			sheets.push({ file: `sheet-${n}-look.png`, sheet: asked, says: `your look, frames ${asked.frames.join(" ")}, ${fromShot ? "from the shot's camera" : `view ${view}, ${focus ? `framed on ${named.join(" and ")}` : "the whole scene in frame"}`}${look.props === "outline" ? ", props as outlines" : ""}` });
+			shown.push({ frames: asked.frames, view: fromShot ? "camera" : view, focus: named ?? [] });
 		}
 		// the told rows (told.mjs): measured for every variant (the run record keeps them), told where they are a difference;
 		// a call that changed nothing (a look, the same scene and spec again) tells what the compile before it told
@@ -243,6 +246,7 @@ export function createCompileTool({ name, outDir = runFiles(name, { prune: true 
 			...shapeLines(def, state.shapes, state.said),
 			...checks2.lines, ...fresh.map(k => about[k]), ...parts.lines,
 			...after.flat(),
+			camera?.unframed && !state.notesSaid ? `note: shot camera sheet not drawn (${camera.unframed} camera depends on the motion being compiled)` : "",
 			state.notesSaid ? "" : `engine limits (said once): ${(feature.assist === false ? [...parsed.notes.filter(n => !n.startsWith("reach assist")), NO_ASSIST] : parsed.notes).join("; ")}`, // the clip's own: with a mass its weight note (engine-simple/load.js)
 			taken.line,
 		].filter(Boolean).join("\n");

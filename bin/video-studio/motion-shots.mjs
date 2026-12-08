@@ -6,13 +6,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import xBot from "../../src/motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
+import { shotAspectRatio } from "../../src/shot.js";
 import { decodeRawTrack, encodeRawTrack } from "../../src/motion-v4/track/codec.js";
 import { createCompileTool } from "../../src/lowvis/pi/compile-tool.mjs";
+import { shotCameraFor } from "../../src/lowvis/pi/sheet-camera.mjs";
 import { bodyScale, figureOf, lookBody } from "../../src/lowvis/studio/figure.js";
 import { studioScene } from "../../src/lowvis/studio/scene.js";
 import { TRACK_RIG } from "../../src/lowvis/studio/take.js";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
+import { sampleFraming } from "./clip-frames.mjs";
 import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
 import { sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
 import { refusals, refusalText } from "./motion-gate.mjs";
@@ -74,7 +77,7 @@ async function shotScene({ slug, shotId, rootDir } = {}) {
 		scene: { frames: frameCount, ...studio.scene },
 		ids: told,
 	};
-	return { info, ids: studio.ids };
+	return { info, ids: studio.ids, shotRow, aspect: shotAspectRatio(scene.stage?.shotAspect) };
 }
 
 const boxedText = ids => `${ids.join(", ")}: your scene gives ${ids.length === 1 ? "it" : "them"} another turn or footprint than the set's, so ${ids.length === 1 ? "it is" : "they are"} measured as a box, not as drawn; keep the turn and size video_shot_scene gives.`;
@@ -207,7 +210,7 @@ export async function animateEpisodeShot({
 	if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
 		throw new Error("animateEpisodeShot requires a lowvis spec object: { <charId>: [[frame, action, args], ...] }.");
 	}
-	const { info, ids } = await shotScene({ slug, shotId, rootDir });
+	const { info, ids, shotRow, aspect } = await shotScene({ slug, shotId, rootDir });
 	const { paths } = readEpisode(slug, { rootDir });
 	const mDir = motionsDirOf(paths);
 	const runDir = join(mDir, shotId);
@@ -218,60 +221,35 @@ export async function animateEpisodeShot({
 	const lowvisScene = { frames: info.frameCount, ...baseScene };
 	// what each listed character already has (a scene that leaves its scale out keeps it), as the Studio's motion tool
 	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));
-	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes);
-	const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies });
+	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes), camera = shotCameraFor(shotRow, sampleFraming, aspect);
+	const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies, camera });
 	const result = await compileTool.call({ scene: lowvisScene, spec });
-	if (result.status !== "ok") {
-		return {
-			ok: false,
-			shotId,
-			set: info.set,
-			status: result.status,
-			text: result.text ?? result.error ?? "lowvis compile rejected",
-		};
-	}
+	if (result.status !== "ok") return { ok: false, shotId, set: info.set, status: result.status, text: result.text ?? result.error ?? "lowvis compile rejected" };
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
 	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure));
 	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing });
+	const shotSheetFile = result.files?.find((f) => f.endsWith("-shot.png")) ?? null;
 	if (refused.length && !accept) {
-		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), checksText: result.text ?? "", ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };
+		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), checksText: result.text ?? "", ...(shotSheetFile ? { shotSheetFile } : {}), ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };
 	}
 
 	const recordPath = join(mDir, `${shotId}.json`);
 	const record = {
-		schema: "cozyclay.shot-motion.v1",
-		shotId,
-		set: info.set,
-		sceneId: info.sceneId,
-		frameCount: clip.frameCount,
-		targetFrames: info.frameCount,
-		scene: result.scene,
-		spec: result.spec,
-		tracks,
-		checksText: result.text ?? "",
-		...(refused.length ? { accepted: refused } : {}),
-		compiledAt: new Date().toISOString(),
+		schema: "cozyclay.shot-motion.v1", shotId, set: info.set, sceneId: info.sceneId,
+		frameCount: clip.frameCount, targetFrames: info.frameCount, scene: result.scene, spec: result.spec,
+		tracks, checksText: result.text ?? "", ...(refused.length ? { accepted: refused } : {}), compiledAt: new Date().toISOString(),
 	};
 	writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
 
 	const stitched = install ? stitchSceneMotions({ slug, sceneId: info.sceneId, rootDir }) : null;
 	const moved = [...new Set(Object.values(tracks).flatMap((t) => Object.keys(t.objects ?? {})))];
 	return {
-		ok: true,
-		shotId,
-		set: info.set,
-		sceneId: info.sceneId,
-		clipFrames: clip.frameCount,
-		targetFrames: info.frameCount,
-		characters: Object.keys(tracks),
-		...(moved.length ? { objects: moved } : {}),
-		...(refused.length ? { accepted: refused } : {}),
-		motionFile: recordPath,
-		installed: install,
-		stitched: stitched?.stitchedCharacters ?? [],
-		checksText: result.text ?? "",
-		...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}),
-		...(install ? reframeHint({ slug, shotId, rootDir }) : {}),
+		ok: true, shotId, set: info.set, sceneId: info.sceneId, clipFrames: clip.frameCount, targetFrames: info.frameCount,
+		characters: Object.keys(tracks), ...(moved.length ? { objects: moved } : {}), ...(refused.length ? { accepted: refused } : {}),
+		motionFile: recordPath, ...(shotSheetFile ? { shotSheetFile } : {}),
+		...(camera?.unframed ? { shotCameraNote: `shot camera sheet not drawn (${camera.unframed} camera depends on the motion being compiled)` } : {}),
+		installed: install, stitched: stitched?.stitchedCharacters ?? [], checksText: result.text ?? "",
+		...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}), ...(install ? reframeHint({ slug, shotId, rootDir }) : {}),
 	};
 }

@@ -17,6 +17,7 @@ import { jointPoints, propEdges } from "./outline.mjs";
 import { FIGURE_PARTS } from "./figure.mjs";
 import { lineBoxes } from "../studio/line-objects.js";
 import { cutaway } from "./cutaway.mjs";
+import { cameraBasis } from "./sheet-camera.mjs";
 
 const FOV = 26; // the viewer's (src/lowvis/viewer/main.js), with its view directions
 export const VIEWS = {
@@ -239,18 +240,21 @@ export function encodePng(rgba, width, height) {
  * `figurePx` is the height in pixels a standing figure (the smallest of the clip) has in a cell; `cut` the ids of the
  * props drawn as edges because they hide a character from the camera (none with outline props).
  */
-export function drawSheet(clip, { frames, view = "three", focus, cols, cell = [384, 320], label, props = "solid" } = {}) {
+export function drawSheet(clip, { frames, view = "three", focus, cols, cell = [384, 320], label, props = "solid", camera = null } = {}) {
 	const t0 = performance.now(), F = clip.frameCount;
 	const list = (frames?.length ? frames : [0]).map(f => Math.max(0, Math.min(F - 1, Math.round(f))));
 	const [cw, ch] = cell, W = cw * SS, H = ch * SS, nCols = cols ?? Math.min(list.length, 4), nRows = Math.ceil(list.length / nCols);
-	const close = focus?.length && focus.every(e => typeof e === "object"), points = framePoints(clip, list, focus), cam = fitCamera(points, VIEWS[view] ?? VIEWS.three, cw / ch, close ? 0.1 : 0.3);
+	const close = focus?.length && focus.every(e => typeof e === "object"), points = framePoints(clip, list, focus);
+	const camFor = camera ? (f => cameraBasis(typeof camera === "function" ? camera(f) : camera, cw / ch)) : null;
+	const cam = camFor ? camFor(list[Math.floor(list.length / 2)]) : fitCamera(points, VIEWS[view] ?? VIEWS.three, cw / ch, close ? 0.1 : 0.3);
 	let xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity, depth = 0;
 	for (let i = 0; i < points.length; i += 3) { xa = Math.min(xa, points[i]); xb = Math.max(xb, points[i]); za = Math.min(za, points[i + 2]); zb = Math.max(zb, points[i + 2]); depth += cam.D - dot([points[i], points[i + 1], points[i + 2]], cam.dir); }
 	const bounds = [Math.floor(xa) - 2, Math.ceil(xb) + 2, Math.floor(za) - 2, Math.ceil(zb) + 2];
 	const width = nCols * cw + (nCols - 1) * GAP, height = nRows * ch + (nRows - 1) * GAP, rgba = new Uint8Array(width * height * 4).fill(255);
-	const buffers = createCell(W, H, cam), cut = props === "outline" ? new Set() : cutaway(clip, list, cam.eye);
+	const active = { ...cam }, buffers = createCell(W, H, active), cut = props === "outline" ? new Set() : cutaway(clip, list, cam.eye);
 	list.forEach((f, n) => {
-		drawCell(buffers, W, H, cam, clip, f, bounds, props === "outline", cut);
+		if (camFor) Object.assign(active, camFor(f));
+		drawCell(buffers, W, H, active, clip, f, bounds, props === "outline", cut);
 		const ox = (n % nCols) * (cw + GAP), oy = Math.floor(n / nCols) * (ch + GAP), src = buffers.rgb;
 		for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
 			const a = ((y * SS) * W + x * SS) * 3, b = a + W * 3, o = ((oy + y) * width + ox + x) * 4;
@@ -258,7 +262,8 @@ export function drawSheet(clip, { frames, view = "three", focus, cols, cell = [3
 		}
 		paintLabel(rgba, width, height, ox + 6, oy + 6, `${label ? `${label} ` : ""}f${f}`, { scale: 2, pad: 3, bottomUp: false });
 	});
-	return { rgba, width, height, frames: list, view: VIEWS[view] ? view : "three", cut: [...cut], figurePx: Math.round(1.8 * Math.min(...clip.characters.map(c => c.scale ?? 1)) / (2 * (depth / (points.length / 3)) * cam.ty) * ch), ms: Math.round((performance.now() - t0) * 10) / 10 };
+	const meanDepth = Math.max(0.2, depth / (points.length / 3));
+	return { rgba, width, height, frames: list, view: camera ? "camera" : VIEWS[view] ? view : "three", cut: [...cut], figurePx: Math.round(1.8 * Math.min(...clip.characters.map(c => c.scale ?? 1)) / (2 * meanDepth * cam.ty) * ch), ms: Math.round((performance.now() - t0) * 10) / 10 };
 }
 
 /** Sheets one under the other (each may have its own camera), as one { rgba, width, height, cut } (cut: every sheet's). */
