@@ -16,6 +16,7 @@ import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
 import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
 import { canonicalPalmFrames } from "./figure-hand-frames.js";
+import { cleanElbowPose } from "./figure-elbow.js";
 
 const orders = new WeakMap(), bonesByRig = new WeakMap(), carries = new WeakMap();
 const IMPORTED = "imported:"; // the rig root's name before its model id (imported-rig-root.js)
@@ -103,6 +104,7 @@ export function playTakeFrame(rig, take, frame) {
 /** The canonical pose `state` ({ P, R } of the adapted rig) onto the file's own bones of `rig`. */
 function writeImported(rig, hit, state) {
 	const pose = retargetPose(hit.plan, state);
+	cleanElbowPose(hit, pose.quats);
 	bonesOf(rig, hit.sk.model, hit.sources).forEach((bone, i) => {
 		if (!bone) return;
 		bone.quaternion.fromArray(pose.quats[i] ?? hit.raw.bones[i].localQuat);
