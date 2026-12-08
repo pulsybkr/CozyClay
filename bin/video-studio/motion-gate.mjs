@@ -4,6 +4,7 @@
 // (through the sofa), a prop the motion moves that the set does not have (a hand holding nothing). Each refusal says
 // what to change. accept: true on the call installs the motion all the same.
 import { INDEX, JOINT_COUNT } from "../../src/lowvis/rig17.js";
+import { BODY as ENGINE_BODY } from "../../src/lowvis/engine-simple/spec-layers.js";
 
 /** A hand aimed at an object that ends further than this from its target (mm) is refused. */
 export const HAND_MISS_MM = 150;
@@ -15,6 +16,8 @@ const BEND_ACTION = /pench|baiss|inclin|ramass|accroupi|agenouill|à genoux|allo
 const BEND_POSTURE = new Set(["crouch", "kneel", "lie"]);
 const RESET_POSTURE = new Set(["stand", "walk", "run", "sit", "push", "launch", "turn"]);
 const DEFAULT_OVER = 12;
+/** The posture changes the engine plays over their whole span when no over is written (spec-layers.js buildBody). */
+const ENGINE_POSTURE = new Set(["stand", "sit"]);
 /** A world point within this of a prop's box is a place on that prop (the engine's own rule for a hand on a thing, m). */
 const ON_PROP = 0.05;
 /** Where a stand point is looked for: this far from the target over the floor (m, times the body's scale), then further
@@ -68,25 +71,37 @@ function standPoint(point, hips, prop, s) {
 
 const hipsAt = (c, f) => { const i = (Math.max(0, f ?? 0) * JOINT_COUNT + INDEX.Hips) * 3; return [c.pos[i], c.pos[i + 1], c.pos[i + 2]]; };
 
-/** First frame in `[start..end]` where `who` is NOT covered by an explicitly asked bend or its `over`-frame release blend,
- *  or `null` when every frame in the interval is covered (or when the shot's untimed `action` prose asks to bend).
- *  Single chronological sweep in O(acts.length + (end - start)). */
-function firstUnaskedBendFrame(spec, who, action, start, end, preferred = null) {
+/** The frames a posture change (stand, sit) out of a bend lasts, as the engine plays it (engine-simple/spec-layers.js
+ *  buildBody): without over, its whole span up to the next body action (or the clip's end); with over, that many frames
+ *  of it, or the whole span when it names feet to step. Any other reset (a walk, a turn...): over, else DEFAULT_OVER. */
+function resetSpan(acts, k, frames) {
+	const [fRaw, verb, o = {}] = acts[k], f = Number(fRaw), told = o?.over != null && Number.isFinite(Number(o.over));
+	if (!ENGINE_POSTURE.has(verb)) return told ? Math.max(0, Number(o.over)) : DEFAULT_OVER;
+	const next = acts.slice(k + 1).find((a) => ENGINE_BODY.has(a[1])), span = Math.max(0, (next ? Number(next[0]) : frames) - f);
+	return told && !o.feet ? Math.min(span, Math.max(0, Number(o.over))) : span;
+}
+
+/** First of the `frames` (ascending) where `who` is NOT covered by an explicitly asked bend or its release blend, or
+ *  `null` when every one is covered (or when the shot's untimed `action` prose asks to bend). `preferred` (one of them,
+ *  the run's worst) is returned when it is uncovered. clipFrames: the clip's length (a posture change's last span).
+ *  Single chronological sweep in O(acts.length + frames.length). */
+function firstUnaskedBendFrame(spec, who, action, frames, preferred = null, clipFrames = Infinity) {
 	if (BEND_ACTION.test(String(action ?? ""))) return null;
-	const lo = Math.max(0, Math.round(Number.isFinite(start) ? start : 0));
-	const hi = Math.max(lo, Math.round(Number.isFinite(end) ? end : lo));
-	const acts = (Array.isArray(spec?.[who]) ? spec[who] : [])
-		.filter((a) => Array.isArray(a) && Number.isFinite(Number(a[0])) && Number(a[0]) <= hi)
+	const list = frames.map((f) => Math.max(0, Math.round(f))).filter(Number.isFinite);
+	if (!list.length) return null;
+	const all = (Array.isArray(spec?.[who]) ? spec[who] : [])
+		.filter((a) => Array.isArray(a) && Number.isFinite(Number(a[0])))
 		.sort((a, b) => Number(a[0]) - Number(b[0]));
+	const hi = list.at(-1), acts = all.filter((a) => Number(a[0]) <= hi);
 	const overOf = (o) => (o?.over != null && Number.isFinite(Number(o.over)) ? Math.max(0, Number(o.over)) : DEFAULT_OVER);
 	const update = (cur, active, f, over) => (active ? Infinity : cur === Infinity ? f + over : cur);
 	let postureEnd = -Infinity, bowEnd = -Infinity, leanEnd = -Infinity, hipEnd = -Infinity, i = 0;
 	let first = null, prefUnasked = false;
-	for (let t = lo; t <= hi; t += 1) {
+	for (const t of list) {
 		while (i < acts.length && Number(acts[i][0]) <= t) {
-			const [fRaw, verb, o = {}] = acts[i++], f = Number(fRaw), over = overOf(o);
+			const k = i, [fRaw, verb, o = {}] = acts[i++], f = Number(fRaw), over = overOf(o);
 			if (BEND_POSTURE.has(verb)) postureEnd = Infinity;
-			else if (RESET_POSTURE.has(verb)) postureEnd = update(postureEnd, false, f, over);
+			else if (RESET_POSTURE.has(verb)) postureEnd = update(postureEnd, false, f, resetSpan(all, k, clipFrames));
 			if (verb === "pose" && o && typeof o === "object") {
 				if (o.bow !== undefined) bowEnd = update(bowEnd, Number(o.bow) > 0, f, over);
 				if (o.lean !== undefined) leanEnd = update(leanEnd, Math.abs(Number(o.lean) || 0) >= 25, f, over);
@@ -144,9 +159,12 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 	for (const row of rows) {
 		if (!row.key.startsWith("assist:") || !row.who) continue;
 		const runs = Array.isArray(row.inst) && row.inst.length ? row.inst : [{ a: row.frame ?? 0, b: row.frame ?? 0, frame: row.frame ?? 0, value: row.value }];
+		// a run's frames over the line (held-rows.mjs past): a run joins frames a few apart, and those between are under it
+		const overFrames = (r) => (Array.isArray(r.past) && r.past.length ? r.past : Array.from({ length: Math.max(0, (r.b ?? r.frame) - (r.a ?? r.frame)) + 1 }, (_, k) => (r.a ?? r.frame) + k));
+		const clipFrames = Number(clip?.frameCount ?? scene.frames) || Infinity;
 		const unasked = runs
 			.filter((r) => r.value > TRUNK_HINGE_DEG)
-			.map((r) => ({ r, frame: firstUnaskedBendFrame(spec, row.who, action, r.a ?? r.frame, r.b ?? r.frame, r.frame) }))
+			.map((r) => ({ r, frame: firstUnaskedBendFrame(spec, row.who, action, overFrames(r), r.frame, clipFrames) }))
 			.filter((x) => x.frame !== null);
 		if (!unasked.length) continue;
 		const { r: worst, frame } = unasked.reduce((best, x) => (x.r.value > best.r.value ? x : best), unasked[0]);
@@ -154,7 +172,7 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 		const hips = body ? hipsAt(body, frame) : null, aim = hips ? latestAim(spec, row.who, frame ?? 0, props, hips) : null;
 		const stand = aim ? standPoint(aim.point, hips, aim.prop, s) : null;
 		out.push({ kind: "hinge", who: row.who, deg, frame, ...(aim ? { prop: aim.prop.id } : {}), ...(stand ? { stand } : {}),
-			text: `${row.who}'s trunk is bent ${deg}° by the reach assist at f${frame} (without a bow asked in the spec). Stand ${row.who} within arm's reach before the gesture${stand ? `: at [${stand.at.join(", ")}] heading ${stand.heading}` : ""} (its at in the scene, or a walk there first); the engine bends the trunk toward a target out of reach, it does not step.` });
+			text: `${row.who}'s trunk is bent ${deg}° by the reach assist at f${worst.frame} (without a bow asked in the spec${frame !== worst.frame ? ` from f${frame}, already past ${TRUNK_HINGE_DEG}° there` : ""}). Stand ${row.who} within arm's reach before the gesture${stand ? `: at [${stand.at.join(", ")}] heading ${stand.heading}` : ""} (its at in the scene, or a walk there first); the engine bends the trunk toward a target out of reach, it does not step.` });
 	}
 	for (const id of missing) out.push({ kind: "missing", prop: id, text: `the spec moves ${id}, which is not an object of the set: add it to the set first (video_dress_set), then use the id video_shot_scene gives it. A prop added to the scene alone is never drawn.` });
 	return out;

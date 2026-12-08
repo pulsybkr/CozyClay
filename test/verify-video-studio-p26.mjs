@@ -168,7 +168,7 @@ try {
 	assert.ok(lateKneel.refused.some((r) => r.kind === "hinge"), `late kneel still refuses early hinge (${JSON.stringify(lateKneel.refused)})`);
 	const earlyAssist = { key: "assist:a", who: "a", value: 60, frame: 5, inst: [{ a: 4, b: 8, frame: 5, value: 60 }] };
 	assert.equal(refusals({ rows: [earlyAssist], spec: { a: [[0, "pose", { R: [0, 0, 1] }], [90, "crouch", {}]] } }).length, 1, "crouch@90 does not exempt hinge@5");
-	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "crouch", {}], [20, "stand", {}], [40, "pose", { R: [0, 0, 1] }]] } }).length, 1, "ended crouch@0->stand@20 does not exempt hinge@50");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "crouch", {}], [20, "stand", { over: 12 }], [40, "pose", { R: [0, 0, 1] }]] } }).length, 1, "ended crouch@0->stand@20 over 12 does not exempt hinge@50");
 	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "pose", { bow: 30 }], [20, "pose", { bow: 0 }], [40, "pose", { R: [0, 0, 1] }]] } }).length, 1, "cleared bow@0->bow:0@20 does not exempt hinge@50");
 	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "pose", { lean: 30 }], [20, "pose", { lean: 0 }], [40, "pose", { R: [0, 0, 1] }]] } }).length, 1, "cleared lean@0->lean:0@20 does not exempt hinge@50");
 	const multiRun = refusals({ rows: [{ key: "assist:a", who: "a", value: 70, frame: 92, inst: [{ a: 4, b: 8, frame: 5, value: 60 }, { a: 90, b: 96, frame: 92, value: 70 }] }], spec: { a: [[0, "pose", { R: [0, 0, 1] }], [90, "crouch", {}]] } });
@@ -191,9 +191,9 @@ try {
 	const gapHinge = (gapRes.refused ?? []).find((r) => r.kind === "hinge");
 	assert.ok(gapHinge && gapHinge.frame >= 22 && gapHinge.frame < 80, `gap hinge reported inside upright middle (${JSON.stringify(gapHinge)})`);
 	// Exact crouch@0 -> stand@20 -> kneel@80 over continuous f0..100
-	const gapRef = refusals({ rows: [{ key: "assist:a", who: "a", value: 62, frame: 10, inst: [{ a: 0, b: 100, frame: 10, value: 62 }] }], spec: { a: [[0, "crouch", {}], [20, "stand", {}], [80, "kneel", {}]] } });
+	const gapRef = refusals({ rows: [{ key: "assist:a", who: "a", value: 62, frame: 10, inst: [{ a: 0, b: 100, frame: 10, value: 62 }] }], spec: { a: [[0, "crouch", {}], [20, "stand", { over: 12 }], [80, "kneel", {}]] } });
 	assert.equal(gapRef.length, 1, "crouch@0->stand@20->kneel@80 over f0..100 refuses upright middle");
-	assert.equal(gapRef[0].frame, 32, "upright middle starts right after stand@20 default over=12");
+	assert.equal(gapRef[0].frame, 32, "upright middle starts right after stand@20 over 12");
 	// Real-pipeline regression 2 (false positive): hinge run ENTIRELY inside release blend f24..35 (< 36) of bow:0@24 (default over=12)
 	const blendScene = { frames: 60, characters: [{ id: who, at: [0, 0], heading: 0 }], props: [{ id: "mug", at: [0, 0.15, 0.75], size: [0.1, 0.1, 0.1] }] };
 	const blendSpec = { [who]: [[0, "pose", { bow: 30, R: [-0.2, 0.0, 0.15] }], [24, "pose", { bow: 0 }], [24, "pose", { R: { on: "mug" }, over: 2 }], [28, "pose", { R: [-0.2, 0.0, 0.15], over: 2 }]] };

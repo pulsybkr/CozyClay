@@ -71,7 +71,9 @@ export function assistRows(clip, aux) {
 		if (!runs.length) continue;
 		const note = r => { let drop = 0; for (let f = r.a; f <= r.b; f++) drop = Math.max(drop, list[f][1]); const n = [...byF.keys()].filter(f => f >= r.a && f <= r.b).length; return `toward a hand target past 0.95 of the arm's reach; hips lowered up to ${Math.round(drop * 1000)} mm; over ${HINGE} deg on ${n} frame${n === 1 ? "" : "s"}, f${r.a}-${r.b}`; };
 		const w = runs[0];
-		out.push({ key: `assist:${c.id}`, label: "hips hinged by the reach assist", short: "assist hinge", value: w.value, unit: "deg", frame: w.frame, who: c.id, note: note(w), worse: 1, inst: runs.map(r => ({ ...r, tag: spanTag(r), note: note(r) })) });
+		// past: the frames of a run that are over HINGE (a run joins frames up to `seen` apart, so the frames between are not)
+		const past = r => [...byF.keys()].filter(f => f >= r.a && f <= r.b);
+		out.push({ key: `assist:${c.id}`, label: "hips hinged by the reach assist", short: "assist hinge", value: w.value, unit: "deg", frame: w.frame, who: c.id, note: note(w), worse: 1, inst: runs.map(r => ({ ...r, tag: spanTag(r), note: note(r), past: past(r) })) });
 	}
 	return out;
 }
