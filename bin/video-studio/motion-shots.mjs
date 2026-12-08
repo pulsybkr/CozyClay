@@ -161,8 +161,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 			...sceneHandChannels(hits, character.id, totalFrames, REST_SKEL),
 		});
 		character.motionTake = {
-			schema: "cozyclay.take.v3",
-			rig: TRACK_RIG,
+			schema: "cozyclay.take.v3", rig: TRACK_RIG, takeId: `${sceneId}:${character.id}`,
 			spec: {
 				schema: "cozyclay.motion-spec.v1",
 				fps: 24,
