@@ -13,7 +13,7 @@ export const STEP_INSTEAD_DEG = 30;
 const MIN_STEP_FRAMES = 12, MAX_STEP_FRAMES = 24;
 const STAND_DIST = 0.25, BODY_RADIUS = 0.18, PERSON_RADIUS = 0.28, FARTHEST = 1.2, PALM_REACH = 0.095;
 const MIN_OBSTACLE_H = 0.08, MAX_OBSTACLE_Y = 1.8;
-const DEG = 180 / Math.PI;
+const DEG = 180 / Math.PI, DOWN = new Set(["sit", "kneel", "lie"]);
 const r2 = v => Math.round(v * 100) / 100;
 
 /** Local coordinates of world point `w` in prop `p`'s frame (turn in degrees). */
@@ -209,18 +209,19 @@ export function withAutoSteps(spec, def) {
 		const sorted = rawActs.slice().sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
 		const bodyActs = sorted.filter(a => BODY.has(a[1]));
 		const added = [];
-		let curAt = c.at.slice(), curHead = c.heading ?? 0;
+		let curAt = c.at.slice(), curHead = c.heading ?? 0, down = false; // down: sat, knelt or lying (an idle holds it)
 
 		for (const act of sorted) {
 			const [f, verb, o = {}] = act;
 			if (BODY.has(verb)) {
+				if (verb !== "idle") down = DOWN.has(verb);
 				if (Array.isArray(o.to)) curAt = o.to.slice();
 				if (Number.isFinite(o.facing)) curHead = o.facing;
 				else if (Number.isFinite(o.heading)) curHead = o.heading;
 				continue;
 			}
 			const targets = actionTargets(verb, o, propMap, curAt, s, id => movedBefore(spec, def, id, f, c.id));
-			if (!targets || bowAskedAt(sorted, f)) continue;
+			if (!targets || down || bowAskedAt(sorted, f)) continue;
 
 			// Determine the active body action covering `f`: only step during an explicit plain standing idle span!
 			const prevBody = bodyActs.findLast(b => b[0] <= f);
