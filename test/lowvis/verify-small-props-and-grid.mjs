@@ -36,10 +36,12 @@ try {
 		cube("letter", "Lettre", [-0.2, 0.4, 0.1], [0.21, 0.002, 0.297]),
 		cube("tray", "Plateau", [3, 0, 3], [0.6, 0.02, 0.4]),
 		cube("rug", "Tapis de danse studio", [0, 0, 2], [4.2, 0.02, 3.8]),
+		cube("thick-rug", "Tapis salon", [0, 0, -1], [3.0, 0.05, 2.2]),
 		cube("floor", "Sol", [0, 0, 0], [7.3, 0.01, 13.4]),
+		cube("thick-floor", "Sol bois", [0, 0, 0], [8.0, 0.06, 8.0]),
 	];
 	const { scene, ids } = studioScene({ characters: [person("papa", 0, -1.2)], objects }, OPTS);
-	assert.deepEqual(scene.props.map(p => p.id), ["Table_basse", "T_l_phone", "Lettre"], "the phone and the letter are props; the tray, the rug and the floor are still flat as a floor");
+	assert.deepEqual(scene.props.map(p => p.id), ["Table_basse", "T_l_phone", "Lettre"], "the phone and the letter are props; the tray, thin/thick rugs (5 cm) and floors (6 cm) are left out");
 	assert.deepEqual(scene.props[1], { id: "T_l_phone", size: [0.085, 0.012, 0.17], at: [0.1, 0.406, -0.1], hollow: true }, "the phone is its own box on the table, hollow: no tread for a foot");
 	assert.equal(ids.props.T_l_phone.id, "cube-12", "it is tied to its Studio object");
 	assert.deepEqual(studioScene({ characters: [person("papa", 0, -1.2)], objects }, { turn: true }).scene.props.map(p => p.id), ["Table_basse"], "without kinds none of them, as before");

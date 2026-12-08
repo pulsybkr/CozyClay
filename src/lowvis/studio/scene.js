@@ -19,6 +19,8 @@ const SOLID = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "sculpt"
 const SWITCHABLE = new Set(["y-bot-tpose"]);
 const MAX_PROPS = 40, RAD = Math.PI / 180;
 const FLAT = 0.03; // an object under this tall and wider than it lies on the floor as a floor does
+// a floor slab or thick rug at floor level (e.g. a 5 cm rug or 6 cm floor) is still ground, not a solid step for feet
+const FLOOR_SLAB = 0.08, FLOOR_SPAN = 1.5;
 // the longest side under which an object under FLAT tall is a thing a hand picks up (a phone, a letter, a card, a thin
 // notebook) and not a floor, a rug or a mat, which are a metre or more across: of the two episodes measured, the flat
 // solids were a phone of 0.22 m against a rug of 4.2 m and a floor of 13.4 m
@@ -176,9 +178,10 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 			continue;
 		}
 		if (!SOLID.has(row.renderer)) continue;
-		// offered without a take: upright, not flat as a floor (flat and small enough to pick up is no floor); one a take
-		// moves also when it has a box
-		const plain = !(finite(row.rotX) || finite(row.rotZ)) && (h >= FLAT || (kinds && h > 0 && w > 0 && d > 0 && Math.max(w, d) < GRASP));
+		// offered without a take: upright, not flat as a floor (flat and small enough to pick up is no floor; a wide floor-level
+		// slab/rug under FLOOR_SLAB tall is also floor); one a take moves also when it has a box
+		const floorSlab = finite(row.y) <= 0.05 && h < FLOOR_SLAB && Math.min(w, d) >= FLOOR_SPAN;
+		const plain = !(finite(row.rotX) || finite(row.rotZ)) && !floorSlab && (h >= FLAT || (kinds && h > 0 && w > 0 && d > 0 && Math.max(w, d) < GRASP));
 		if (plain) candidates.push({ row, cls: h < FLAT ? "added" : "solid", index });
 		if ((plain && (h < FLAT ? added++ : solids++) < MAX_PROPS) || (ours && w > 0 && h > 0 && d > 0)) told.set(row, named(row, "prop")); else if (plain) late.push([row, "prop"]);
 	}

@@ -228,7 +228,7 @@ export async function animateEpisodeShot({
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
 	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure));
-	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing });
+	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing, action: info.action });
 	const shotSheetFile = result.files?.find((f) => f.endsWith("-shot.png")) ?? null;
 	if (refused.length && !accept) {
 		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), checksText: result.text ?? "", ...(shotSheetFile ? { shotSheetFile } : {}), ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };

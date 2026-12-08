@@ -19,7 +19,9 @@ import { generateEpisodeVoice } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../bin/video-studio/motion-shots.mjs";
+import { TRUNK_HINGE_DEG } from "../bin/video-studio/motion-gate.mjs";
 import { createToolHandlers } from "../mcp/tool-handlers.mjs";
+import { createVideoStudioAgentTools } from "../bin/agent/video-studio-tools.mjs";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "cozyclay-video-p26-"));
 const SKEL = { model: "x-bot-tpose", names: xBot.bones.map((b) => b.name) };
@@ -140,7 +142,50 @@ try {
 	const manual = (await byName.get("motion_manual").handler({})).content[0].text;
 	assert.match(manual, /EPISODE SHOTS/);
 	assert.match(manual, /accept: true/);
+	assert.match(manual, /hold \{ prop, hand: "both" \}/, "manual recommends hold both on sides over carry");
+	assert.match(manual, /orient a held object with aim/, "manual notes aim to orient held props");
+	assert.match(manual, new RegExp(`trunk bent more than ${TRUNK_HINGE_DEG}`), "manual notes trunk hinge refusal");
 	assert.doesNotMatch(manual, /send report, missing and install|THE REQUEST/);
+
+	// E. F5.1 trunk hinge > 45 deg refused at the gate unless bow is asked in spec or action; F5.3 Studio video_animate_shot accept
+	const midFar = { ...s1.scene, characters: s1.scene.characters.map((c) => (c.id === who ? { ...c, at: [0.55, 0.4], heading: 90 } : c)) };
+	const hingeSpec = { [who]: [[0, "idle", { over: 0 }], [6, "pose", { R: { on: "Mug" } }]] };
+	const hinged = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: midFar, spec: hingeSpec });
+	assert.equal(hinged.ok, false, "trunk bent > 45 deg is refused");
+	const hingeRef = hinged.refused.find((r) => r.kind === "hinge");
+	assert.ok(hingeRef && hingeRef.deg > TRUNK_HINGE_DEG && hingeRef.stand?.at, `hinge refusal with stand point (${JSON.stringify(hinged.refused)})`);
+	assert.match(hinged.text, /trunk is bent \d+° by the reach assist/);
+	// with bow explicitly asked in spec (or "picks up" in S2's action), the hinge is NOT refused
+	const bowedSpec = { [who]: [[0, "idle", { over: 0 }], [6, "pose", { bow: 30, R: { on: "Mug" } }]] };
+	const bowed = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: midFar, spec: bowedSpec, install: false });
+	assert.ok(!(bowed.refused ?? []).some((r) => r.kind === "hinge"), `asked bow is not refused for hinge (${JSON.stringify(bowed.refused)})`);
+	const pickUp = await animateEpisodeShot({ slug, shotId: "S2", rootDir: tmpRoot, scene: midFar, spec: hingeSpec, install: false });
+	assert.ok(!(pickUp.refused ?? []).some((r) => r.kind === "hinge"), `"picks up" action is not refused for hinge (${JSON.stringify(pickUp.refused)})`);
+
+	// F5.3 Studio side video_animate_shot: refused without accept (no live reopen), installed with accept: true (saves & reopens)
+	const liveCalls = [];
+	const liveHub = {
+		command: async (name) => {
+			liveCalls.push(name);
+			if (name === "export_project_text") return { ok: true, text: readFileSync(paths.projectFile, "utf8") };
+			if (name === "open_project_text") return { ok: true, activeSceneId: "set-salon", scenes: [] };
+			throw new Error(`unexpected live command: ${name}`);
+		},
+	};
+	const studioAnimate = createVideoStudioAgentTools({ rootDir: tmpRoot, liveHub, workspaceHandle: "ws-p26" }).find((t) => t.name === "video_animate_shot");
+	assert.ok(studioAnimate, "Studio agent has video_animate_shot");
+	const studioRefused = await studioAnimate.handler({ slug, shotId: "S1", scene: midFar, spec: hingeSpec });
+	assert.equal(studioRefused.ok, false);
+	assert.equal(studioRefused.status, "refused");
+	assert.deepEqual(liveCalls, ["export_project_text"], "refused Studio call does not reopen project");
+	liveCalls.length = 0;
+	const studioAccepted = await studioAnimate.handler({ slug, shotId: "S1", scene: midFar, spec: hingeSpec, accept: true });
+	assert.equal(studioAccepted.ok, true);
+	assert.ok(studioAccepted.accepted?.some((r) => r.kind === "hinge"), "Studio accept reports accepted hinge");
+	assert.deepEqual(liveCalls, ["export_project_text", "open_project_text"], "Studio accept saves before and reopens after");
+	// restore clean sit on S1 before section G placement check
+	const restoredSit = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: sceneAt([0, -1.0], 0), spec: { [who]: [[0, "sit", { on: "Canape", over: 0 }], [s1.frameCount - 1, "pose", { nod: 1 }]] } });
+	assert.equal(restoredSit.ok, true);
 
 	// G. the stitched take puts the hips where the engine compiled them, the character away from the origin and turned
 	const stitched = projectOf(paths).scenesDocument.scenes[0], row = stitched.stage.characters[0];

@@ -230,7 +230,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		fn(
 			"video_animate_shot",
 			"Compile an independent short (1.5-3.5s) lowvis motion spec for one shot and stitch its raw bone track into project.cclayproject (live-updating the Studio viewport). Use expressive verbs: walk { to: [x,z] }, turn { to: deg }, sit { on: propId }, pose { L: [x,y,z], R: [x,y,z], lean: deg, twist: deg, look: [x,y,z], nod: true, bow: deg }, hold/place.",
-			{ slug: { type: "string" }, shotId: { type: "string" }, spec: { type: "object" }, scene: { type: "object" }, accept: { type: "boolean", description: "Install a take the gate refuses (a hand far from the object it aims at, the body inside a piece of furniture): only for a case you mean." } },
+			{ slug: { type: "string" }, shotId: { type: "string" }, spec: { type: "object" }, scene: { type: "object" }, accept: { type: "boolean", description: "Install a take the gate refuses (a hand far from the object it aims at, the body inside a piece of furniture, a trunk bent over 45 deg by the reach assist, a missing prop): only for a case you mean." } },
 			["slug", "shotId", "spec"],
 			async ({ slug, shotId, spec, scene, accept }) => {
 				await keepLiveWork(slug);
