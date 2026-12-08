@@ -152,4 +152,130 @@ const hipsXZ = (clip, f) => {
 	console.log("ok G4 tight window: stepped cleanly on 22 frames, skipped 6-frame window");
 }
 
+const minPairHipDist = (clip, i = 0, j = 1, maxF = clip.frameCount) => {
+	let best = Infinity;
+	for (let f = 0; f < Math.min(clip.frameCount, maxF); f++) {
+		const o = (f * JOINT_COUNT + J.Hips) * 3;
+		const a = clip.characters[i].pos, b = clip.characters[j].pos;
+		best = Math.min(best, Math.hypot(a[o] - b[o], a[o + 2] - b[o + 2]));
+	}
+	return best;
+};
+
+// 7. Other stationary character B blocking straight path at [0, 0.5]: A must NOT walk through B!
+{
+	const scene = {
+		frames: 48,
+		characters: [
+			{ id: "a", at: [0, 0], heading: 0 },
+			{ id: "b", at: [0, 0.5], heading: 180 },
+		],
+		props: [
+			{ id: "counter", at: [0, 0.45, 1.38], size: [0.8, 0.9, 0.4] },
+			{ id: "cup", at: [0, 0.95, 1.2], size: [0.08, 0.1, 0.08], moves: true },
+		],
+	};
+	const spec = {
+		a: [[0, "idle"], [24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }]],
+		b: [[0, "idle"]],
+	};
+	assert.equal(withAutoSteps(spec, scene), spec, "auto-step must not insert a walk through standing character B at [0, 0.5]");
+	const { clip } = buildClip(spec, scene);
+	const walkWindowDist = minPairHipDist(clip, 0, 1, 24);
+	assert.ok(walkWindowDist >= 0.45, `A walked into standing B at [0, 0.5]: min hip dist ${(walkWindowDist * 100).toFixed(2)} cm (< 45 cm)`);
+	console.log(`ok G4 other character B at [0, 0.5] blocks step: no walk inserted, f0..23 hip dist ${(walkWindowDist * 100).toFixed(1)} cm (vs 1.83 cm before)`);
+}
+
+// 8. Other character B standing right in front of the target [0, 0.9]: A must not land on top of B!
+{
+	const scene = {
+		frames: 48,
+		characters: [
+			{ id: "a", at: [0, 0], heading: 0 },
+			{ id: "b", at: [0, 0.9], heading: 0 },
+		],
+		props: [
+			{ id: "counter", at: [0, 0.45, 1.38], size: [0.8, 0.9, 0.4] },
+			{ id: "cup", at: [0, 0.95, 1.2], size: [0.08, 0.1, 0.08], moves: true },
+		],
+	};
+	const spec = {
+		a: [[0, "idle"], [24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }]],
+		b: [[0, "idle"]],
+	};
+	const { clip } = buildClip(spec, scene);
+	const minDist = minPairHipDist(clip, 0, 1);
+	assert.ok(minDist >= 0.45, `A stepped onto B at [0, 0.9]: min hip dist ${(minDist * 100).toFixed(2)} cm (< 45 cm)`);
+	console.log(`ok G4 other character B at [0, 0.9] kept clear: min hip dist ${(minDist * 100).toFixed(1)} cm`);
+}
+
+// 9. Moving character B crossing the corridor & two characters auto-stepping simultaneously stay clear of each other.
+{
+	const scene = {
+		frames: 48,
+		characters: [
+			{ id: "a", at: [0, 0], heading: 0 },
+			{ id: "b", at: [0.9, 0.5], heading: -90 },
+		],
+		props: [
+			{ id: "counter", at: [0, 0.45, 1.38], size: [0.8, 0.9, 0.4] },
+			{ id: "cup", at: [0, 0.95, 1.2], size: [0.08, 0.1, 0.08], moves: true },
+		],
+	};
+	const spec = {
+		a: [[0, "idle"], [24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }]],
+		b: [[0, "walk", { to: [-0.9, 0.5], heading: -90 }]],
+	};
+	const { clip } = buildClip(spec, scene);
+	const minDist = minPairHipDist(clip, 0, 1);
+	assert.ok(minDist >= 0.45, `A walked into crossing B: min hip dist ${(minDist * 100).toFixed(2)} cm (< 45 cm)`);
+	console.log(`ok G4 crossing character B avoided: min hip dist ${(minDist * 100).toFixed(1)} cm`);
+}
+
+// 10. Two characters both auto-stepping toward the same target stay separated (second sees first's inserted step).
+{
+	const scene = {
+		frames: 48,
+		characters: [
+			{ id: "a", at: [-0.35, 0], heading: 0 },
+			{ id: "b", at: [0.35, 0], heading: 0 },
+		],
+		props: [
+			{ id: "counter", at: [0, 0.45, 1.38], size: [1.2, 0.9, 0.4] },
+			{ id: "cup", at: [0, 0.95, 1.2], size: [0.08, 0.1, 0.08], moves: true },
+		],
+	};
+	const spec = {
+		a: [[0, "idle"], [24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }]],
+		b: [[0, "idle"], [24, "pose", { L: { on: "cup", at: [0, 0, 0] }, over: 10 }]],
+	};
+	const { clip } = buildClip(spec, scene);
+	const minDist = minPairHipDist(clip, 0, 1);
+	assert.ok(minDist >= 0.45, `simultaneous auto-steps collided: min hip dist ${(minDist * 100).toFixed(2)} cm (< 45 cm)`);
+	console.log(`ok G4 simultaneous two-character auto-step kept apart: min hip dist ${(minDist * 100).toFixed(1)} cm`);
+}
+
+// 11. Distant bystander B at [2.0, 0] does NOT block A from auto-stepping normally.
+{
+	const scene = {
+		frames: 48,
+		characters: [
+			{ id: "a", at: [0, 0], heading: 0 },
+			{ id: "b", at: [2.0, 0], heading: 0 },
+		],
+		props: [
+			{ id: "counter", at: [0, 0.45, 1.38], size: [0.8, 0.9, 0.4] },
+			{ id: "cup", at: [0, 0.95, 1.2], size: [0.08, 0.1, 0.08], moves: true },
+		],
+	};
+	const spec = {
+		a: [[0, "idle"], [24, "pose", { R: { on: "cup", at: [0, 0, 0] }, over: 10 }]],
+		b: [[0, "idle"]],
+	};
+	const { clip, aux } = buildClip(spec, scene);
+	assert.ok(hipsXZ(clip, 34)[1] > 0.45, "distant bystander does not prevent auto-step");
+	assert.ok(maxHingeDeg(aux) < STEP_INSTEAD_DEG, "hinge stays under 30 deg with distant bystander");
+	console.log("ok G4 distant bystander: auto-step unaffected");
+}
+
 console.log("PASS verify-gesture-auto-step");

@@ -11,7 +11,7 @@ import { rad } from "./math.js";
 /** Trunk hinge angle (deg) from the reach assist above which a standing character steps closer instead of bending. */
 export const STEP_INSTEAD_DEG = 30;
 const MIN_STEP_FRAMES = 12, MAX_STEP_FRAMES = 24;
-const STAND_DIST = 0.25, BODY_RADIUS = 0.18, FARTHEST = 1.2, PALM_REACH = 0.095;
+const STAND_DIST = 0.25, BODY_RADIUS = 0.18, PERSON_RADIUS = 0.28, FARTHEST = 1.2, PALM_REACH = 0.095;
 const MIN_OBSTACLE_H = 0.08, MAX_OBSTACLE_Y = 1.8;
 const DEG = 180 / Math.PI;
 const r2 = v => Math.round(v * 100) / 100;
@@ -44,31 +44,85 @@ function offFootprint(p, x, z) {
 const obstaclesOf = (props, s) => props.filter(p => Array.isArray(p.size) && Array.isArray(p.at) && !p.hollow && !p.line
 	&& p.at[1] + halfOf(p)[1] >= MIN_OBSTACLE_H && p.at[1] - halfOf(p)[1] <= MAX_OBSTACLE_Y * s);
 
-/** True when the straight floor path from `from` to `to` clears every obstacle by at least `BODY_RADIUS * s`. */
-export function pathClear(from, to, props, s = 1) {
+/** Floor obstacle discs `{ at: [x, z], r }` representing all other characters over `[fromFrame, toFrame]`. */
+function characterObstacles(def, specNow, selfId, fromFrame, toFrame, totalFrames) {
+	const discs = [];
+	const a0 = Math.max(0, fromFrame), a1 = Math.max(a0, toFrame);
+	for (const other of def.characters ?? []) {
+		if (!other || other.id === selfId || !Array.isArray(other.at)) continue;
+		const os = other.scale ?? 1;
+		const acts = (Array.isArray(specNow?.[other.id]) ? specNow[other.id] : [])
+			.filter(a => Array.isArray(a) && BODY.has(a[1]))
+			.slice().sort((x, y) => (x[0] ?? 0) - (y[0] ?? 0));
+		const segs = [];
+		let cur = other.at.slice();
+		for (let i = 0; i < acts.length; i++) {
+			const [af, verb, o = {}] = acts[i];
+			const nextF = i + 1 < acts.length ? acts[i + 1][0] : Math.max(totalFrames, a1 + 1);
+			const endPos = Array.isArray(o.to) ? o.to.slice() : cur.slice();
+			if (i === 0 && af > 0) segs.push({ t0: 0, t1: af, p0: cur.slice(), p1: cur.slice(), r: PERSON_RADIUS * os });
+			const r = (verb === "sit" || verb === "kneel" || verb === "lie" ? 0.34 : PERSON_RADIUS) * os;
+			segs.push({ t0: af, t1: Math.max(af + 1, nextF), p0: cur.slice(), p1: endPos, r });
+			cur = endPos;
+		}
+		if (!segs.length) segs.push({ t0: 0, t1: Math.max(totalFrames, a1 + 1), p0: cur.slice(), p1: cur.slice(), r: PERSON_RADIUS * os });
+		const atFrame = f => {
+			for (const g of segs) if (f >= g.t0 && f <= g.t1) {
+				const u = Math.max(0, Math.min(1, (f - g.t0) / Math.max(1, g.t1 - g.t0)));
+				return { at: [g.p0[0] + (g.p1[0] - g.p0[0]) * u, g.p0[1] + (g.p1[1] - g.p0[1]) * u], r: g.r };
+			}
+			const last = segs[segs.length - 1];
+			return { at: last.p1.slice(), r: last.r };
+		};
+		const samples = Math.max(2, Math.ceil((a1 - a0) / 4));
+		for (let k = 0; k <= samples; k++) discs.push(atFrame(a0 + ((a1 - a0) * k) / samples));
+		// Also guard other's resting destination right after arrival so we don't park in their way.
+		discs.push(atFrame(Math.min(Math.max(totalFrames - 1, a1), a1 + 12)));
+	}
+	return discs;
+}
+
+/** True when `[x, z]` clears all static props and other-character discs. */
+function pointClear(x, z, obs, margin, people, s) {
+	for (const p of obs) if (offFootprint(p, x, z) < margin) return false;
+	for (const o of people) if (Math.hypot(x - o.at[0], z - o.at[1]) < PERSON_RADIUS * s + o.r) return false;
+	return true;
+}
+
+/** True when the straight floor path from `from` to `to` clears every prop and other-character obstacle. */
+export function pathClear(from, to, props, s = 1, people = []) {
 	const obs = obstaclesOf(props, s), margin = BODY_RADIUS * s;
+	if (!pointClear(to[0], to[1], obs, margin, people, s)) return false;
 	const dx = to[0] - from[0], dz = to[1] - from[1], dist = Math.hypot(dx, dz);
 	const steps = Math.max(2, Math.ceil(dist / 0.05));
 	for (let k = 1; k <= steps; k++) {
 		const t = k / steps, x = from[0] + dx * t, z = from[1] + dz * t;
 		for (const p of obs) if (offFootprint(p, x, z) < margin) return false;
+		for (const o of people) {
+			const lim = PERSON_RADIUS * s + o.r;
+			const d = Math.hypot(x - o.at[0], z - o.at[1]);
+			if (d < lim) {
+				const d0 = Math.hypot(from[0] - o.at[0], from[1] - o.at[1]);
+				if (d0 >= lim || d <= d0 + 1e-4) return false;
+			}
+		}
 	}
 	return true;
 }
 
-/** A clear floor point within arm's reach of world `target`, toward `fromXZ`, clear of all solid props. */
-function standPoint(target, fromXZ, props, s) {
+/** A clear floor point within arm's reach of world `target`, toward `fromXZ`, clear of props and other characters. */
+function standPoint(target, fromXZ, props, s, people = []) {
 	let dx = fromXZ[0] - target[0], dz = fromXZ[1] - target[2];
 	const l = Math.hypot(dx, dz);
 	if (l < 1e-6) { dx = 0; dz = -1; } else { dx /= l; dz /= l; }
 	const obs = obstaclesOf(props, s), margin = BODY_RADIUS * s;
-	for (const ang of [0, 0.35, -0.35, 0.7, -0.7]) {
+	for (const ang of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
 		const cs = Math.cos(ang), sn = Math.sin(ang);
 		const rx = dx * cs - dz * sn, rz = dx * sn + dz * cs;
 		for (let r = STAND_DIST * s; r <= FARTHEST * s; r += 0.05) {
 			const x = target[0] + rx * r, z = target[2] + rz * r;
-			if (obs.every(p => offFootprint(p, x, z) >= margin)) {
-				const at = [r2(x), r2(z)];
+			const at = [r2(x), r2(z)];
+			if (pointClear(at[0], at[1], obs, margin, people, s) && pathClear(fromXZ, at, props, s, people)) {
 				return { at, heading: Math.round(Math.atan2(target[0] - at[0], target[2] - at[1]) * DEG) };
 			}
 		}
@@ -183,11 +237,12 @@ export function withAutoSteps(spec, def) {
 			if (needDeg <= STEP_INSTEAD_DEG) continue;
 
 			const midTarget = targets[0] && targets[1] ? targets[0].map((v, k) => (v + targets[1][k]) / 2) : (targets[0] ?? targets[1]);
-			const stand = standPoint(midTarget, curAt, props, s);
+			const people = characterObstacles(def, next, c.id, availStart, f, def.frames ?? 120);
+			const stand = standPoint(midTarget, curAt, props, s, people);
 			if (!stand) continue;
 			const walkDist = Math.hypot(stand.at[0] - curAt[0], stand.at[1] - curAt[1]);
 			if (walkDist < 0.12) continue;
-			if (!pathClear(curAt, stand.at, props, s)) continue;
+			if (!pathClear(curAt, stand.at, props, s, people)) continue;
 
 			const afterDeg = reachHingeDeg(stand.at, stand.heading, targets, s);
 			if (afterDeg >= needDeg - 10) continue;
