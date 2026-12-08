@@ -14,7 +14,7 @@ import { TRACK_RIG } from "../../src/lowvis/studio/take.js";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
-import { sceneContacts, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
+import { sceneHandChannels, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 
@@ -158,7 +158,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 			hips,
 			objects: objectTracks.get(character.id) ?? {},
 			...(Math.abs(scale - 1) > 1e-6 ? { scale } : {}),
-			...((contacts => (contacts ? { contacts } : {}))(sceneContacts(hits, character.id, totalFrames, REST_SKEL))),
+			...sceneHandChannels(hits, character.id, totalFrames, REST_SKEL),
 		});
 		character.motionTake = {
 			schema: "cozyclay.take.v3",

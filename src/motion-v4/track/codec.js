@@ -78,8 +78,9 @@ export function encodeRawTrack(raw) {
 		objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}), ...(hand ? { hand } : {}) };
 	}
 	const contacts = raw.contacts && Array.from(raw.contacts).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.contacts)) : null;
+	const handPoses = raw.handPoses && Array.from(raw.handPoses).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.handPoses)) : null;
 	return { schema: SCHEMA, rig: raw.rig, fps: FPS, frames: raw.frameCount, bones: raw.bones.slice(),
-		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}) };
+		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }
 
 /** EncodedRawTrack on skeleton sk -> RawTrack; throws RAW_TRACK_INVALID: <reason> when it does not fit sk. */
@@ -103,6 +104,8 @@ export function decodeRawTrack(encoded, sk) {
 	}
 	const contacts = encoded.contacts === undefined ? null : fromBase64(encoded.contacts, "contacts");
 	if (contacts && (contacts.length !== F || contacts.some(v => v > 3))) invalid(`contacts must be ${F} bytes of 0..3`);
+	const handPoses = encoded.handPoses === undefined ? null : fromBase64(encoded.handPoses, "handPoses");
+	if (handPoses && (handPoses.length !== F || handPoses.some(v => v > 15))) invalid(`handPoses must be ${F} bytes of 0..15`);
 	return { schema: TAKE_SCHEMA, fps: FPS, frameCount: F, rig: sk.model, bones: sk.names.slice(), rot, hips, objects,
-		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }), ...(contacts ? { contacts } : {}) };
+		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

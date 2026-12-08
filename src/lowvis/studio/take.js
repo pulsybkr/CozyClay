@@ -7,6 +7,7 @@
 import xBot from "../../motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { INDEX, JOINT_COUNT, qConj, qMul } from "../rig17.js";
 import { extractHandContacts } from "../../figure-arm-ik.js";
+import { extractHandPoses } from "../../figure-hands.js";
 
 export const TRACK_RIG = "x-bot-tpose";
 const BONES = xBot.bones, NAMES = BONES.map(bone => bone.name), JOINT_OF = BONES.map(bone => INDEX[bone.name] ?? -1);
@@ -54,6 +55,6 @@ export function clipTrack(clip, index, { spec = null } = {}) {
 		}
 		for (let k = 0; k < 3; k++) hips[f * 3 + k] = character.pos[f * JOINT_COUNT * 3 + k] / s; // joint 0 is the Hips
 	}
-	const contacts = extractHandContacts(clip, index, spec);
-	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(contacts ? { contacts } : {}) };
+	const contacts = extractHandContacts(clip, index, spec), handPoses = extractHandPoses(clip, index, spec);
+	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

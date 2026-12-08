@@ -82,16 +82,21 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 	return out;
 }
 
-/** Stitches per-shot hand contact masks for `characterId` over `totalFrames`, or null when no shot has contacts. */
-export function sceneContacts(hits, characterId, totalFrames, skeleton) {
-	let out = null;
+/** Stitches per-shot optional Uint8Array channels (`contacts`, `handPoses`) for `characterId` over `totalFrames`. */
+export function sceneHandChannels(hits, characterId, totalFrames, skeleton) {
+	let contacts = null, handPoses = null;
 	for (const { shotRow, data } of hits) {
 		const decoded = decodeRawTrack(data.tracks[characterId], skeleton);
-		if (!decoded.contacts) continue;
-		out ??= new Uint8Array(totalFrames);
 		const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
 		const endF = Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1)));
-		for (let f = startF; f <= endF; f++) out[f] = decoded.contacts[Math.min(decoded.frameCount - 1, f - startF)];
+		if (decoded.contacts) {
+			contacts ??= new Uint8Array(totalFrames);
+			for (let f = startF; f <= endF; f++) contacts[f] = decoded.contacts[Math.min(decoded.frameCount - 1, f - startF)];
+		}
+		if (decoded.handPoses) {
+			handPoses ??= new Uint8Array(totalFrames);
+			for (let f = startF; f <= endF; f++) handPoses[f] = decoded.handPoses[Math.min(decoded.frameCount - 1, f - startF)];
+		}
 	}
-	return out;
+	return { ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

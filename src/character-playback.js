@@ -17,6 +17,7 @@ import { importedRigData, isImportedModel } from "./character-rig.js";
 import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
 import { canonicalPalmFrames } from "./figure-hand-frames.js";
 import { cleanElbowPose } from "./figure-elbow.js";
+import { applyHandPoses, handCurlsAt } from "./figure-hands.js";
 
 const orders = new WeakMap(), bonesByRig = new WeakMap(), carries = new WeakMap();
 const IMPORTED = "imported:"; // the rig root's name before its model id (imported-rig-root.js)
@@ -27,7 +28,7 @@ const IMPORTED = "imported:"; // the rig root's name before its model id (import
  * its own rest as the same bone turns from its rest in `from` (R_to = R_from x T(rest_from) x rest_to). The hips keep
  * their path on the ground and drop or rise from their rest height in proportion to the two rests' hip heights.
  */
-function carryState(from, to, quats, hips, ikWeights = null) {
+function carryState(from, to, quats, hips, opts = null) {
 	let carry = carries.get(to);
 	if (carry?.from !== from) {
 		const hf = from.index.Hips, ht = to.index.Hips;
@@ -42,10 +43,11 @@ function carryState(from, to, quats, hips, ikWeights = null) {
 		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
 	});
 	const dst = fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
-	const out = ikWeights ? applyArmIk(from, to, src, dst, ikWeights) : dst;
+	let out = opts?.ikWeights ? applyArmIk(from, to, src, dst, opts.ikWeights) : dst;
+	if (opts?.handCurls) out = applyHandPoses(to, out, opts.handCurls);
 	return { carry, src, out };
 }
-function carryAcross(from, to, quats, hips, ikWeights = null) { return carryState(from, to, quats, hips, ikWeights).out; }
+function carryAcross(from, to, quats, hips, opts = null) { return carryState(from, to, quats, hips, opts).out; }
 
 /** The registered data of an imported model with its retarget plan (registerCastRigs builds it), else null. */
 function planFor(model) {
@@ -98,7 +100,9 @@ export function playTakeFrame(rig, take, frame) {
 	const r = take.rot, h = take.hips, quats = order.at.map(b => { const i = (f * B + b) * 4; return b < 0 ? [0, 0, 0, 1] : [r[i], r[i + 1], r[i + 2], r[i + 3]]; });
 	const hips = [h[f * 3], h[f * 3 + 1], h[f * 3 + 2]];
 	const ikWeights = !own && take.contacts ? contactWeights(take.contacts, f) : null;
-	writeImported(rig, hit, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips, ikWeights));
+	const handCurls = !own && take.handPoses ? handCurlsAt(take.handPoses, f) : null;
+	const opts = ikWeights || handCurls ? { ikWeights, handCurls } : null;
+	writeImported(rig, hit, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips, opts));
 }
 
 /** The canonical pose `state` ({ P, R } of the adapted rig) onto the file's own bones of `rig`. */
@@ -121,7 +125,7 @@ function writeImported(rig, hit, state) {
 export function carryPoseOnto(rig, model, from, quats, hips, opts = null) {
 	const hit = planFor(model);
 	if (!rig || !hit) return false;
-	writeImported(rig, hit, carryAcross(skeletonFor(from), hit.sk, quats, hips, opts?.ikWeights ?? null));
+	writeImported(rig, hit, carryAcross(skeletonFor(from), hit.sk, quats, hips, opts));
 	return true;
 }
 
@@ -129,6 +133,6 @@ export function carryPoseOnto(rig, model, from, quats, hips, opts = null) {
 export function carryPoseHands(model, from, quats, hips, opts = null) {
 	const hit = planFor(model);
 	if (!hit) return null;
-	const srcSk = skeletonFor(from), { carry, src, out } = carryState(srcSk, hit.sk, quats, hips, opts?.ikWeights ?? null);
+	const srcSk = skeletonFor(from), { carry, src, out } = carryState(srcSk, hit.sk, quats, hips, opts);
 	return canonicalPalmFrames(srcSk, hit.sk, carry.rest, src, out);
 }

@@ -14,7 +14,9 @@ import { subscribeToMeshScene } from "./scene-mesh-cache.js";
 import { buildImportedRig } from "./imported-rig-root.js";
 import { carryPoseHands, carryPoseOnto } from "./character-playback.js";
 import { contactWeights } from "./figure-arm-ik.js";
+import { handCurlsAt } from "./figure-hands.js";
 import { registerFigureHands, worldPalmFrames } from "./figure-hand-frames.js";
+import { MIDDLE_BIND } from "./lowvis/studio/take.js";
 import { sampleAt } from "./sample-at.js";
 import { controlBones } from "./motion3/playback.js";
 import { skeletonFor } from "./motion3/rigs/index.js";
@@ -72,14 +74,24 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 		parent.add(holder);
 		shown.add(holder);
 		const names = skeletonFor(BODY).names, update = holder.updateMatrixWorld;
+		const midIdx = { Left: names.indexOf("LeftHandMiddle1"), Right: names.indexOf("RightHandMiddle1") };
 		const pPos = new THREE.Vector3(), pQuat = new THREE.Quaternion(), pScale = new THREE.Vector3();
+		const heldFromBones = quats => {
+			const out = { Left: 0, Right: 0 };
+			for (const side of ["Left", "Right"]) {
+				const q = quats[midIdx[side]], b = MIDDLE_BIND[side];
+				if (q && b) out[side] = 2 * Math.acos(Math.min(1, Math.abs(q[0] * b[0] + q[1] * b[1] + q[2] * b[2] + q[3] * b[3]))) > 0.65 ? 1 : 0;
+			}
+			return out;
+		};
 		const readPose = frame => {
 			const { bones, hips } = controlBones(rig, names);
 			const quats = bones.map(bone => (bone ? bone.quaternion.toArray() : [0, 0, 0, 1]));
 			const at = bones[hips]?.position, hp = at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0];
 			const mf = clip ? sampleAt({ frameCount: clip.frames ?? clip.frameCount, motion: clip }, null, frame).motionFrame : frame;
 			const ikWeights = clip?.contacts ? contactWeights(clip.contacts, mf) : null;
-			return { quats, hp, opts: ikWeights ? { ikWeights } : null };
+			const handCurls = handCurlsAt(clip?.handPoses ?? null, mf, clip?.handPoses ? null : heldFromBones(quats));
+			return { quats, hp, opts: { ...(ikWeights ? { ikWeights } : {}), handCurls } };
 		};
 		const unregHands = registerFigureHands(seed, frame => {
 			const { quats, hp, opts } = readPose(frame);
