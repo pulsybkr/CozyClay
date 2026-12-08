@@ -492,6 +492,44 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 	}, 96);
 	const [walked, free] = walk.rigs.map(rig => play(rig, walk.frames, { wind: 0.3, seed: "char-a" }));
 	expect("a walk with a nodding, turning head in a strong breath is the same to the bit with or without the bounds (and it swings)", walked.quats.every((q, f) => same(q, free.quats[f])) && walked.tip > 0.08, `${free.bone.toFixed(1)} deg ${(100 * free.tip).toFixed(1)} cm`);
+	// a skinned hairdo: VRoid chains are 40 cm long even for a bowl cut whose vertices sit 15 cm from the crown and 20 cm
+	// above the last bone's joint; the carried vertices' reach and lever bound the hair off its stiff pose under 6 cm on a lunge
+	const skinnedLunge = (vertexYFromRoot, dropHeld = false) => {
+		const figure = figureOf(json), b1 = figure.getObjectByName("Hair_Back1"), b2 = figure.getObjectByName("Hair_Back2"), b3 = figure.getObjectByName("Hair_Back3");
+		figure.updateMatrixWorld(true);
+		const rootPos = b1.getWorldPosition(new THREE.Vector3());
+		// vertices carried by Hair_Back3: for a short cut, 15 cm below the crown = 13 cm ABOVE Hair_Back3's joint
+		const vPos = new THREE.Vector3(rootPos.x, rootPos.y - vertexYFromRoot, rootPos.z - 0.02);
+		const g = new THREE.BufferGeometry();
+		g.setAttribute("position", new THREE.BufferAttribute(new Float32Array([vPos.x, vPos.y, vPos.z]), 3));
+		g.setAttribute("skinIndex", new THREE.BufferAttribute(new Uint16Array([2, 0, 0, 0]), 4));
+		g.setAttribute("skinWeight", new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0]), 4));
+		const bones = [b1, b2, b3], inverses = bones.map(b => b.matrixWorld.clone().invert());
+		const mesh = new THREE.SkinnedMesh(g);
+		mesh.bind(new THREE.Skeleton(bones, inverses));
+		figure.add(mesh);
+		const bound = bindSprings(figure, readVrmSprings(json));
+		if (dropHeld) for (const c of bound.rig.chains) for (const s of c.segments) delete s.heldBend;
+		const Hips = figure.getObjectByName("Hips"), Head = figure.getObjectByName("Head"), restQ = bound.joints.map(j => j.quaternion.clone());
+		const v = new THREE.Vector3();
+		let maxDisp = 0;
+		for (let f = 0; f < 36; f++) {
+			const t = Math.min(1, Math.max(0, (f - 10) / 3)), ease = t * t * (3 - 2 * t), bow = (20 * Math.PI * ease) / 180;
+			Hips.position.set(0, 1, 0.1 * ease); Hips.rotation.set(bow, 0, 0); Head.rotation.set(-bow, 0, 0);
+			bound.joints.forEach((j, i) => j.quaternion.copy(restQ[i]));
+			figure.updateMatrixWorld(true); mesh.skeleton.update();
+			const stiff = mesh.applyBoneTransform(0, v.copy(vPos)).applyMatrix4(mesh.matrixWorld).clone();
+			poseSprings(bound, f, 0);
+			figure.updateMatrixWorld(true); mesh.skeleton.update();
+			const moved = mesh.applyBoneTransform(0, v.copy(vPos)).applyMatrix4(mesh.matrixWorld);
+			maxDisp = Math.max(maxDisp, moved.distanceTo(stiff));
+		}
+		return maxDisp;
+	};
+	const shortBound = skinnedLunge(0.14, false), shortLoose = skinnedLunge(0.14, true), longBound = skinnedLunge(0.36, false);
+	expect("a short skinned cut whose vertices sit above the last bone stays under 6 cm off the stiff pose on a lunge (15+ cm without the skin bound), while a long lock swings more",
+		shortBound < 0.06 && shortLoose > 0.12 && longBound > shortBound + 0.03,
+		`short ${(shortBound * 100).toFixed(1)} cm (loose ${(shortLoose * 100).toFixed(1)} cm), long ${(longBound * 100).toFixed(1)} cm`);
 }
 
 console.log(failures ? `FAIL ${failures}` : "PASS all");

@@ -8,7 +8,7 @@
 //
 // A chain may bound what a gesture throws (vrm-springs.js sets it on hair): its root moving faster than chain.speed (m/s)
 // carries its tails along by the rest, as if stiff, so they feel no faster a body; a bone turns no further than seg.bend
-// (radians) off its rest direction.
+// (radians) off its direction in the stiff pose (the whole chain at rest under its driver: its bones' turns add up).
 //
 // drivers: Float64Array, 8 numbers per driver bone in world space: position x y z, rotation quaternion x y z w, scale.
 // state: Float64Array, 6 per segment: the tail now (x y z), the tail a step before; then 3 per chain: its first joint a
@@ -135,17 +135,18 @@ function carryFast(rig, drivers, state, dt) {
 }
 
 /**
- * Walks every chain from its driver to its tip: `visit(segment, i, { joint, restRot, axis, length })` for each segment
- * i (joint: the joint's world position; restRot: its world rotation were it at rest under its parent as it stands now;
- * axis: the unit direction to its tail at rest from there; length: the bone's world length) answers the joint's local
- * rotation, which places the next joint.
+ * Walks every chain from its driver to its tip: `visit(segment, i, { joint, restRot, axis, held, length })` for each
+ * segment i (joint: the joint's world position; restRot: its world rotation were it at rest under its parent as it stands
+ * now; axis: the unit direction to its tail at rest from there; held: that direction were the whole chain at rest under
+ * its driver; length: the bone's world length) answers the joint's local rotation, which places the next joint.
  */
 function walk(rig, drivers, visit) {
 	for (const chain of rig.chains) {
-		let { p, q, s } = driver(drivers, chain.driver);
+		let { p, q, s } = driver(drivers, chain.driver), stiff = q;
 		chain.segments.forEach((seg, k) => {
 			const i = chain.at + k, joint = add(p, times(turn(q, seg.pos), s)), restRot = qmul(q, seg.rot);
-			const local = visit(seg, i, { joint, restRot, axis: turn(restRot, seg.dir), length: s * seg.length });
+			stiff = qmul(stiff, seg.rot);
+			const local = visit(seg, i, { joint, restRot, axis: turn(restRot, seg.dir), held: turn(stiff, seg.dir), length: s * seg.length });
 			p = joint;
 			q = qmul(q, local);
 		});
@@ -174,7 +175,7 @@ export function restPose(rig, drivers) {
 export function springStep(rig, drivers, state, quats, dt, force = ZERO, wind = null) {
 	carryFast(rig, drivers, state, dt);
 	const colliders = placeColliders(rig, drivers), still = rig.colliders.length ? restPose(rig, drivers).state : null;
-	walk(rig, drivers, (seg, i, { joint, restRot, axis, length }) => {
+	walk(rig, drivers, (seg, i, { joint, restRot, axis, held, length }) => {
 		const o = i * 6, now = [state[o], state[o + 1], state[o + 2]], before = [state[o + 3], state[o + 4], state[o + 5]];
 		let next = add(now, times(sub(now, before), 1 - seg.dragForce));
 		next = add(next, add(times(axis, seg.stiffness * dt), add(times(seg.gravityDir, seg.gravityPower * dt), times(force, dt))));
@@ -184,6 +185,7 @@ export function springStep(rig, drivers, state, quats, dt, force = ZERO, wind = 
 		}
 		next = atLength(joint, next, length, axis);
 		if (seg.bend !== undefined) next = within(joint, next, axis, length, seg.bend);
+		if (seg.heldBend !== undefined) next = within(joint, next, held, length, seg.heldBend);
 		// a collider reaches a tail no deeper than the chain at rest on this body stands in it (vrm-springs.js settleRest,
 		// at each step): a body bowed or turned so that a chest's sphere takes in the hair's own place does not shove the
 		// hair off the head; it still keeps a lock from sinking further

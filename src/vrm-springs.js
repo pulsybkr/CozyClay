@@ -47,11 +47,14 @@ const SWAYS = /hair|hood|string|coat|skirt/i;
 // lets a bowed head's locks sag 6 to 17 deg per bone, 10 to 19 cm at the tips, off the head and its ears (the reference
 // VRM 1.0 equilibrium); a hair chain keeps this share of it (2.5 deg, 3 cm at most). Its swing in motion is its inertia's.
 // The drag holds a tail back against the head's own speed as against a wind (a walk at 1.4 m/s sweeps a VRoid lock 37 deg
-// back): a lunge whose head goes from rest to 3 m/s in a frame left a bowl cut standing out behind, its first bones 62 deg
-// off their rest. A hair chain feels its root no faster than HAIR_SPEED (a quickly turning head's crown
-// reaches 2.3 m/s) and none of its bones turns over HAIR_BEND off its rest (a head in motion swings the first bones of a
-// hairdo to 32 deg, a lock's last bone or a tuft to 48 to 53: these are held at 40); a collider may still push it further.
-const HAIR = /hair/i, HAIR_GRAVITY = 0.15, HAIR_SPEED = 2, HAIR_BEND = (40 * Math.PI) / 180;
+// back), and a lunge whose head goes from rest to 3 m/s in a frame threw a bowl cut out behind; a hair chain feels its
+// root no faster than HAIR_SPEED (a quickly turning head's crown reaches 2.3 m/s).
+// A VRoid hairdo hangs on chains of 40 cm whatever its length, and a bone's vertices sit back up the chain: a bowl cut's
+// all lie within 15 cm of the crown, its last bone's 13 to 25 cm above that bone's joint, so a small turn of that bone
+// swings the nape's hair far. Each bone turns off its place in the stiff pose no further than the hair it carries may move
+// HAIR_SHARE of the hairdo's reach (its farthest vertex from the chain's root): reach x share / lever, HAIR_BEND at most;
+// a bone that carries none, or a figure without its skin, has HAIR_BEND. A collider may still push a bone further.
+const HAIR = /hair/i, HAIR_GRAVITY = 0.15, HAIR_SPEED = 2, HAIR_SHARE = 0.4, HAIR_BEND = (40 * Math.PI) / 180;
 const plain = o => Math.abs(o.scale.x - 1) < 1e-6 && Math.abs(o.scale.y - 1) < 1e-6 && Math.abs(o.scale.z - 1) < 1e-6;
 const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), seen = new THREE.Matrix4();
 
@@ -77,6 +80,28 @@ function settleRest(rig, rest) {
 	});
 }
 
+/** Per bone of `chains` (each a list of bones from its root) that carries vertices of `figure`'s skinned meshes, a third
+ * of a vertex's weight or more: { lever: the farthest of them from its joint, reach: from its chain's root }, at bind. */
+function carried(figure, chains) {
+	const rootOf = new Map(), far = new Map(), v = new THREE.Vector3(), m = new THREE.Matrix4();
+	for (const bones of chains) bones?.slice(0, -1).forEach(b => rootOf.set(b, bones[0]));
+	figure.traverse(mesh => {
+		const { position, skinIndex, skinWeight } = mesh.isSkinnedMesh ? mesh.geometry.attributes : {};
+		if (!position || !skinIndex || !skinWeight) return;
+		const { bones, boneInverses } = mesh.skeleton, place = b => new THREE.Vector3().setFromMatrixPosition(m.copy(boneInverses[b]).invert());
+		const at = bones.map((b, i) => (rootOf.has(b) && boneInverses[i] ? place(i) : null));
+		const rootAt = bones.map(b => (rootOf.has(b) ? at[bones.indexOf(rootOf.get(b))] ?? null : null));
+		for (let i = 0; i < position.count; i++) for (let k = 0; k < 4; k++) {
+			const b = skinIndex.getComponent(i, k);
+			if (!at[b] || !rootAt[b] || skinWeight.getComponent(i, k) < 1 / 3) continue;
+			const got = far.get(bones[b]) ?? { lever: 0, reach: 0 };
+			v.fromBufferAttribute(position, i);
+			far.set(bones[b], { lever: Math.max(got.lever, v.distanceTo(at[b])), reach: Math.max(got.reach, v.distanceTo(rootAt[b])) });
+		}
+	});
+	return far;
+}
+
 /** The chains of `springs` (readVrmSprings) on `figure`, standing at its bind pose: { rig, drivers, joints, roots, at,
  * buffer }, or null when none binds. */
 export function bindSprings(figure, springs) {
@@ -100,12 +125,24 @@ export function bindSprings(figure, springs) {
 		own.forEach(b => turning.add(b));
 		return bones;
 	});
+	const far = carried(figure, kept);
 	const drivers = [], driverOf = o => (drivers.includes(o) ? drivers.indexOf(o) : drivers.push(o) - 1), colliderAt = new Map();
 	const rig = { chains: [], colliders: [], segments: 0 }, joints = [], roots = [];
 	springs.springs.forEach((spring, s) => {
 		const bones = kept[s];
 		if (!bones || turning.has(bones[0].parent)) return;
 		const sway = SWAYS.test(spring.name) || SWAYS.test(bones[0].name) ? 1 : 0, hair = HAIR.test(spring.name) || HAIR.test(bones[0].name);
+		const reach = Math.max(0, ...bones.slice(0, -1).map(b => far.get(b)?.reach ?? 0));
+		// each bone's own angle off the stiff pose so its vertices stay within HAIR_SHARE of the hairdo's reach (using the
+		// larger of the carried vertices' lever and the joint's own distance from the chain's root); carried up the chain
+		// so an ancestor bone cannot swing a downstream bone's joint further
+		let span = 0;
+		const held = reach > 0 ? bones.slice(0, -1).map((b, k) => {
+			if (k > 0) span += b.position.length();
+			const lever = far.get(b)?.lever ?? 0;
+			return lever ? Math.min(HAIR_BEND, (HAIR_SHARE * reach) / Math.max(lever, span)) : HAIR_BEND;
+		}) : null;
+		if (held) for (let k = held.length - 2; k >= 0; k--) held[k] = Math.min(held[k], held[k + 1]);
 		const segments = bones.slice(0, -1).map((bone, k) => {
 			const child = bones[k + 1].position.toArray(), length = Math.hypot(...child), joint = spring.joints[k];
 			const hits = spring.colliders.map(c => {
@@ -115,7 +152,7 @@ export function bindSprings(figure, springs) {
 				return { collider: colliderAt.get(c), reach: def.radius + joint.hitRadius };
 			}).filter(Boolean);
 			joints.push(bone);
-			return { pos: bone.position.toArray(), rot: bone.quaternion.toArray(), dir: child.map(v => v / length), length, ...joint, gravityPower: joint.gravityPower * (hair ? HAIR_GRAVITY : 1), hits, sway, ...(hair ? { bend: HAIR_BEND } : {}) };
+			return { pos: bone.position.toArray(), rot: bone.quaternion.toArray(), dir: child.map(v => v / length), length, ...joint, gravityPower: joint.gravityPower * (hair ? HAIR_GRAVITY : 1), hits, sway, ...(hair ? { bend: HAIR_BEND, ...(held ? { heldBend: held[k] } : {}) } : {}) };
 		});
 		rig.chains.push({ driver: driverOf(bones[0].parent), at: rig.segments, segments, ...(hair ? { speed: HAIR_SPEED } : {}) });
 		rig.segments += segments.length;
