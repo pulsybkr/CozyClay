@@ -8,7 +8,9 @@ import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
 import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames } from "./overlay-composite.mjs";
 import { shotLifts } from "./exposure-lift.mjs";
+import { finalLight } from "./master-luma.mjs";
 import { requireFfmpegFilters, requirePython } from "./preflight.mjs";
+import { phaseJournal } from "../agent/video-journal.mjs";
 
 function parseLoudnormJson(stderrText) {
 	const matches = stderrText.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/g);
@@ -115,8 +117,13 @@ export function masterEpisode({
 	subtitles = true,
 	targetLufs = -14,
 	truePeak = -1.5,
+	journal = null,
 } = {}) {
+	// journal: { surface } of the caller for the episode journal's phases (default: the agent's scope, else "mcp")
+	let mark = Date.now();
+	const lap = () => { const at = Date.now(), ms = at - mark; mark = at; return ms; };
 	const { paths } = readEpisode(slug, { rootDir });
+	const phase = phaseJournal({ rootDir, slug: paths.slug, tool: "video_master", surface: journal?.surface });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
 
@@ -136,12 +143,14 @@ export function masterEpisode({
 		const clip = probeMp4(join(paths.clipsDir, `${shot}.mp4`));
 		if (clip.width * clip.height > width * height) ({ width, height } = clip);
 	}
+	phase("contrôle des clips", lap());
 
 	let subtitlesBurned = false;
 	if (subtitles && existsSync(paths.wordsFile)) {
 		if (!existsSync(paths.subtitlesFile)) buildEpisodeSubtitles({ slug, rootDir });
 		subtitlesBurned = existsSync(paths.subtitlesFile);
 		if (subtitlesBurned) requireFfmpegFilters(["ass"], { step: "master (sous-titres)" });
+		phase("sous-titres", lap());
 	}
 
 	const overlayFrames = loadOverlayFrames(paths, timeline); // the on-screen layer, drawn by video_render_clips / video_overlays
@@ -163,12 +172,14 @@ export function masterEpisode({
 			], { stdio: "pipe" });
 			segFiles.push(outSeg);
 		}
+		phase("segments (effets, étalonnage, encodage)", lap());
 
 		const concatList = join(scratch, "concat.txt");
 		writeFileSync(concatList, `${segFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n")}\n`, "utf8");
 		const videoEdit = join(scratch, "video_edit.mp4");
 		const pass = joinPass(timeline, { width, height, fps, durationSec: timeline.durationSec, subtitlesFile: subtitlesBurned ? paths.subtitlesFile : null, overlays: overlayFrames });
 		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList, ...pass.input, ...pass.output, videoEdit], { stdio: "pipe" });
+		phase("assemblage (raccords, transitions, sous-titres et calques incrustés)", lap());
 
 		const audio = timeline.audio ?? {};
 		const stems = [];
@@ -181,6 +192,7 @@ export function masterEpisode({
 		const masterWav = join(scratch, "master.wav");
 		if (stems.length) {
 			loudness = masterAudioMix(stems, timeline.durationSec, masterWav, { targetI: targetLufs, targetTp: truePeak });
+			phase("mixage et normalisation du son", lap());
 			execFileSync("ffmpeg", [
 				"-y", "-v", "error",
 				"-i", videoEdit, "-i", masterWav,
@@ -192,7 +204,10 @@ export function masterEpisode({
 		} else {
 			execFileSync("ffmpeg", ["-y", "-v", "error", "-i", videoEdit, "-c:v", "copy", "-movflags", "+faststart", paths.finalMp4], { stdio: "pipe" });
 		}
+		phase("multiplexage du MP4 final", lap());
 
+		const light = finalLight(paths.finalMp4, timeline); // the final video's light, shot by shot (never throws)
+		phase("luminosité de la vidéo finale", lap());
 		const probe = probeMp4(paths.finalMp4);
 		const warning = mixWarning(paths, stems);
 		const report = {
@@ -214,9 +229,11 @@ export function masterEpisode({
 			finish: finishOf(timeline),
 			paceWarnings: timeline.pace?.warnings ?? [],
 			...(warning ? { mixWarning: warning } : {}),
+			...light,
 			builtAt: new Date().toISOString(),
 		};
 		writeFileSync(paths.reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+		phase("contrôle du MP4 et rapport", lap());
 		return { ok: true, ...report, reportFile: paths.reportFile };
 	} finally {
 		rmSync(scratch, { recursive: true, force: true });

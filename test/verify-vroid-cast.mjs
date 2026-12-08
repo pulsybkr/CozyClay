@@ -9,7 +9,8 @@
 //       the cut, an overlay hidden at no alpha.
 //   (d) cast.mjs / cast-skins.mjs: the plan's names; the cast's figures and the shots' faces onto a saved project's
 //       characters (subject or lowvis-<name>), the .vrm embedded once; a dry run writes nothing; unknown faces flagged;
-//       the director's gates ask for the cast at setup and for a cast name on every character at the shoot.
+//       the director's gates ask for the cast (and lines its shots hold) at setup and for a cast name on every character
+//       at the shoot.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -151,7 +152,7 @@ expect("happy (block) holds the blink back; none of a key-less face", !faceWeigh
 const root = mkdtempSync(join(tmpdir(), "vroid-cast-")), dir = join(root, "episodes", "ep1");
 mkdirSync(join(dir, "cast"), { recursive: true });
 const timeline = { fps: 24, sets: { a: { name: "Entrée", cast: ["Noé, 17 ans", "Sami, 17 ans"] }, b: { name: "Cuisine", cast: ["Claire, 45 ans", "Noé"] } },
-	shots: [{ id: "s01", set: "a", subject: "Noé", faces: { "Noé": "nervous > shy+blush", Sami: "happy" } }, { id: "s02", set: "a", subject: "Sami", faces: { Sami: "frowny" } }], segments: [] };
+	shots: [{ id: "s01", set: "a", subject: "Noé", faces: { "Noé": "nervous > shy+blush", Sami: "happy" } }, { id: "s02", set: "a", subject: "Sami", faces: { Sami: "frowny" }, says: { Sami: "Salut Noé" } }], segments: [] };
 expect("plannedNames reads the sets' cast lines", JSON.stringify(plannedNames(timeline)) === JSON.stringify(["Noé", "Sami", "Claire"]));
 expect("castKey drops accents and case", castKey("Noé") === "noe" && castKey(" NOÉ ") === "noe");
 expect("faceSteps splits a shot's faces", JSON.stringify(faceSteps("Nervous > shy + blush")) === JSON.stringify(["nervous", "shy+blush"]));
@@ -173,6 +174,7 @@ process.env.COZYCLAY_VROID = "on";
 writeFileSync(join(dir, "episode.json"), JSON.stringify({ slug: "ep1" }));
 const facts = episodeFacts("ep1", root), setup = gate({ kind: "setup" }, facts, null).join(" | ");
 expect("the setup asks for the missing figures and the unknown faces", /sans figure anime : Sami, Claire/.test(setup) && /expressions inconnues dans faces : frowny/.test(setup), setup);
+expect("the setup flags a line its shot's words do not hold", /s02 : la réplique de Sami « Salut Noé » n'est pas dans les mots de ce plan/.test(setup), setup);
 const shoot = gate({ kind: "shoot", set: "a" }, facts, null).join(" | ");
 expect("the shoot asks for a cast name on a nameless character", /char-b ne porte aucun nom du cast/.test(shoot), shoot);
 

@@ -13,6 +13,7 @@ import { holdRestPoses } from "./hold-pose.mjs";
 import { remoteRender, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
 import { restorePlannedMoves } from "./move-restore.mjs";
+import { phaseJournal } from "../agent/video-journal.mjs";
 
 // a set's objects and stage serialized once, not once per shot (a long episode has hundreds of shots over a few dozen scenes)
 const sceneJson = new WeakMap();
@@ -31,6 +32,24 @@ function clipHash(scene, shotRow, output, fps, mock) {
 		fps,
 		mock,
 	})).digest("hex").slice(0, 16);
+}
+
+// The episode journal's phases of a local render, per clip (journal.mjs): a Studio whose calls are timed as they pass
+// (the scene switch, the frame capture: scrub, camera, screenshot); the rest of a clip's time is writing its frames and
+// encoding them (clip-frames.mjs renderClipTasks).
+const CAPTURE = new Set(["scrub", "captureFraming", "evaluate"]);
+function timedStudio(studio, spent) {
+	return new Proxy(studio, {
+		get(target, key) {
+			const value = Reflect.get(target, key);
+			if (typeof value !== "function") return value;
+			if (key !== "switchScene" && !CAPTURE.has(key)) return value.bind(target);
+			return async (...args) => {
+				const start = Date.now();
+				try { return await value.apply(target, args); } finally { spent[key === "switchScene" ? "switch" : "capture"] += Date.now() - start; }
+			};
+		},
+	});
 }
 
 function renderMockClip(outMp4, { width, height, fps, frameCount, shotId }) {
@@ -56,8 +75,16 @@ export async function renderEpisodeClips({
 	force = false,
 	mock = false,
 	studioUrl = null,
+	journal = null,
+	openStudio = openHeadlessStudio,
+	onModal = renderOnModal,
 } = {}) {
+	// journal: { surface } of the caller for the episode journal's phases (default: the agent's scope, else "mcp");
+	// openStudio, onModal: the headless Studio and the cloud render (a test gives its own)
+	let mark = Date.now();
+	const lap = () => { const at = Date.now(), ms = at - mark; mark = at; return ms; };
 	const { paths } = readEpisode(slug, { rootDir });
+	const phase = phaseJournal({ rootDir, slug: paths.slug, tool: "video_render_clips", surface: journal?.surface });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
 	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });
@@ -104,12 +131,14 @@ export async function renderEpisodeClips({
 	}
 
 	const toRender = tasks.filter((t) => !t.cached);
+	phase("préparation (projet, poses, plans à rendre)", lap());
 	// the manifest is saved after each clip: a render of hundreds of shots that is cut off resumes from the clips already made
 	const saveManifest = () => writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 	let remote = null;
 	if (toRender.length && mock) {
 		for (const task of toRender) {
 			renderMockClip(task.outMp4, { width: output.width, height: output.height, fps, frameCount: task.frameCount, shotId: task.shot.id });
+			phase("clip factice (ffmpeg)", lap(), task.shot.id);
 			manifest.clips[task.shot.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider: "mock" };
 			saveManifest();
 		}
@@ -120,18 +149,36 @@ export async function renderEpisodeClips({
 		let local = clipTasks;
 		if (remoteRender()) {
 			// cloud GPUs first (render-remote.mjs); what they could not make is drawn here
-			remote = await renderOnModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut });
+			remote = await onModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut });
+			phase("rendu Modal (envoi du projet, rendu sur GPU, retour des clips)", lap());
+			// each share as the GPU worker reported it (modal_render.py SHARE lines): its render, and its whole run there; inside the
+			// Modal run above and in parallel, so the report shows them and never adds them up (journal-report.mjs, "GPU : ")
+			for (const share of remote.shares ?? []) if (share?.ok && Array.isArray(share.shots)) {
+				if (Number.isFinite(share.renderS)) phase("GPU : rendu de la part", share.renderS * 1000, share.shots.join("+"));
+				if (Number.isFinite(share.totalS)) phase("GPU : part entière, démarrage compris", share.totalS * 1000, share.shots.join("+"));
+			}
 			const done = new Set(remote.done ?? []);
 			clipTasks.filter((task) => done.has(task.id)).forEach(made(`modal-${process.env.COZYCLAY_MODAL_GPU || "T4"}`));
 			local = clipTasks.filter((task) => !done.has(task.id));
 		}
 		if (local.length) {
-			const studio = await openHeadlessStudio({ studioUrl });
+			const studio = await openStudio({ studioUrl });
 			const scratch = join(tmpdir(), `cozyclay-clips-${paths.slug}-${Date.now()}`);
 			mkdirSync(scratch, { recursive: true });
 			try {
 				await studio.openProject(projectRaw);
-				await renderClipTasks(studio, local, { fps, captureOut, scratch, onClip: made("cozyclay-headless") });
+				phase("ouverture du Studio headless et du projet", lap());
+				const spent = { switch: 0, capture: 0 };
+				const onClip = (task) => {
+					made("cozyclay-headless")(task);
+					// the clip's phases in their order: the switch, the capture (its frames written as they come), then the encoding
+					const total = lap(), begun = mark - total;
+					if (spent.switch) phase("changement de scène", spent.switch, task.id, begun + spent.switch);
+					phase("capture des images", spent.capture, task.id, begun + spent.switch + spent.capture);
+					phase("écriture des images et encodage", total - spent.switch - spent.capture, task.id);
+					Object.assign(spent, { switch: 0, capture: 0 });
+				};
+				await renderClipTasks(timedStudio(studio, spent), local, { fps, captureOut, scratch, onClip });
 			} finally {
 				await studio.close();
 				rmSync(scratch, { recursive: true, force: true });
@@ -144,7 +191,9 @@ export async function renderEpisodeClips({
 	saveManifest();
 	const rendered = new Set(tasks.map((t) => t.shot.id));
 	// the on-screen layer (titles, readouts, schematics) is drawn here too, at the clips' size, so the master finds it
+	lap();
 	const overlays = await renderEpisodeOverlays({ slug, rootDir, ...output, mock });
+	if (overlays.overlays) phase("calques à l'écran", lap());
 	return {
 		ok: true,
 		slug: paths.slug,

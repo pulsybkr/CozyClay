@@ -34,4 +34,4 @@ Each shot compiles independently over its own short frame budget (`info.frameCou
 ## Post-FX & Looks (`episode.fx`, `episode.edit[].look`)
 - `fx.type`: `"flash"` (2f white impact pop), `"shake"` (`durationFrames: 6, strength: 14`), `"zoom_punch"`, `"freeze"`.
 - `edit[].reverse: true`: reverses the shot clip (great for rewind gags or gravity-drop callbacks).
-- `edit[].look`: `"flash_warm"`, `"noir"`, `"cool_tint"`, `"vignette"`.
+- `edit[].look`: `"flash_warm"`, `"noir"`, `"cool_tint"`.

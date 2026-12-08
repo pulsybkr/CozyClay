@@ -2,9 +2,12 @@
 // recolour materials (an anime figure's blush, sweat drop, tears, heart eyes are overlay materials kept transparent until
 // an expression gives them alpha). readVrmFace keeps what the file defines, by node and material name, when the mesh
 // cache parses it (scene-mesh-cache.js); bindFace finds those meshes and materials in a rig built from it
-// (imported-rig-root.js keeps the material names) and measures how far each expression closes the eyes; faceWeights
-// says how much of each expression shows at a frame from a character's keys (character-skin.js faces), with eased
-// changes and the eyes' own blinks; applyFace draws it.
+// (imported-rig-root.js keeps the material names) and measures how far each expression closes the eyes and opens the
+// mouth; faceWeights says how much of each expression shows at a frame from a character's keys (character-skin.js
+// faces), with eased changes and the eyes' own blinks, and the mouth on the lines the character says (vrm-mouth.js);
+// applyFace draws it.
+import { mouthWeights } from "./vrm-mouth.js";
+
 const TRANSITION = 6; // frames from one key's face to the next
 const BLINK = [0.55, 1, 1, 0.6, 0.2]; // a blink's closing, closed and opening frames
 // share of blink's closing past which an expression's block stops the blink (eyes shut): a VRoid figure's happy,
@@ -12,7 +15,7 @@ const BLINK = [0.55, 1, 1, 0.6, 0.2]; // a blink's closing, closed and opening f
 // (sad 0.34, angry 0.24, smug, skeptical <0.2; surprised, eyes wider, below 0)
 const EYES = 0.3;
 
-/** { expressions: { <name>: { morph: [{ node, index, weight }], color: [{ material, target }], blink } } } of a VRM's JSON, or null. nodeName(i): the parsed object's name of node i. */
+/** { expressions: { <name>: { morph: [{ node, index, weight }], color: [{ material, target }], blink, mouth } } } of a VRM's JSON, or null. nodeName(i): the parsed object's name of node i. */
 export function readVrmFace(json, nodeName = i => json?.nodes?.[i]?.name ?? "") {
 	const defined = json?.extensions?.VRMC_vrm?.expressions;
 	if (!defined) return null;
@@ -23,6 +26,7 @@ export function readVrmFace(json, nodeName = i => json?.nodes?.[i]?.name ?? "") 
 				morph: (expression.morphTargetBinds ?? []).map(bind => ({ node: nodeName(bind.node), index: bind.index, weight: bind.weight ?? 1 })),
 				color: (expression.materialColorBinds ?? []).filter(bind => bind.type === "color").map(bind => ({ material: json.materials?.[bind.material]?.name ?? "", target: bind.targetValue })),
 				blink: expression.overrideBlink ?? "none",
+				mouth: expression.overrideMouth ?? "none",
 			};
 		}
 	}
@@ -52,8 +56,9 @@ export function bindFace(rig, face) {
 			color.set(bind.material, kept);
 		}
 	}
-	// whether each expression closes the eyes needs the meshes: measured once, onto the file's face faceWeights reads
-	if (Object.values(face.expressions).some(def => def.lids === undefined)) markEyes(face, expressions);
+	// how far each expression closes the eyes (along blink) and opens the mouth (along aa) needs the meshes: measured
+	// once, onto the file's face faceWeights reads
+	for (const [along, key] of [["blink", "lids"], ["aa", "lips"]]) if (Object.values(face.expressions).some(def => def[key] === undefined)) markShare(face, expressions, along, key);
 	return { expressions, morph: [...morph.values()], color };
 }
 
@@ -63,14 +68,15 @@ const moveOf = (geometry, index, v) => {
 	return target ? [target.getX(v) - (base?.getX(v) ?? 0), target.getY(v) - (base?.getY(v) ?? 0), target.getZ(v) - (base?.getZ(v) ?? 0)] : [0, 0, 0];
 };
 
-/** Sets def.lids on each expression of `face`: the share of blink's closing its morph targets do (1 shut, below 0 wider),
- * measured along blink's moves on the vertices blink moves. A VRoid figure's expressions never share blink's targets
- * (happy shuts the eyes with an arc of its own), hence the geometry. No blink, or one that moves nothing: left unmarked. */
-function markEyes(face, bound) {
-	const lids = new Map(); // geometry -> [v, dx, dy, dz, …] of the vertices blink moves
+/** Sets def[key] on each expression of `face`: the share of expression `along`'s move its morph targets do, measured along
+ * that move on the vertices it moves: lids along blink (1 shut, below 0 wider), lips along aa (1 open as aa). A VRoid
+ * figure's expressions never share blink's targets (happy shuts the eyes with an arc of its own), hence the geometry.
+ * No such expression, or one that moves nothing: left unmarked. */
+function markShare(face, bound, along, key) {
+	const moves = new Map(); // geometry -> [v, dx, dy, dz, …] of the vertices `along` moves
 	let norm = 0;
-	for (const { mesh, index, weight } of bound.blink?.morph ?? []) {
-		const geometry = mesh.geometry, moved = lids.get(geometry) ?? lids.set(geometry, []).get(geometry);
+	for (const { mesh, index, weight } of bound[along]?.morph ?? []) {
+		const geometry = mesh.geometry, moved = moves.get(geometry) ?? moves.set(geometry, []).get(geometry);
 		for (let v = 0; v < (geometry.attributes.position?.count ?? 0); v++) {
 			const [x, y, z] = moveOf(geometry, index, v).map(c => c * weight), m = x * x + y * y + z * z;
 			if (m > 1e-12) { moved.push(v, x, y, z); norm += m; }
@@ -78,12 +84,12 @@ function markEyes(face, bound) {
 	}
 	if (!norm) return;
 	for (const [name, def] of Object.entries(face.expressions)) {
-		let along = 0;
+		let share = 0;
 		for (const { mesh, index, weight } of bound[name].morph) {
-			const moved = lids.get(mesh.geometry) ?? [];
-			for (let i = 0; i < moved.length; i += 4) { const [x, y, z] = moveOf(mesh.geometry, index, moved[i]); along += weight * (x * moved[i + 1] + y * moved[i + 2] + z * moved[i + 3]); }
+			const moved = moves.get(mesh.geometry) ?? [];
+			for (let i = 0; i < moved.length; i += 4) { const [x, y, z] = moveOf(mesh.geometry, index, moved[i]); share += weight * (x * moved[i + 1] + y * moved[i + 2] + z * moved[i + 3]); }
 		}
-		def.lids = along / norm;
+		def[key] = share / norm;
 	}
 }
 
@@ -99,8 +105,9 @@ export function blinkAt(frame, seed, fps = 24) {
 	return 0;
 }
 
-/** { <expression>: weight } at `frame` from keys [{ frame, face, weight, cut? }] (sorted), the eyes' blinks added; a cut key is in place at once (a shot's first face), another eases in from the key before. */
-export function faceWeights(faces, frame, { seed = "", fps = 24, face = null } = {}) {
+/** { <expression>: weight } at `frame` from keys [{ frame, face, weight, cut? }] (sorted), the eyes' blinks added; a cut key is in place at once (a shot's first face), another eases in from the key before.
+ * mouth: the character's mouth keys (character-skin.js), their shape added under the expressions' hold (vrm-mouth.js). */
+export function faceWeights(faces, frame, { seed = "", fps = 24, face = null, mouth = null } = {}) {
 	const keys = Array.isArray(faces) ? faces : [];
 	let k = -1;
 	while (k + 1 < keys.length && keys[k + 1].frame <= frame) k++;
@@ -111,6 +118,7 @@ export function faceWeights(faces, frame, { seed = "", fps = 24, face = null } =
 		const w = (before[name] ?? 0) * (1 - t) + (now[name] ?? 0) * t;
 		if (w > 1e-3) weights[name] = w;
 	}
+	const said = mouthWeights(mouth, frame, weights, face);
 	// an expression holds the blink back (VRM overrideBlink: block stops it, blend scales it). Measured (bindFace: lids),
 	// block stops it only on eyes it shuts; else a blink closes what the expression leaves open, never past shut
 	let blink = blinkAt(frame, seed, fps);
@@ -120,6 +128,7 @@ export function faceWeights(faces, frame, { seed = "", fps = 24, face = null } =
 		else blink *= rule === "block" && lids >= EYES ? 0 : 1 - Math.min(1, Math.max(0, lids)) * w;
 	}
 	if (blink > 1e-3) weights.blink = Math.max(weights.blink ?? 0, blink);
+	for (const [shape, w] of Object.entries(said)) weights[shape] = Math.max(weights[shape] ?? 0, w);
 	return weights;
 }
 

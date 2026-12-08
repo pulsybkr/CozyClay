@@ -61,6 +61,8 @@ const EXPECTED_ANNOTATIONS = Object.freeze({
 	video_manual: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	video_check_shots: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 	video_cast: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+	video_note: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+	video_journal: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
 const SIBLING_PAIRS = [
 	["place_character", "add_character"],

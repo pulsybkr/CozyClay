@@ -15,7 +15,10 @@ import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
 import { masterEpisode } from "../video-studio/master.mjs";
 import { episodeMarkOf, markProjectText, writeProjectSafely } from "./video-studio-live-bridge.mjs";
 import { handleDirectorRoute } from "./video-director-routes.mjs";
+import { journalSave, noteStudioEpisode } from "./video-journal.mjs";
 
+// The Studio's own runs (the Video panel): their render and master phases are the Studio's in the episode journal.
+const STUDIO = { surface: "studio" };
 const json = (res, status, value) => {
 	res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
 	res.end(JSON.stringify(value));
@@ -158,6 +161,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			if (!existsSync(p.projectFile)) { json(res, 404, { error: "No project.cclayproject yet. Sync the episode first." }); return true; }
 			res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
 			res.end(markProjectText(readFileSync(p.projectFile, "utf8"), slug));
+			noteStudioEpisode({ slug, rootDir }); // the Studio opens this episode: its tool calls without a slug belong to it (video-journal.mjs)
 			return true;
 		}
 
@@ -169,8 +173,12 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			if (held && held !== slug) { json(res, 409, { ok: false, error: `Ce projet appartient à l'épisode « ${held} », pas à « ${slug} » : rien n'a été écrit.` }); return true; }
 			const p = episodePaths(slug, { rootDir });
 			ensureEpisodeDirs(p);
+			const replaced = existsSync(p.projectFile);
 			writeProjectSafely(p.projectFile, raw);
 			json(res, 200, { ok: true, slug, projectFile: p.projectFile, bytes: Buffer.byteLength(raw) });
+			// once answered: what changed against the file it replaced (kept as .bak by writeProjectSafely), in the episode journal
+			noteStudioEpisode({ slug, rootDir });
+			journalSave({ rootDir, slug, previous: replaced ? `${p.projectFile}.bak` : null, after: parsed.project });
 			return true;
 		}
 
@@ -188,13 +196,13 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			else if (step === "board") result = buildEpisodeStoryboard({ slug, rootDir, mode: body.mode === "shots" ? "shots" : "segments" });
 			else if (step === "sfx") result = await buildEpisodeSfx({ slug, rootDir, dry: body.dry === true, mock: body.mock === true });
 			else if (step === "mixcheck") result = runEpisodeMixcheck({ slug, rootDir, marginDb: body.marginDb ?? 3.0 });
-			else if (step === "render") result = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true });
+			else if (step === "render") result = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, journal: STUDIO });
 			else if (step === "subtitles") result = buildEpisodeSubtitles({ slug, rootDir });
-			else if (step === "master") result = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false });
+			else if (step === "master") result = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
 			else if (step === "export_mp4") {
-				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true });
+				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, journal: STUDIO });
 				const subs = existsSync(episodePaths(slug, { rootDir }).wordsFile) ? buildEpisodeSubtitles({ slug, rootDir }) : null;
-				const mastered = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false });
+				const mastered = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
 				result = { ok: true, clips: clips.clips.length, renderedClips: clips.rendered, subtitles: Boolean(subs), ...mastered };
 			} else {
 				json(res, 400, { error: `Unknown step "${step}".` });

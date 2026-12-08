@@ -117,6 +117,7 @@
     "mcp/video-studio-audio.mjs",
     "mcp/video-studio-render.mjs",
     "mcp/video-studio-check.mjs",
+    "mcp/journal-hook.mjs",
     "mcp/extra-tools.mjs",
     "mcp/lowvis-motion.mjs",
     "mcp/live-hub.mjs",

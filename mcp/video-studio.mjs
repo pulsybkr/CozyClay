@@ -13,6 +13,7 @@ import { VIDEO_MOTION_TOOL_ANNOTATIONS, videoMotionTools } from "./video-studio-
 import { VIDEO_AUDIO_TOOL_ANNOTATIONS, videoAudioTools } from "./video-studio-audio.mjs";
 import { VIDEO_RENDER_TOOL_ANNOTATIONS, videoRenderTools } from "./video-studio-render.mjs";
 import { VIDEO_CHECK_TOOL_ANNOTATIONS, videoCheckTools } from "./video-studio-check.mjs";
+import { VIDEO_JOURNAL_TOOL_ANNOTATIONS, videoJournalTools } from "./journal-hook.mjs";
 
 export const VIDEO_STUDIO_TOOL_ANNOTATIONS = Object.freeze({
 	video_create_episode: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -26,6 +27,7 @@ export const VIDEO_STUDIO_TOOL_ANNOTATIONS = Object.freeze({
 	...VIDEO_RENDER_TOOL_ANNOTATIONS,
 	...VIDEO_CHECK_TOOL_ANNOTATIONS,
 	video_manual: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	...VIDEO_JOURNAL_TOOL_ANNOTATIONS,
 });
 
 export const VIDEO_STUDIO_LIVE_TOOLS = [];
@@ -107,7 +109,7 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Compile word-cued episode timeline and shotlist",
 				description:
-					"Optionally update sets, shots, edit cues, fx, transitions, grades, finish (false: no film grain or vignette) or overlays in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
+					"Optionally update sets, shots, edit cues, fx, transitions, grades, finish (the film grain: false for none, or { grain: 0..1 }) or overlays in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					sets: z.record(z.string(), z.unknown()).optional(),
@@ -245,5 +247,6 @@ export function videoStudioTools({ tool, text }) {
 			async () => text(videoManual({ surface: "mcp" })),
 		),
 		...videoCheckTools({ tool, text }),
+		...videoJournalTools({ tool, text }),
 	];
 }

@@ -9,7 +9,7 @@ import { episodePaths } from "./episode.mjs";
 import { assessSet } from "./set-quality.mjs";
 import { checksFile } from "./judge.mjs";
 import { plannedNames, readCast } from "./cast.mjs";
-import { isCastMember, unknownFaces } from "./cast-skins.mjs";
+import { isCastMember, sayIssues, unknownFaces } from "./cast-skins.mjs";
 import { longSetupIssues } from "./director-long.mjs";
 import { declaredOpenAir } from "./open-air.mjs";
 import { isCharacterShot, kindIssues } from "./shot-kind.mjs";
@@ -116,6 +116,7 @@ function castIssues(facts) {
 	const issues = missing.length ? [`sans figure anime : ${missing.join(", ")} ; appelle video_cast { characters } pour eux`] : [];
 	const unknown = unknownFaces(facts.timeline);
 	if (unknown.length) issues.push(`expressions inconnues dans faces : ${unknown.join(", ")} ; prends-les dans la liste donnée`);
+	issues.push(...sayIssues(facts.timeline, readJson(facts.paths.wordsFile)));
 	const shots = (facts.timeline?.shots ?? []).filter((shot) => shot.subject && isCharacterShot(shot)), bare = shots.filter((shot) => !Object.keys(shot.faces ?? {}).length);
 	if (bare.length > shots.length / 2) issues.push(`${bare.length} plans sur ${shots.length} n'ont pas de faces : donne à chaque personnage visible l'expression de ce moment (video_plan shots[].faces)`);
 	return issues;
@@ -151,7 +152,9 @@ export function gate(step, facts, sentAt) {
 	if (step.kind === "finish") {
 		const fresh = existsSync(facts.paths.finalMp4) && (!sentAt || statSync(facts.paths.finalMp4).mtimeMs >= Date.parse(sentAt));
 		const mp4 = fresh ? [] : [`le MP4 final (${facts.paths.finalMp4}) n'a pas été écrit : appelle video_render_clips, video_subtitles et video_master chacun directement, un appel à la fois, jamais dans script`];
-		return [...mp4, ...soundIssues(facts)];
+		// the master's own measure of the final video's light (master-luma.mjs): a dark shot not under night or noir is to fix
+		const master = fresh ? readJson(facts.paths.reportFile) : null;
+		return [...mp4, ...soundIssues(facts), ...(master?.finalLuma?.dark?.some((s) => !s.deliberate) ? [master.lumaWarning] : [])];
 	}
 	if (!step.set) return [];
 	const view = setView(facts, step.set);
@@ -194,6 +197,7 @@ export function writeDirectorReport(state, facts, label) {
 	lines.push("", "## Mouvements de caméra redonnés au rendu", "", moves.restored.length ? `Prévus en mouvement, restés fixes dans le projet, rendus avec leur mouvement : ${moves.restored.join(", ")}.` : "Aucun.");
 	if (moves.skipped.length) lines.push("", "Laissés tels quels :", ...moves.skipped.map((s) => `- ${s.id} : ${s.why}`));
 	lines.push("", "## Plans non jugés", "", ...(unjudged.length ? unjudged.map((set) => `- « ${set.name} » : ${set.shots.map((s) => `${s.id} (${s.reason})`).join(", ")}`) : ["Aucun."]));
+	lines.push("", "## Journal", "", `Temps, outils, décisions et chronologie : ${join(facts.paths.outDir, "journal.md")}.`);
 	mkdirSync(facts.paths.outDir, { recursive: true });
 	writeFileSync(file, `${lines.join("\n")}\n`, "utf8");
 	const unmet = [...byStep.values()].reduce((n, issues) => n + issues.length, 0), shots = unjudged.reduce((n, set) => n + set.shots.length, 0);

@@ -48,6 +48,7 @@ import { ErrorCode, InitializeRequestSchema, LATEST_PROTOCOL_VERSION, McpError }
 import { z } from "zod";
 
 import { startLiveHub } from "./live-hub.mjs";
+import { mcpJournal } from "./journal-hook.mjs";
 import {
 	cleanupCaptureArtifacts,
 	createToolHandlers,
@@ -99,6 +100,7 @@ server.server.setRequestHandler(InitializeRequestSchema, async (request) => {
 	if (request.params.protocolVersion !== LATEST_PROTOCOL_VERSION) {
 		throw new McpError(ErrorCode.InvalidRequest, `CozyClay MCP requires protocol ${LATEST_PROTOCOL_VERSION}.`);
 	}
+	mcpJournal.setClient(request.params.clientInfo);
 	return server.server._oninitialize(request);
 });
 
@@ -112,7 +114,7 @@ const registerTool = ({ name, title, description, inputSchema, annotations, live
 	if (!annotations) throw new Error(`Missing explicit safety annotations for ${name}.`);
 	if (!live) {
 		toolRuntime.set(name, { inputSchema, run: handler });
-		return server.registerTool(name, { title, description, inputSchema, annotations }, handler);
+		return server.registerTool(name, { title, description, inputSchema, annotations }, mcpJournal.wrap(name, handler));
 	}
 	const run = async (args) => {
 		const workspaceHandle = args.workspace_handle;
@@ -138,7 +140,7 @@ const registerTool = ({ name, title, description, inputSchema, annotations, live
 				workspace_handle: z.string().optional().describe("live workspace handle from live_status; required when multiple editors are connected"),
 			},
 		},
-		run,
+		mcpJournal.wrap(name, run),
 	);
 };
 

@@ -56,9 +56,9 @@ try {
 	assert.equal(canonicalTransition("swish"), "whip");
 	assert.equal(canonicalTransition("dip"), "dip_black");
 	assert.throws(() => canonicalTransition("star wipe"), /Unknown transition/);
-	assert.deepEqual(compileFinish(undefined), { grain: 0.5, vignette: 0.5 });
+	assert.deepEqual(compileFinish(undefined), { grain: 0.5 });
 	assert.equal(compileFinish(false), null);
-	assert.deepEqual(compileFinish({ grain: 2, vignette: 0.2 }), { grain: 1, vignette: 0.2 });
+	assert.deepEqual(compileFinish({ grain: 2, vignette: 0.2 }), { grain: 1 }, "an older plan's vignette is ignored");
 
 	// 2. Planning: fx, transitions, grades, finish and particles end up in timeline.json
 	const paths = await makeEpisode("p11-plan", {
@@ -91,7 +91,7 @@ try {
 	assert.deepEqual(tl.transitions.map((t) => [t.kind, t.from, t.to, t.framesOut, t.framesIn]), [["whip", "seg01", "seg02", 3, 3], ["glitch", "seg02", "seg03", 3, 3], ["dip_white", "seg03", "seg04", 6, 6]]);
 	assert.equal(tl.transitions[0].dir, "right");
 	assert.deepEqual(tl.grades.map((g) => [g.look, g.startFrame, g.endFrame]), [["power", 48, 72], ["flashback", 72, tl.totalFrames]]);
-	assert.deepEqual(tl.finish, { grain: 0.5, vignette: 0.5 });
+	assert.deepEqual(tl.finish, { grain: 0.5 });
 	assert.deepEqual(tl.particles.map((p) => [p.shot, p.preset, p.startFrame, p.durationFrames]), [["S2", "magic", 6, 12], ["S3", "burst", 0, 4], ["S4", "confetti", 3, 24]]);
 	assert.deepEqual(tl.shots.find((s) => s.id === "S3").effects[0].pos, [0.5, 1.2, 0.3]);
 	const shotlist = readFileSync(paths.shotlistFile, "utf8");

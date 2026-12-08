@@ -422,7 +422,8 @@ export function createAgentRunner({ models: suppliedModels, sessionStore, tools 
 					...(codexBaseUrl ? { transport: "sse" } : {}),
 				});
 				state.persisted = restored?.history?.length ?? 0;
-				state.unsubscribers.push(state.agent.subscribe(async (event) => { if (event.type === "turn_end" || event.type === "agent_end") await persist(); }));
+				// and the Studio's episode journal (video-journal.mjs): each tool executed, the turn's answer
+				state.unsubscribers.push(state.agent.subscribe(async (event) => { if (event.type === "turn_end" || event.type === "agent_end") await persist(); }), state.agent.subscribe((await import("./video-journal.mjs")).agentJournal(state)));
 			}
 			state.currentModel = selected.model;
 			state.provider = selected.provider;

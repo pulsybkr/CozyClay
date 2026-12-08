@@ -374,7 +374,7 @@ const RECORDED_TOOLS = [
 	"describe_scene", "live_status", "describe_shot", "capture_frame", "set_camera", "frame_shot", "add_character", "place_character", "remove_character", "focus_character", "place_object", "import_mesh", "sculpt_object",
 	"compare_sculpt", "group_objects", "update_object", "remove_object", "apply_batch", "render_prompt", "mark_camera_move", "describe_camera_move", "add_scene", "switch_scene", "open_project", "save_project", "studio_commands",
 	"studio_run", "motion_manual", "motion_scene", "motion_compile", "motion_install", "asset_library_search", "asset_library_kit", "asset_library_import", "asset_library_import_composition", "video_create_episode", "video_voice", "video_plan", "video_sync_scene",
-	"video_stills", "video_storyboard", "video_dress_set", "video_shot_scene", "video_animate_shot", "video_motion_grid", "video_sfx_library", "video_sfx", "video_mixcheck", "video_render_clips", "video_subtitles", "video_master", "video_manual", "video_check_shots", "video_cast",
+	"video_stills", "video_storyboard", "video_dress_set", "video_shot_scene", "video_animate_shot", "video_motion_grid", "video_sfx_library", "video_sfx", "video_mixcheck", "video_render_clips", "video_subtitles", "video_master", "video_manual", "video_check_shots", "video_cast", "video_note", "video_journal",
 ];
 cases.toolList = async () => {
 	const s = await studio({ withCast: true });

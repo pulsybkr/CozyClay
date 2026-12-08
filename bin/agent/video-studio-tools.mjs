@@ -16,14 +16,17 @@ import { createVideoDirectorTool } from "./video-director-tool.mjs";
 import { createVideoCheckTool } from "./video-check-tool.mjs";
 import { createVideoCastTool } from "./video-cast-tool.mjs";
 import { createVideoManualTool } from "./video-manual-tool.mjs";
+import { createVideoJournalTools } from "./video-journal-tools.mjs";
+import { journalScoped } from "./video-journal.mjs";
 import { READ_VIDEO_MANUAL_FIRST } from "../video-studio/manual.mjs";
 
+// Each handler runs in the Studio agent's journal scope (video-journal.mjs): the phases of a render or a master it starts are the Studio's.
 const fn = (name, description, properties, required, handler) => ({
 	type: "function",
 	name,
 	description,
 	parameters: { type: "object", properties, ...(required?.length ? { required } : { required: [] }), additionalProperties: false },
-	handler,
+	handler: journalScoped(handler),
 });
 
 export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspaceHandle = null, admission = null, studioIdentity = null } = {}) {
@@ -103,7 +106,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				overlays: { type: "array", items: { type: "object" } },
 				transitions: { type: "array", items: { type: "object" } },
 				grades: { type: "array", items: { type: "object" } },
-				finish: { description: "false: no grain or vignette; or { grain: 0..1, vignette: 0..1 }" },
+				finish: { description: "the film grain: false for none, or { grain: 0..1 }" },
 				lead: { type: "integer" },
 				tail: { type: "number" },
 			},
@@ -253,5 +256,6 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		createVideoCheckTool({ fn, rootDir, live }),
 		createVideoCastTool({ fn, rootDir }),
 		createVideoManualTool({ fn }),
+		...createVideoJournalTools({ fn, rootDir }),
 	];
 }

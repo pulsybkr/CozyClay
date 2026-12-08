@@ -233,6 +233,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 				id: seg.shot, set: seg.set, size: seg.size, view: seg.view, move: seg.move,
 				subject: def.subject ?? null, action: def.action ?? null,
 				...(def.faces && typeof def.faces === "object" ? { faces: def.faces } : {}), // { <name>: "nervous > shy" }: the cast's expressions (cast-skins.mjs)
+				...(def.says && typeof def.says === "object" && !Array.isArray(def.says) ? { says: def.says } : {}), // { <name>: "a quoted line" | [lines] }: who mouths which words of this shot (cast-skins.mjs)
 				...kindFields(def), // kind "broll" | "insert" + focus: shots with no character as their subject (shot-kind.mjs)
 				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
 			});

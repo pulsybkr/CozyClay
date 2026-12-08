@@ -11,13 +11,15 @@
 // (director-help.mjs), taking sets from the end while the main lane goes from the start; the review waits for it.
 // State lives in episodes/<slug>/director.json, so a reload or another session resumes where it stopped.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { episodePaths, finalResolution, normalizeAspect } from "./episode.mjs";
 import { episodeFacts, gate, openFixes, readJson, setOrder, setView, writeDirectorReport } from "./director-gate.mjs";
 import { readVideoSettings, stepAgent } from "./settings.mjs";
 import { buildMessage, finishMessage, fixMessage, reviewMessage, setupMessage, shootMessage } from "./director-messages.mjs";
 import { actsContext, ensureEpisodeLength, motionBlocksNote } from "./director-long.mjs";
 import { normalizeLength } from "./length.mjs";
+import { logEvent } from "./journal.mjs";
+import { writeJournalReport } from "./journal-report.mjs";
 
 // The correction turns a step gets before what stays unmet goes to notes (the one place they are set): the build makes
 // a set that is not bare; the shoot frames the cameras and then dresses what they see; the finish mixes, checks the mix
@@ -28,6 +30,9 @@ const maxFixes = (step) => FIX_TURNS[step.kind] ?? 1;
 export const LANE_LEASE_MS = 30 * 60_000;
 
 const directorFile = (slug, rootDir) => join(episodePaths(slug, { rootDir }).dir, "director.json");
+// The director's lines in the episode journal (journal.mjs): each turn's end (step) and each message sent (instruction).
+// facts.paths names the episode's folder, episodes/<slug>, so the root it lives under.
+const journal = (state, facts, fields) => logEvent({ rootDir: facts?.paths ? dirname(dirname(facts.paths.dir)) : undefined, slug: state.slug, surface: "director", actor: "réalisateur", ...fields });
 
 export function readDirector({ slug, rootDir }) {
 	return readJson(directorFile(slug, rootDir));
@@ -119,6 +124,7 @@ export function stepLabel(step, facts) {
 export function stepView(state, step, facts, extra) {
 	const sceneId = step.set ? setView(facts, step.set).set.sceneId : step.kind === "review" ? setView(facts, setOrder(facts.timeline)[0]).set.sceneId : null;
 	const fresh = extra?.fresh ?? FRESH.has(step.kind);
+	if (extra?.message) journal(state, facts, { kind: "message", role: "instruction", step: step.id, text: extra.message });
 	return { id: step.id, kind: step.kind, set: step.set ?? null, sceneId, label: stepLabel(step, facts), index: state.index + 1, total: state.steps.length, fix: false, fresh, reload: state.input.lanes === 2 && (step.kind === "review" || step.kind === "finish"), agent: stepAgent(step.kind, readVideoSettings()), ...extra };
 }
 
@@ -141,7 +147,13 @@ export function settle(state, cursor, step, facts, reply) {
 	if (unrealized) state.notes.push({ step: step.id, issues: [`non réalisé : ${unrealized[1].trim()}`] });
 	const issues = gate(step, facts, cursor.sentAt);
 	const chef = issues.length && cursor.fixes >= maxFixes(step) && !cursor.chef ? chefTakeover(step) : null;
-	if (!issues.length || (cursor.fixes >= maxFixes(step) && !chef)) return { issues };
+	// the turn that just ended: its number (0, then one per correction), its time since sent, what the gate found, what goes to notes
+	const settled = !issues.length || (cursor.fixes >= maxFixes(step) && !chef), sent = Date.parse(cursor.sentAt);
+	const noted = [...(unrealized ? [`non réalisé : ${unrealized[1].trim()}`] : []), ...(settled && !(step.kind === "setup" && !facts.timeline) ? issues : [])];
+	// the setup's message went out before its episode existed (its turn creates it): written now, dated when it was sent
+	if (step.kind === "setup" && !cursor.fixes && Number.isFinite(sent)) journal(state, facts, { kind: "message", role: "instruction", step: step.id, text: stepMessage(state, step, facts), now: () => sent });
+	journal(state, facts, { kind: "step", id: step.id, fix: cursor.fixes, ms: Number.isFinite(sent) ? Math.max(0, Date.now() - sent) : undefined, issues, noted });
+	if (settled) return { issues };
 	cursor.fixes += 1;
 	if (chef) cursor.chef = true;
 	cursor.sentAt = new Date().toISOString();
@@ -213,6 +225,7 @@ export function nextDirectorStep({ slug, rootDir, retry = false, reply = null, t
 		const written = writeDirectorReport(state, facts, (id) => stepLabel({ kind: id.split(":")[0], set: id.split(":")[1] }, facts) ?? id);
 		state.report = { report: written.file, summary: written.summary };
 		writeDirector(state, rootDir);
+		try { writeJournalReport({ rootDir, slug }); } catch { /* the journal's report (out/journal.md) never fails the end */ }
 		return { done: true, slug, notes: state.notes, ...state.report };
 	}
 	const step = state.steps[state.index];

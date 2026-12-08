@@ -6,9 +6,13 @@
 // faces: the expression keys the skin's face plays (vrm-face.js), [{ frame, face, weight }] sorted by frame, where face
 // names one or more of the figure's expressions joined by "+" (happy, shy+blush, …); a key holds until the next one.
 // cut: true puts a key's face in place at once (a shot's first face, at the cut); a key without it eases in.
+// mouth: the mouth keys of the lines a character says (vrm-mouth.js), [{ frame, shape, weight }] sorted by frame, shape
+// one of the figure's five mouth shapes; weight 0 shuts it; a key holds until the next one.
 import { isImportedCharacter } from "./character-rig.js";
 
 const MAX_FACE_KEYS = 400;
+const MAX_MOUTH_KEYS = 4000;
+const MOUTH_SHAPES = ["aa", "ih", "ou", "ee", "oh"];
 const FACE = /^[a-z][a-z0-9_]*(\+[a-z][a-z0-9_]*)*$/;
 const plain = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
@@ -28,4 +32,15 @@ export function facesOf(entry) {
 		.map(key => ({ frame: Math.round(key.frame), face: key.face, weight: Number.isFinite(key.weight) ? Math.max(0, Math.min(1, key.weight)) : 1, ...(key.cut === true ? { cut: true } : {}) }))
 		.sort((a, b) => a.frame - b.frame);
 	return faces.length ? { faces } : {};
+}
+
+/** { mouth } of an entry with mouth keys, else {}: valid keys only (a known shape, a frame, a weight in 0..1), by frame. */
+export function mouthOf(entry) {
+	if (!Array.isArray(entry?.mouth)) return {};
+	const mouth = entry.mouth
+		.filter(key => plain(key) && Number.isFinite(key.frame) && key.frame >= 0 && MOUTH_SHAPES.includes(key.shape) && Number.isFinite(key.weight) && key.weight >= 0 && key.weight <= 1)
+		.slice(0, MAX_MOUTH_KEYS)
+		.map(key => ({ frame: Math.round(key.frame), shape: key.shape, weight: key.weight }))
+		.sort((a, b) => a.frame - b.frame);
+	return mouth.length ? { mouth } : {};
 }

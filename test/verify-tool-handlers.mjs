@@ -31,7 +31,7 @@ const EXPECTED_TOOLS = [
 	"asset_library_search", "asset_library_kit", "asset_library_import", "asset_library_import_composition",
 	"video_create_episode", "video_voice", "video_plan", "video_sync_scene", "video_stills", "video_storyboard", "video_dress_set",
 	"video_shot_scene", "video_animate_shot", "video_motion_grid", "video_sfx_library", "video_sfx", "video_mixcheck",
-	"video_render_clips", "video_subtitles", "video_master", "video_manual", "video_check_shots", "video_cast",
+	"video_render_clips", "video_subtitles", "video_master", "video_manual", "video_check_shots", "video_cast", "video_note", "video_journal",
 ];
 const ANNOTATION_KEYS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
 // live_status reports the workspaces; it is the one tool that is not routed into one.
@@ -40,7 +40,7 @@ const ANNOTATION_KEYS = ["readOnlyHint", "destructiveHint", "idempotentHint", "o
 const MEMORY_ONLY_TOOLS = new Set(["live_status", "motion_manual", "motion_compile", "asset_library_search", "asset_library_kit",
 	"video_create_episode", "video_voice", "video_plan", "video_sync_scene", "video_stills", "video_storyboard", "video_dress_set", "video_shot_scene",
 	"video_animate_shot", "video_motion_grid", "video_sfx_library", "video_sfx", "video_mixcheck", "video_render_clips", "video_subtitles", "video_master", "video_manual",
-	"video_check_shots", "video_cast"]);
+	"video_check_shots", "video_cast", "video_note", "video_journal"]);
 const REVISION = /revision: [0-9a-f]{12}/g;
 const DESCRIBE_SCENE_REPORT = `Project: Untitled
 Scene: SCENE 01  (1 scene in project)

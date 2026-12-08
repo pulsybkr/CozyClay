@@ -17,6 +17,7 @@ import { assertVideoFound } from "../video-studio/video-source.mjs";
 import { applyMotionSettings, readVideoSettings, writeVideoSettings } from "../video-studio/settings.mjs";
 import { applyCastSkins } from "../video-studio/cast-skins.mjs";
 import { seedFocusCameras } from "../video-studio/focus.mjs";
+import { noteDirectorTurn } from "./video-journal.mjs";
 
 // The motion writer's choice made in an earlier run holds from the sidecar's start (settings.mjs).
 applyMotionSettings();
@@ -28,6 +29,7 @@ applyMotionSettings();
  * correction) its cutaway and insert shots are aimed on their focus, in the set as the build left it.
  */
 function dressed(out, slug, rootDir) {
+	noteDirectorTurn({ slug, rootDir, step: out?.step }); // the turn that carries this step works on this episode (video-journal.mjs)
 	if (!out?.step || out.step.kind === "setup") return out;
 	try {
 		const focus = out.step.kind === "shoot" && !out.step.fix && seedFocusCameras({ slug, rootDir, dry: true }).changed;

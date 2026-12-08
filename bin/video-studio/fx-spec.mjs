@@ -47,14 +47,17 @@ export function canonicalTransition(raw) {
 	return kind;
 }
 
-export const FINISH_DEFAULT = Object.freeze({ grain: 0.5, vignette: 0.5 });
-/** The film finish: on by default, `finish: false` for none (the pictures as drawn, no exposure lift either), `{ grain, vignette }` (0..1) to tune, `lift: false` to keep dark shots dark. */
+export const FINISH_DEFAULT = Object.freeze({ grain: 0.5 });
+/**
+ * The film finish, a fine grain: on by default, `finish: false` for none (the pictures as drawn, no exposure lift either),
+ * `{ grain }` (0..1) to tune, `lift: false` to keep dark shots dark. The master darkens no edge: the `vignette` an older
+ * plan still gives is ignored (no error).
+ */
 export function compileFinish(raw) {
 	if (raw === false || raw === null || norm(raw) === "off") return null;
 	const given = raw && typeof raw === "object" ? raw : {};
 	const level = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? clamp(Number(v), 0, 1) : d);
-	const out = { grain: level(given.grain, FINISH_DEFAULT.grain), vignette: level(given.vignette, FINISH_DEFAULT.vignette), ...(given.lift === false ? { lift: false } : {}) };
-	return out.grain === 0 && out.vignette === 0 ? null : out;
+	return { grain: level(given.grain, FINISH_DEFAULT.grain), ...(given.lift === false ? { lift: false } : {}) };
 }
 
 const segmentAt = (segments, frame) => segments.find((seg) => frame >= seg.startFrame && frame < seg.endFrame) ?? segments.at(-1);

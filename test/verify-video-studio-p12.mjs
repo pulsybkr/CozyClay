@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The director's readability checks: a dark shot (measured), a light that stops short of its target, a prop left as a
-// primitive, a title card over the opening hook; the soft vignette; the final resolution carried from the launch.
+// primitive, a title card over the opening hook; no vignette in the finish; the final resolution carried from the launch.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -50,9 +50,9 @@ assert.match(shootMessage({ slug: "x", set: { name: "Salle", sceneId: "set-a" },
 assert.equal(openingIssues({ fps: 24, overlays: [{ id: "ov01", type: "title", startFrame: 0 }, { id: "ov02", type: "chip", startFrame: 0 }] }).length, 1);
 assert.equal(openingIssues({ fps: 24, overlays: [{ id: "ov01", type: "title", startFrame: 80 }] }).length, 0);
 
-// 5. the finish: a soft vignette at the default, stronger as asked (it was inverted and dark)
-const angle = (v) => Number(/vignette=angle=([\d.]+)/.exec(joinPass({ finish: { grain: 0, vignette: v } }, { width: 1080, height: 1920, fps: 24, durationSec: 4 }).output.join(" "))[1]);
-assert.ok(angle(0.5) < 0.5 && angle(1) > angle(0.5), `vignette angles ${angle(0.5)} / ${angle(1)}`);
+// 5. the finish: no vignette at all, whatever an older plan asks (it darkened every video)
+const joined = (v) => joinPass({ finish: { grain: 0, vignette: v } }, { width: 1080, height: 1920, fps: 24, durationSec: 4 }).output.join(" ");
+for (const v of [0.5, 1]) assert.doesNotMatch(joined(v), /vignette/, `finish vignette ${v}`);
 
 // 5b. the exposure floor: a dark shot is lifted by a gamma (black stays black), a bright one is not, finish false or lift false keeps it
 assert.equal(liftFilter(120), null);

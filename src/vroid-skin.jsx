@@ -3,7 +3,8 @@
 // moves the figure; the X Bot's own meshes hide, as under a lowvis look (lowvis/studio/skin.jsx). The figure hangs beside
 // the X Bot's mesh, under the character's placement group, at the character's scale; its bones are the X Bot's local
 // rotations carried from rest to rest onto its own skeleton (character-playback.js carryPoseOnto). Its face plays the
-// character's expression keys at the frame being drawn (vrm-face.js; an export's frame, not the playhead's).
+// character's expression keys, and its mouth on the lines it says, at the frame being drawn (vrm-face.js; an export's
+// frame, not the playhead's).
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -24,7 +25,7 @@ globalThis.__cozySkinsShown = () => shown.size;
 const BODY = "x-bot-tpose"; // the Studio rig a skin follows (lowvis/studio/take.js TRACK_RIG)
 const CM = 0.01;
 
-export function VroidSkin({ rig, skin, faces = null, seed = "", scale = 1 }) {
+export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", scale = 1 }) {
 	const [loaded, setLoaded] = useState(null); // { id, scene }: a scene loaded for another asset is not this skin's
 	const assetId = skin?.rigImport?.assetId;
 	useEffect(() => (assetId ? subscribeToMeshScene(assetId, scene => setLoaded({ id: assetId, scene })) : undefined), [assetId]);
@@ -63,12 +64,12 @@ export function VroidSkin({ rig, skin, faces = null, seed = "", scale = 1 }) {
 			const quats = bones.map(bone => (bone ? bone.quaternion.toArray() : [0, 0, 0, 1]));
 			const at = bones[hips]?.position;
 			carryPoseOnto(figure, skin.model, BODY, quats, at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0]);
-			applyFace(face, faceWeights(faces, drawingFrame(), { seed, face: source?.userData?.vrmFace }));
+			applyFace(face, faceWeights(faces, drawingFrame(), { seed, face: source?.userData?.vrmFace, mouth }));
 			return update.call(this, force);
 		};
 		invalidate();
 		return () => { shown.delete(holder); holder.updateMatrixWorld = update; holder.remove(figure); parent.remove(holder); invalidate(); };
-	}, [rig, figure, face, faces, seed, scale, skin, source, invalidate]);
+	}, [rig, figure, face, faces, mouth, seed, scale, skin, source, invalidate]);
 
 	useEffect(() => () => figure?.traverse(node => { if (node.isMesh) for (const material of [node.material].flat()) material?.dispose?.(); }), [figure]);
 	return null;
