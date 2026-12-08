@@ -8,6 +8,8 @@
 // cut: true puts a key's face in place at once (a shot's first face, at the cut); a key without it eases in.
 // mouth: the mouth keys of the lines a character says (vrm-mouth.js), [{ frame, shape, weight }] sorted by frame, shape
 // one of the figure's five mouth shapes; weight 0 shuts it; a key holds until the next one.
+// springs: false keeps the skin's soft chains (hair, a hood, a coat's flaps) stiff, following the body in a block
+// (episode.json springs: false, bin/video-studio/cast-skins.mjs); absent, they swing.
 import { isImportedCharacter } from "./character-rig.js";
 
 const MAX_FACE_KEYS = 400;
@@ -44,3 +46,6 @@ export function mouthOf(entry) {
 		.sort((a, b) => a.frame - b.frame);
 	return mouth.length ? { mouth } : {};
 }
+
+/** { springs: false } of an entry whose soft chains are kept stiff, else {}. */
+export const springsOf = entry => (entry?.springs === false ? { springs: false } : {});

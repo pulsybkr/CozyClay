@@ -4,7 +4,9 @@
 // the X Bot's mesh, under the character's placement group, at the character's scale; its bones are the X Bot's local
 // rotations carried from rest to rest onto its own skeleton (character-playback.js carryPoseOnto). Its face plays the
 // character's expression keys, and its mouth on the lines it says, at the frame being drawn (vrm-face.js; an export's
-// frame, not the playhead's).
+// frame, not the playhead's). Its soft chains (hair, a hood, a coat's flaps) swing from the body at that frame, afresh at
+// each shot's start (vrm-springs.js, spring-clock.js): `shots` are the scene's; `wind` is the set's breath of air on them
+// (stage.lighting.wind), `springs` false keeps them stiff, following the body in a block (episode.json springs: false).
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -15,6 +17,9 @@ import { controlBones } from "./motion3/playback.js";
 import { skeletonFor } from "./motion3/rigs/index.js";
 import { applyFace, bindFace, faceWeights } from "./vrm-face.js";
 import { drawingFrame } from "./motion/playback-frame-store.js";
+import { bindSprings, poseSprings } from "./vrm-springs.js";
+import { createSpringClock } from "./spring-clock.js";
+import { shotAtFrame } from "./cuts.js";
 
 // The skins still waiting for their file, and the figures standing: a renderer captures once every skinned character's
 // figure stands (headless-studio.mjs), not only once nothing loads (a skin not mounted yet is not loading either)
@@ -25,13 +30,18 @@ globalThis.__cozySkinsShown = () => shown.size;
 const BODY = "x-bot-tpose"; // the Studio rig a skin follows (lowvis/studio/take.js TRACK_RIG)
 const CM = 0.01;
 
-export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", scale = 1 }) {
+export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", scale = 1, shots = null, wind = 0, springs: sway = true }) {
 	const [loaded, setLoaded] = useState(null); // { id, scene }: a scene loaded for another asset is not this skin's
 	const assetId = skin?.rigImport?.assetId;
 	useEffect(() => (assetId ? subscribeToMeshScene(assetId, scene => setLoaded({ id: assetId, scene })) : undefined), [assetId]);
 	const source = loaded?.id === assetId ? loaded.scene : null;
 	const figure = useMemo(() => (source ? buildImportedRig(source, skin) : null), [source, skin]);
 	const face = useMemo(() => (figure ? bindFace(figure, source?.userData?.vrmFace) : null), [figure, source]);
+	const bound = useMemo(() => (figure && sway ? bindSprings(figure, source?.userData?.vrmSprings) : null), [figure, source, sway]);
+	// chains let go stand back at rest (stiff again, and bound again from there)
+	useEffect(() => () => bound?.rig.chains.flatMap(chain => chain.segments).forEach((seg, i) => bound.joints[i].quaternion.fromArray(seg.rot)), [bound]);
+	// a clock of its own for the set's wind: the chains are bound once, at the figure's rest
+	const springs = useMemo(() => (bound ? { ...bound, at: createSpringClock(bound.rig, { wind, seed }) } : null), [bound, wind, seed]);
 	const invalidate = useThree(state => state.invalidate);
 	useEffect(() => {
 		if (figure || !assetId) return undefined;
@@ -64,12 +74,16 @@ export function VroidSkin({ rig, skin, faces = null, mouth = null, seed = "", sc
 			const quats = bones.map(bone => (bone ? bone.quaternion.toArray() : [0, 0, 0, 1]));
 			const at = bones[hips]?.position;
 			carryPoseOnto(figure, skin.model, BODY, quats, at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0]);
-			applyFace(face, faceWeights(faces, drawingFrame(), { seed, face: source?.userData?.vrmFace, mouth }));
-			return update.call(this, force);
+			const frame = drawingFrame();
+			applyFace(face, faceWeights(faces, frame, { seed, face: source?.userData?.vrmFace, mouth }));
+			const done = update.call(this, force);
+			// the chains turn once the body's world matrices are fresh
+			poseSprings(springs, frame, shotAtFrame(shots ?? [], frame)?.startFrame ?? null);
+			return done;
 		};
 		invalidate();
 		return () => { shown.delete(holder); holder.updateMatrixWorld = update; holder.remove(figure); parent.remove(holder); invalidate(); };
-	}, [rig, figure, face, faces, mouth, seed, scale, skin, source, invalidate]);
+	}, [rig, figure, face, springs, shots, faces, mouth, seed, scale, skin, source, invalidate]);
 
 	useEffect(() => () => figure?.traverse(node => { if (node.isMesh) for (const material of [node.material].flat()) material?.dispose?.(); }), [figure]);
 	return null;

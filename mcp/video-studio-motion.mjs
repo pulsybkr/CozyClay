@@ -21,7 +21,7 @@ export function videoMotionTools({ tool, text }) {
 			{
 				title: "Dress a 3D set inside an episode project",
 				description:
-					"Directly update one set inside episodes/<slug>/project.cclayproject with a lighting preset, cast characters, floor/wall primitives, and downloaded/embedded Polyfork or Poly Pizza 3D GLB models (search IDs with asset_library_search first).",
+					"Directly update one set inside episodes/<slug>/project.cclayproject with a lighting preset, cast characters, floor/wall primitives, and downloaded/embedded Polyfork or Poly Pizza 3D GLB models (search IDs with asset_library_search first). lighting may be an object { preset, sky, skyTop, ambient, fill, fog, exposure, wind, keyLight }; wind: 0..1, a light breath of air on hair and loose clothes; 0 for a closed room without air; default 0.3.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					set: z.string().min(1).max(64),

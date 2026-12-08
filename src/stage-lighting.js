@@ -26,7 +26,9 @@ const finite = (value, fallback, { min, max }) => (typeof value === "number" && 
 const DEFAULT_KEY_LIGHT = Object.freeze({ x: 6, y: 9, z: 4, intensity: 0.9, warmth: 0, color: null });
 // envLight and ao are 0 in the studio look: no environment map, no occlusion pass.
 // No look names an HDR environment (stage-hdr.js); the user or the agent picks one.
-const DEFAULT_LIGHTING = Object.freeze({ preset: "studio", sky: null, skyTop: null, ambient: 1, hemiSky: "#ffffff", hemiGround: "#5a5d64", fill: 1, fog: 0, exposure: 1, shadowSoftness: 0, envLight: 0, ao: 0, ...normalizeHdrFields() });
+// wind (0..1) is the set's breath of air on the figures' hair and loose clothes (spring-clock.js), not a light: a recipe
+// keeps it; the video studio's set tool writes it (bin/video-studio/dress-set.mjs), it is no Studio element.
+const DEFAULT_LIGHTING = Object.freeze({ preset: "studio", sky: null, skyTop: null, ambient: 1, hemiSky: "#ffffff", hemiGround: "#5a5d64", fill: 1, fog: 0, exposure: 1, shadowSoftness: 0, envLight: 0, ao: 0, wind: 0.3, ...normalizeHdrFields() });
 const LIGHTING_NUMBERS = ["fill", "fog", "exposure", "shadowSoftness", "envLight", "ao"];
 
 /** Clamp a stored key light back into the stage's usable envelope. `color`
@@ -50,6 +52,7 @@ export function normalizeLighting(value) {
 		hemiSky: color(source.hemiSky, DEFAULT_LIGHTING.hemiSky),
 		hemiGround: color(source.hemiGround, DEFAULT_LIGHTING.hemiGround),
 		...Object.fromEntries(LIGHTING_NUMBERS.map((key) => [key, number(key)])),
+		wind: finite(source.wind, DEFAULT_LIGHTING.wind, { min: 0, max: 1 }),
 		...normalizeHdrFields(source),
 	};
 }
@@ -90,7 +93,7 @@ export function applyLightingRecipe(stage, preset, keep = []) {
 	const chosen = LIGHTING_RECIPES[preset];
 	if (!chosen) throw new Error(`Unknown lighting preset: ${preset}`);
 	const before = { lighting: normalizeLighting(stage?.lighting), keyLight: createKeyLight(stage?.keyLight) };
-	const lighting = { ...chosen.lighting, preset };
+	const lighting = { ...chosen.lighting, preset, wind: before.lighting.wind };
 	for (const path of keep) if (path.startsWith("lighting.")) lighting[path.slice(9)] = before.lighting[path.slice(9)];
 	if (keep.includes("lighting.hdr")) for (const key of HDR_FIELDS) lighting[key] = before.lighting[key];
 	const keyLight = { ...before.keyLight, ...chosen.keyLight };

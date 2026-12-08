@@ -14,6 +14,7 @@ import { getAsset, isMeshAssetId, isSupportedMeshType, openAssetDb } from "./sce
 import { decodeObjText } from "./scene-mesh.js";
 import { arrayBufferOf } from "./scene-fbx.js";
 import { readVrmFace } from "./vrm-face.js";
+import { readVrmSprings } from "./vrm-springs.js";
 
 // three.js owns the bundled decoder URLs, including the Vite-emitted WASM.
 // Reuse one Draco worker pool for every imported asset.
@@ -72,8 +73,12 @@ export function createMeshSceneCache({
 				else if (type === "model/gltf-binary") {
 					const gltf = await parseGlb(asset.bytes);
 					scene = gltf?.scene ?? null;
-					// a VRM's face expressions, by the names its nodes and materials take here (vrm-face.js)
-					if (scene && gltf.parser?.json?.extensions?.VRMC_vrm) scene.userData.vrmFace = readVrmFace(gltf.parser.json, nodeNames(gltf.parser));
+					// a VRM's face expressions and soft chains, by the names its nodes and materials take here (vrm-face.js, vrm-springs.js)
+					if (scene && gltf.parser?.json?.extensions?.VRMC_vrm) {
+						const names = nodeNames(gltf.parser);
+						scene.userData.vrmFace = readVrmFace(gltf.parser.json, names);
+						scene.userData.vrmSprings = readVrmSprings(gltf.parser.json, names);
+					}
 				}
 				else return null;
 				if (!scene || entry.evicted || entry.generation !== generation) return null;

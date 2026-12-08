@@ -169,11 +169,11 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_dress_set",
-			"Dress a 3D set inside episodes/<slug>/project.cclayproject and live-update the Studio viewport onto that set: atmosphere lighting preset or object { preset, sky, skyTop, ambient, fill, fog, exposure, keyLight }, practical lights (point-light/spot-light/directional-light), cast characters, textured primitives (material: wood/brick/stone/concrete/fabric/metal/glass/ceramic/plastic/rubber/paper/foliage/straw/clay, finish: matte/satin/gloss, glow), and Polyfork/Poly Pizza GLB libraryAssets.",
+			"Dress a 3D set inside episodes/<slug>/project.cclayproject and live-update the Studio viewport onto that set: atmosphere lighting preset or object { preset, sky, skyTop, ambient, fill, fog, exposure, wind, keyLight } (wind: 0..1, a light breath of air on hair and loose clothes; 0 for a closed room without air; default 0.3), practical lights (point-light/spot-light/directional-light), cast characters, textured primitives (material: wood/brick/stone/concrete/fabric/metal/glass/ceramic/plastic/rubber/paper/foliage/straw/clay, finish: matte/satin/gloss, glow), and Polyfork/Poly Pizza GLB libraryAssets.",
 			{
 				slug: { type: "string" },
 				set: { type: "string", description: "Set id or name from timeline" },
-				lighting: { description: "Preset string ('day','overcast','golden','dusk','night','interior','stage') OR object { preset, sky, skyTop, ambient, fill, fog, exposure, keyLight }" },
+				lighting: { description: "Preset string ('day','overcast','golden','dusk','night','interior','stage') OR object { preset, sky, skyTop, ambient, fill, fog, exposure, wind, keyLight }" },
 				characters: { type: "array", items: { type: "object" }, description: "[{ id, x, y, z, rot, scale, tint, model, subject }]" },
 				primitives: { type: "array", items: { type: "object" }, description: "[{ kind, name, x, y, z, rot, scaleX, scaleY, scaleZ, color, material, finish, glow }]" },
 				lights: { type: "array", items: { type: "object" }, description: "[{ kind: 'point-light'|'spot-light'|'directional-light', name, x, y, z, color, intensity, range, angle, shadow, aim }]" },

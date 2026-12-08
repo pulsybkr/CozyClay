@@ -8,7 +8,7 @@ import { stageFixture } from './stage-fixture.mjs';
 import { ShaderChunk } from 'three';
 import { installSoftShadows } from '../../src/soft-shadows.js';
 
-const STUDIO = { preset: 'studio', sky: null, skyTop: null, ambient: 1, hemiSky: '#ffffff', hemiGround: '#5a5d64', fill: 1, fog: 0, exposure: 1, shadowSoftness: 0, envLight: 0, ao: 0, hdr: null, hdrRotation: 0, hdrIntensity: 1, hdrBackground: true };
+const STUDIO = { preset: 'studio', sky: null, skyTop: null, ambient: 1, hemiSky: '#ffffff', hemiGround: '#5a5d64', fill: 1, fog: 0, exposure: 1, shadowSoftness: 0, envLight: 0, ao: 0, wind: 0.3, hdr: null, hdrRotation: 0, hdrIntensity: 1, hdrBackground: true };
 // The studio look's key is the new-project default: a neutral sun (brightness 0.9, warmth 0).
 const STUDIO_KEY = { x: 6, y: 9, z: 4, intensity: 0.9, warmth: 0, color: null };
 
@@ -20,8 +20,11 @@ assert.deepEqual(legacy.keyLight, { ...STUDIO_KEY, intensity: 1.12, warmth: 0.5 
 assert.deepEqual(createSceneStage(null).lighting, STUDIO);
 assert.deepEqual(createSceneStage(null).keyLight, STUDIO_KEY);
 assert.deepEqual(createKeyLight(null), STUDIO_KEY);
-assert.deepEqual(normalizeLighting({ preset: 'noon', sky: 'blue', skyTop: '#12345', ambient: 9, fill: -1, fog: 2, exposure: 0, shadowSoftness: 'soft', hemiSky: null }),
-  { ...STUDIO, ambient: 3, fill: 0, fog: 1, exposure: 0.2 }, 'bad values clamp or fall back to studio');
+assert.deepEqual(normalizeLighting({ preset: 'noon', sky: 'blue', skyTop: '#12345', ambient: 9, fill: -1, fog: 2, exposure: 0, shadowSoftness: 'soft', hemiSky: null, wind: 3 }),
+  { ...STUDIO, ambient: 3, fill: 0, fog: 1, exposure: 0.2, wind: 1 }, 'bad values clamp or fall back to studio');
+// the set's breath of air (spring-clock.js) is no light: a recipe keeps it
+assert.equal(applyLightingRecipe({ lighting: { wind: 0 } }, 'day').lighting.wind, 0);
+assert.equal(normalizeLighting({ wind: 'gusty' }).wind, 0.3);
 assert.deepEqual(normalizeLighting({ preset: 'night', sky: '#0B1426', exposure: 1.4 }), { ...STUDIO, preset: 'night', sky: '#0B1426', exposure: 1.4 }, 'valid values survive as given');
 assert.equal(createKeyLight({ color: '#9db6e6' }).color, '#9db6e6');
 assert.equal(createKeyLight({ color: 'cyan' }).color, null);

@@ -22,8 +22,14 @@ const sceneBase = (scene) => {
 	return sceneJson.get(scene);
 };
 
-function clipHash(scene, shotRow, output, fps, mock) {
+// What the Studio draws for the same scene and shot. Raise it when a change of the drawing alone (no project field moves)
+// would make an old clip wrong, so the cache renders every clip again: 2 = the figures' hair and clothes swing
+// (vrm-springs.js), in a light breath of air unless the set says wind 0; before it, they were stiff.
+export const CLIP_RENDER_VERSION = 2;
+
+export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION) {
 	return createHash("sha256").update(JSON.stringify({
+		version,
 		scene: sceneBase(scene),
 		cameraKeys: shotRow?.cameraKeys ?? [],
 		startFrame: shotRow?.startFrame ?? 0,

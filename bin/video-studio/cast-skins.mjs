@@ -2,8 +2,9 @@
 // Studio character that is a cast member (its subject, or the motion tool's id lowvis-<name>) gets that figure as its
 // skin (src/character-skin.js) and the .vrm as a project asset; and the expression keys of the plan's shots (each
 // shot's faces: { <name>: "nervous > shy", … }, at the shot's own frames in its scene) as its faces; and the lines a
-// shot gives it (says) as its mouth. Returns whether the file changed: the page, which saved its live project into the
-// file just before, then opens it again.
+// shot gives it (says) as its mouth; episode.json springs: false marks each one springs: false (its hair and loose
+// clothes stiff, src/character-skin.js), the mark going again without it. Returns whether the file changed: the page,
+// which saved its live project into the file just before, then opens it again.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { episodePaths } from "./episode.mjs";
@@ -156,14 +157,16 @@ function facesFor(name, scene, planned) {
 const readJson = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
 
 /** applyCastSkins({ slug, rootDir, dry? }) -> { changed, skinned: [names], unmatched: [character ids without a cast member], says?: [what the
- * plan's lines leave unmet] }; dry: nothing written. episode.json mouth: false keeps every mouth shut. */
+ * plan's lines leave unmet] }; dry: nothing written. episode.json mouth: false keeps every mouth shut, springs: false every
+ * figure's hair and loose clothes stiff. */
 export function applyCastSkins({ slug, rootDir, dry = false }) {
 	const paths = episodePaths(slug, { rootDir }), cast = readCast(slug, rootDir), members = Object.entries(cast.members ?? {});
 	if (!members.length || !existsSync(paths.projectFile)) return { changed: false, skinned: [], unmatched: [] };
 	const project = JSON.parse(readFileSync(paths.projectFile, "utf8"));
 	const timeline = readJson(paths.timelineFile), words = readJson(paths.wordsFile) ?? [];
 	const planned = new Map((timeline?.shots ?? []).map((shot) => [shot.id, shot]));
-	const said = readJson(paths.episodeFile)?.mouth === false ? { lines: [], issues: [] } : sayLines(timeline, words);
+	const episode = readJson(paths.episodeFile), stiff = episode?.springs === false;
+	const said = episode?.mouth === false ? { lines: [], issues: [] } : sayLines(timeline, words);
 	const assets = (project.resources ??= { assets: [] }).assets ??= [];
 	const skinned = new Set(), unmatched = [];
 	let changed = false;
@@ -179,6 +182,7 @@ export function applyCastSkins({ slug, rootDir, dry = false }) {
 			if (JSON.stringify(faces) !== JSON.stringify(character.faces ?? [])) { if (faces.length) character.faces = faces; else delete character.faces; changed = true; }
 			const mouth = mouthFor(name, scene, said.lines, timeline, words);
 			if (JSON.stringify(mouth) !== JSON.stringify(character.mouth ?? [])) { if (mouth.length) character.mouth = mouth; else delete character.mouth; changed = true; }
+			if (stiff !== (character.springs === false)) { if (stiff) character.springs = false; else delete character.springs; changed = true; }
 			if (!assets.some((asset) => asset.id === member.assetId)) {
 				if (!dry) assets.push({ id: member.assetId, type: "model/gltf-binary", bytes: readFileSync(join(paths.dir, member.file)).toString("base64"), name: `${name}.vrm` });
 				changed = true;

@@ -10,7 +10,7 @@
 //   (d) cast.mjs / cast-skins.mjs: the plan's names; the cast's figures and the shots' faces onto a saved project's
 //       characters (subject or lowvis-<name>), the .vrm embedded once; a dry run writes nothing; unknown faces flagged;
 //       the director's gates ask for the cast (and lines its shots hold) at setup and for a cast name on every character
-//       at the shoot.
+//       at the shoot; episode.json springs: false marks the figures stiff, through to the skin.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -170,6 +170,18 @@ expect("the motion tool's lowvis-<name> gets its figure", noe.skin?.rigImport?.a
 expect("its faces come from the shots: in place at the cut, a change easing in at mid-shot, neutral at the cut of a shot without one", JSON.stringify(noe.faces) === JSON.stringify([{ frame: 0, face: "nervous", weight: 1, cut: true }, { frame: 24, face: "shy+blush", weight: 1 }, { frame: 48, face: "neutral", weight: 1, cut: true }]), JSON.stringify(noe.faces));
 expect("the .vrm is embedded once, a character without a figure is listed", saved.resources.assets.length === 1 && saved.resources.assets[0].id === assetId && done.unmatched.includes("char-b"));
 expect("a second run changes nothing", applyCastSkins({ slug: "ep1", rootDir: root }).changed === false);
+{
+	// episode.json springs: false keeps each figure's hair and loose clothes stiff: a mark on the character, kept by the
+	// Studio's entry, read by the skin, which then binds no chain (none of its bones turned); without it the mark goes
+	const savedNoe = () => JSON.parse(readFileSync(join(dir, "project.cclayproject"), "utf8")).scenes.scenes[0].stage.characters[0];
+	writeFileSync(join(dir, "episode.json"), JSON.stringify({ slug: "ep1", springs: false }));
+	const stiff = applyCastSkins({ slug: "ep1", rootDir: root }), marked = savedNoe();
+	writeFileSync(join(dir, "episode.json"), JSON.stringify({ slug: "ep1" }));
+	const loose = applyCastSkins({ slug: "ep1", rootDir: root }), unmarked = savedNoe();
+	expect("springs: false marks each figure, the Studio's entry keeps the mark (and nothing else), its absence takes it away", stiff.changed && marked.springs === false && createCharacterEntry(marked, 0).springs === false && !("springs" in createCharacterEntry({ ...marked, springs: "no" }, 0)) && loose.changed && !("springs" in unmarked) && !("springs" in createCharacterEntry(unmarked, 0)), JSON.stringify([stiff.changed, marked.springs, loose.changed, unmarked.springs]));
+	const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8"), vroid = readFileSync(new URL("../src/vroid-skin.jsx", import.meta.url), "utf8");
+	expect("the Studio hands the mark to the skin, which binds no chain under it", /<VroidSkin [^>]*springs=\{view\.entry\.springs !== false\}/.test(app) && /figure && sway \? bindSprings\(/.test(vroid) && /springs: sway = true/.test(vroid));
+}
 process.env.COZYCLAY_VROID = "on";
 writeFileSync(join(dir, "episode.json"), JSON.stringify({ slug: "ep1" }));
 const facts = episodeFacts("ep1", root), setup = gate({ kind: "setup" }, facts, null).join(" | ");

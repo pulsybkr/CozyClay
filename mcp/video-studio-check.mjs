@@ -2,7 +2,7 @@
 // (video_cast). Both work on the episode's files, no Studio open. The check reads the stills video_stills drew
 // (out/stills, its manifest's hash says whether a still is still the shot as the project stands) and writes the same
 // record as the Studio agent's check (out/checks/<sceneId>[.decor].json); the client gets sentences and paths, never the
-// pictures. The cast makes the figures through cast.mjs and puts them on the project's characters (cast-skins.mjs).
+// pictures. The acting character's face against the camera is measured on the project itself (face-view.mjs). The cast makes the figures through cast.mjs and puts them on the project's characters (cast-skins.mjs).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { readProjectDocument } from "../src/project.js";
 import { readEpisode } from "../bin/video-studio/episode.mjs";
 import { checksFile } from "../bin/video-studio/judge.mjs";
 import { checkFrames, figureLook, frameOf, nextStep, setsToCheck, stillLines, stillState } from "../bin/video-studio/check-stills.mjs";
+import { faceViewIssues } from "../bin/video-studio/face-view.mjs";
 import { generateCast, markCastUnavailable, plannedNames, readCast } from "../bin/video-studio/cast.mjs";
 import { applyCastSkins } from "../bin/video-studio/cast-skins.mjs";
 import { catalogLines, vroidAvailable } from "../bin/video-studio/vroid.mjs";
@@ -39,12 +40,14 @@ async function checkSet({ entry, paths, manifest, slug, decor }) {
 	}
 	const stills = stillLines({ slug, scene: entry.scene, states });
 	const verdict = await checkFrames(frames, { decor, open: entry.open, look: figureLook(entry.scene) });
-	const fix = [...verdict.fix, ...stills];
+	// the acting character's face against the camera, measured on the project (no still, no judge needed); the still's frame when it is fresh
+	const face = decor ? { fix: [], notes: [] } : faceViewIssues(entry.scene, entry.shots.map(({ shot, row }) => ({ shot, row, frame: states[shot.id] === "fresh" ? manifest.shots[shot.id].frame : null })));
+	const fix = [...verdict.fix, ...face.fix, ...stills], notes = [...verdict.notes, ...face.notes];
 	const file = checksFile(paths, decor ? `${entry.scene.id}.decor` : entry.scene.id);
-	const record = { at: new Date().toISOString(), sceneId: entry.scene.id, shots: frames.map((f) => f.id), judged: verdict.judged, unjudged: verdict.unjudged, ...(decor ? {} : { model: verdict.model }), verdicts: verdict.verdicts, fix, notes: verdict.notes };
+	const record = { at: new Date().toISOString(), sceneId: entry.scene.id, shots: frames.map((f) => f.id), judged: verdict.judged, unjudged: verdict.unjudged, ...(decor ? {} : { model: verdict.model }), verdicts: verdict.verdicts, fix, notes };
 	mkdirSync(join(paths.outDir, "checks"), { recursive: true });
 	writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, "utf8");
-	return { sceneId: entry.scene.id, set: entry.setId, shots: record.shots, judged: verdict.judged, unjudged: verdict.unjudged, issues: fix, notes: verdict.notes, checksFile: file, stillFix: stills.length, available: verdict.available, noWide: verdict.noWide };
+	return { sceneId: entry.scene.id, set: entry.setId, shots: record.shots, judged: verdict.judged, unjudged: verdict.unjudged, issues: fix, notes, checksFile: file, stillFix: stills.length, available: verdict.available, noWide: verdict.noWide };
 }
 
 /** true when every set was judged in full, false when none was, "partiel" otherwise. */
@@ -120,7 +123,7 @@ export function videoCheckTools({ tool, text }) {
 			{
 				title: "Check the episode's shot stills (brightness and picture judge)",
 				description:
-					"Check the stills video_stills drew (out/stills) with a fast picture judge and a brightness measure; returns issues as text (never the pictures) and writes out/checks/<sceneId>.json. Default: each timeline shot is judged on its framing (foreground bodies hiding the view, subjects cut, too close or seen from behind, empty frames; a broll or insert shot on its focus); decor: true judges how furnished each set looks on its widest shots. A missing or stale still, or a shot the judge did not answer for, is an issue, never a pass. Without TYPESAFE_API_KEY only the brightness is measured. Call it after a set's decor (decor: true) and after its cameras, fix what it reports (video_dress_set for light and decor, video_sync_scene { resetCameras: true } or frame_shot for framing), run video_stills again and check again until it passes.",
+					"Check the stills video_stills drew (out/stills) with a fast picture judge and a brightness measure; returns issues as text (never the pictures) and writes out/checks/<sceneId>.json. Default: each timeline shot is judged on its framing (foreground bodies hiding the view, subjects cut, too close or seen from behind, empty frames; a broll or insert shot on its focus), and the acting character's face is measured on the 3D project, judge or not (seen from behind, in profile, or head bowed under the camera: the face must be visible); decor: true judges how furnished each set looks on its widest shots. A missing or stale still, or a shot the judge did not answer for, is an issue, never a pass. Without TYPESAFE_API_KEY only the brightness is measured. Call it after a set's decor (decor: true) and after its cameras, fix what it reports (video_dress_set for light and decor, video_sync_scene { resetCameras: true } or frame_shot for framing), run video_stills again and check again until it passes.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					set: z.string().optional().describe("Check one set only (its timeline id, set-<id> or name)"),
