@@ -16,6 +16,7 @@ import { checkFrames, figureLook, frameOf, nextStep, setsToCheck, stillLines, st
 import { faceViewIssues } from "../bin/video-studio/face-view.mjs";
 import { actionViewIssues } from "../bin/video-studio/action-view.mjs";
 import { propIssues } from "../bin/video-studio/action-props.mjs";
+import { withDrawnParts } from "../bin/video-studio/motion-shapes.mjs";
 import { generateCast, markCastUnavailable, plannedNames, readCast } from "../bin/video-studio/cast.mjs";
 import { applyCastSkins } from "../bin/video-studio/cast-skins.mjs";
 import { catalogLines, vroidAvailable } from "../bin/video-studio/vroid.mjs";
@@ -35,7 +36,7 @@ const RECIPE_HELP = "recipe (VRoid schema v2): { schemaVersion: 2, gender: 'male
 const readJson = (file, fallback) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : fallback);
 
 /** One set's stills checked and its record written: what the response says of that set. */
-async function checkSet({ entry, paths, manifest, slug, decor, timeline }) {
+async function checkSet({ entry, paths, manifest, slug, decor, timeline, assets }) {
 	const states = {}, frames = [];
 	for (const { shot, row } of entry.shots) {
 		const file = join(paths.stillsDir, `${shot.id}.png`);
@@ -46,8 +47,9 @@ async function checkSet({ entry, paths, manifest, slug, decor, timeline }) {
 	const verdict = await checkFrames(frames, { decor, open: entry.open, look: figureLook(entry.scene) });
 	// the acting character's face against the camera, measured on the project (no still, no judge needed); the still's frame when it is fresh
 	const face = decor ? { fix: [], notes: [] } : faceViewIssues(entry.scene, entry.shots.map(({ shot, row }) => ({ shot, row, frame: states[shot.id] === "fresh" ? manifest.shots[shot.id].frame : null })));
-	// the action done where the camera sees it (action-view.mjs): the hand on its object, the body out of the furniture, the head in the picture
-	const action = decor ? { fix: [], notes: [] } : actionViewIssues(entry.scene, entry.shots);
+	// the action done where the camera sees it (action-view.mjs): drawn parts of objects + MCP motions/<shot>.json target
+	const shaped = decor ? entry.scene : { ...entry.scene, objects: await withDrawnParts(entry.scene.objects ?? [], assets) };
+	const action = decor ? { fix: [], notes: [] } : actionViewIssues(shaped, entry.shots.map((it) => ({ ...it, motion: readJson(join(paths.dir, "motions", `${it.shot.id}.json`), null) })));
 	// a prop an action takes or carries and that no object of the set is named after (action-props.mjs), said at both checks
 	const fix = [...verdict.fix, ...face.fix, ...action.fix, ...propIssues(timeline, [entry.scene], { set: entry.setId }), ...stills], notes = [...verdict.notes, ...face.notes, ...action.notes];
 	const file = checksFile(paths, decor ? `${entry.scene.id}.decor` : entry.scene.id);
@@ -74,7 +76,7 @@ async function checkShots({ slug, set, decor, rootDir }) {
 	}
 	const manifest = readJson(join(paths.stillsDir, "manifest.json"), { shots: {} });
 	const results = [];
-	for (const entry of sets) results.push(await checkSet({ entry, paths, manifest, slug: paths.slug, decor, timeline }));
+	for (const entry of sets) results.push(await checkSet({ entry, paths, manifest, slug: paths.slug, decor, timeline, assets: parsed.project.assets }));
 	const issues = results.flatMap((r) => r.issues), unjudgedShots = results.flatMap((r) => r.unjudged);
 	const checked = results.reduce((n, r) => n + r.shots.length, 0);
 	return {

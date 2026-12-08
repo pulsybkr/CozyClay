@@ -74,6 +74,7 @@ export function resolveFocus(scene, shot) {
 	return {
 		target: { x: box.centre.x, y: named.length ? box.centre.y : Math.min(2, Math.max(1.2, box.centre.y)), z: box.centre.z },
 		groupSpan: 0, facingDeg: lookingAtOne ? num(named[0].rot) : 0, extent, found: named.length > 0,
+		...(named.length ? { object: named[0], objects: named } : {}),
 	};
 }
 

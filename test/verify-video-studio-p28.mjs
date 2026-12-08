@@ -9,7 +9,7 @@
 // S2, ep-7670745188280601886 S6, S14 and S20 are flagged.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { skeletonFor } from "../src/motion3/rigs/index.js";
@@ -17,6 +17,7 @@ import { mul, quatFromMat, rx, T } from "../src/motion3/compiler/math.js";
 import { encodeRawTrack } from "../src/motion-v4/track/codec.js";
 import { readProjectDocument } from "../src/project.js";
 import { actionMoment, actionViewIssues, BEND_DEG, INSIDE_MM, LATE_SHARE, OUT_SHARE, REACH_MM, SAMPLES, shotAction } from "../bin/video-studio/action-view.mjs";
+import { propIssues } from "../bin/video-studio/action-props.mjs";
 import { lookAngles } from "../bin/video-studio/framing.mjs";
 import { setsToCheck, stillState } from "../bin/video-studio/check-stills.mjs";
 import { stillTarget } from "../bin/video-studio/stills.mjs";
@@ -99,6 +100,37 @@ try {
 	aimed.motionTake.spec.lowvis.spec.char_a = [[0, "hold", { prop: "Bloc" }], [5, "place", { prop: "Bloc" }]];
 	assert.deepEqual(fixOf(scene(aimed, [carnet(0.4)], later), shot({ action: "Léo réfléchit." })), [], "put down before the shot: no longer the hand's");
 
+	// 1b. Drawn parts (F4.1): a hollow upper bounding box with solid base part at y=0..0.2 flags a hand hovering at y=0.75 (55 cm above drawn part), passes at y=0.25
+	const shapedBox = { ...box("cube-etagere", "Étagère", { x: HAND.x, y: HAND.y - 0.75, z: HAND.z, w: 0.6, h: 1.0, d: 0.6 }), parts: [{ at: [0, 0.1, 0], size: [0.6, 0.2, 0.6] }] };
+	assert.match(fixOf(scene(leo(), [shapedBox]), shot({ action: "Léo pose la main sur l'étagère." }))[0] ?? "", /reste à 5[0-9] cm de « Étagère »/, "drawn part distance catches hand hovering in empty upper box");
+	const shapedNear = { ...shapedBox, y: HAND.y - 0.25 };
+	assert.deepEqual(fixOf(scene(leo(), [shapedNear]), shot({ action: "Léo pose la main sur l'étagère." })), [], "hand near drawn part passes");
+
+	// 1c. MCP motions/<shot>.json target (F4.2): read even when character.motionTake.spec.lowvis is absent
+	const mcpMotion = { frameCount: FRAMES, scene: { studioIds: { Carnet: "cube-carnet" } }, spec: { char_a: [[0, "hold", { prop: "Carnet" }]] } };
+	const fromMcpMotion = actionViewIssues(scene(leo(), [carnet(0.4)]), [{ shot: shot({ action: "Léo réfléchit." }), row: scene(leo(), [carnet(0.4)]).shotDocument.shots[0], motion: mcpMotion }]);
+	allLines.push(...fromMcpMotion.fix, ...fromMcpMotion.notes);
+	assert.match(fromMcpMotion.fix[0] ?? "", /« Carnet » au plus près \(objet visé par la prise/, "MCP motion file target flagged when far");
+	const fromMcpClose = actionViewIssues(scene(leo(), [carnet(0.05)]), [{ shot: shot({ action: "Léo réfléchit." }), row: scene(leo(), [carnet(0.05)]).shotDocument.shots[0], motion: mcpMotion }]);
+	assert.deepEqual(fromMcpClose.fix, [], "MCP motion file target passes when close");
+
+	// 1d. "tend la main vers X" (F4.3): must finish closer to X than at start, without requiring contact
+	const farBook = box("cube-carnet", "Carnet", { x: HAND.x, y: HAND.y - 0.1, z: HAND.z + 0.85 });
+	const stillToward = fixOf(scene(leo(), [farBook]), shot({ action: "Léo tend la main vers le carnet." }));
+	assert.equal(stillToward.length, 1, stillToward.join(" | "));
+	assert.match(stillToward[0], /doit tendre la main vers « Carnet », mais sa main ne s'en rapproche pas/);
+	const reaching = leo({ at: (f) => [0, 0, (0.35 * f) / END] }); // moves 35 cm closer (still ~40 cm away, no contact)
+	assert.deepEqual(fixOf(scene(reaching, [farBook]), shot({ action: "Léo tend la main vers le carnet." })), [], "reaching closer passes without requiring contact");
+
+	// 1e. Glass / low-opacity prop check (F4.5): flagged on glass or opacity < 0.5, untouched on opaque material
+	const tlGlass = { sets: { salon: { name: "Salon" } }, shots: [{ id: "S1", set: "salon", props: ["téléphone"] }] };
+	const glassScene = { id: "set-salon", objects: [{ ...box("cube-tel", "Téléphone", {}), material: "glass" }] };
+	const lowOpScene = { id: "set-salon", objects: [{ ...box("cube-tel", "Téléphone", {}), material: "plastic", opacity: 0.25 }] };
+	const opaqueScene = { id: "set-salon", objects: [{ ...box("cube-tel", "Téléphone", {}), material: "plastic", opacity: 1 }] };
+	assert.match(propIssues(tlGlass, [glassScene])[0] ?? "", /« téléphone » est en verre, il ne se verra pas en main : donne-lui une matière opaque/);
+	assert.match(propIssues(tlGlass, [lowOpScene])[0] ?? "", /« téléphone » est transparent, il ne se verra pas en main : donne-lui une matière opaque/);
+	assert.deepEqual(propIssues(tlGlass, [opaqueScene]), [], "opaque prop passes");
+
 	// 2. The body in a piece of furniture: standing inside the wardrobe is a fix; next to it is not; the action's own object, a rug, a room-sized box, the seat it sits on are not furniture to stay out of.
 	const wardrobe = (z) => box("cube-armoire", "Armoire", { z, w: 0.6, h: 2, d: 0.6 });
 	const inside = fixOf(scene(leo(), [wardrobe(0)]), shot({ action: "Léo attend." }));
@@ -121,6 +153,7 @@ try {
 	const walksIn = leo({ at: (f) => [f < 17 ? 3 : 0, 0, 0] }); // out of the picture on the first 40 % of the shot
 	assert.equal(fixOf(scene(walksIn, []), shot({ action: "Léo attend." })).length, 1, "out on 40 % of the shot");
 	assert.deepEqual(fixOf(scene(walksIn, []), shot({ action: "Léo entre dans le salon." })), [], "an entrance the action says");
+	assert.deepEqual(fixOf(scene(walksIn, []), shot({ action: "Léo traverse la porte de la classe en courant." })), [], "crossing the doorway is an entrance (fbi-found-me S23)");
 	const leavesLate = leo({ at: (f) => [f >= 40 ? -0.9 : 0, 0, 0] }); // out on the last two measured frames only
 	assert.deepEqual(fixOf(scene(leavesLate, []), shot({ action: "Léo attend." })), [], "out on 2 of 12 frames");
 	assert.match(fixOf(scene(leavesLate, [carnet(0, { dx: -0.9 })]))[0] ?? "", /sort du cadre au moment du contact \(image 43\)/, "but out when the hand meets the notebook");
@@ -228,6 +261,16 @@ try {
 	assert.ok(!mcpAnswer.issues.some((line) => line.startsWith("S1 :")), "the cutaway is not measured");
 	assert.ok(record().fix.some(isHand), "the MCP record carries it");
 	assert.ok(shootGate().some(isHand), "the director's shoot gate sends it back");
+	// MCP video_check_shots also reads episodes/<slug>/motions/<shotId>.json when action text is neutral
+	mkdirSync(join(paths.dir, "motions"), { recursive: true });
+	writeFileSync(join(paths.dir, "motions", "S2.json"), JSON.stringify({ frameCount: FRAMES, scene: { studioIds: { Carnet: "cube-carnet" } }, spec: { char_a: [[0, "hold", { prop: "Carnet" }]] } }));
+	const tlNeutral = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
+	tlNeutral.shots.find((s) => s.id === "S2").action = "Léo réfléchit.";
+	writeFileSync(paths.timelineFile, JSON.stringify(tlNeutral));
+	const mcpFromFile = JSON.parse((await mcp.get("video_check_shots").handler({ rootDir: tmpRoot, slug })).content[0].text);
+	assert.ok(mcpFromFile.issues.some((line) => line.startsWith("S2 : la main de Léo reste à") && line.includes("objet visé par la prise")), `MCP reads motions/S2.json: ${mcpFromFile.issues.join(" | ")}`);
+	tlNeutral.shots.find((s) => s.id === "S2").action = "Léo pose la main sur son carnet.";
+	writeFileSync(paths.timelineFile, JSON.stringify(tlNeutral));
 
 	const color = execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x9a9a9a:s=1080x1920", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
 	const liveHub = { command: async (name, args) => {

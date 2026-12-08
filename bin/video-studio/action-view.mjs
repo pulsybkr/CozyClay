@@ -28,7 +28,7 @@ const SEAT_FEET_M = 0.2; // a foot this high over a seat's base rests on it (lyi
 const DEG = 180 / Math.PI;
 const FACE_SIZES = new Set(["CU", "ECU"]);
 const OVER_SHOULDER = /\bots\b|over.the.shoulder|par-dessus l['’]épaule|amorce/i;
-export const ENTERS = /\b(?:r?entr(?:e|ent))\b|\barriv|surgi|appara[iî]|débarqu|\benters?\b|\barriv(?:es?|ing)\b|comes? in/i;
+export const ENTERS = /\b(?:r?entr(?:e|ent))\b|\barriv|surgi|appara[iî]|débarqu|travers(?:e|ent)\s+(?:la|une|le|un)\s+(?:porte|seuil|entr[eé]e)|franch(?:it|issent)\b|pass(?:e|ent)\s+la\s+porte|\benters?\b|\barriv(?:es?|ing)\b|comes? in|steps? through|bursts? through/i;
 export const LEAVES = /\bsort(?:ent)?\b|s[’']éloign|s[’']en va|\bquitt|\bpart(?:ent)?\b|dispara[iî]|\bleaves?\b|\bexits?\b|walks? away|goes? away/i;
 const BENDS = /pench|baiss|inclin|ramass|accroupi|agenouill|à genoux|allong|couch|tomb|chut|bascul|effondr|s[’']écroul|bends?\b|bows?\b|leans?\b|kneel|crouch|lies? down|picks? up|falls?\b/i;
 // the wrist and the knuckles: the palm, which holds and leans (the fingers are a few centimetres more, inside REACH_MM)
@@ -86,17 +86,17 @@ const notMeasured = (shot) => (!isCharacterShot(shot) ? "plan de coupe" : !shot.
  * character on the stage, no raw take, no row): { name, target: { rows, from } | null, samples, contact, start, end, at }.
  * at: the frames asked for besides (measured the same way, counted by no rule).
  */
-export function shotAction(scene, { shot, row }, { at = [] } = {}) {
+export function shotAction(scene, { shot, row, motion = null }, { at = [] } = {}) {
 	const character = notMeasured(shot) ? null : actingCharacter(scene, shot), body = character && bodyOf(character);
 	if (!body || !row) return null;
 	const start = Math.round(num(row.startFrame)), end = Math.max(start, Math.round(num(row.endFrame, start)));
-	const cast = shotCast(scene, end), target = actionObjects(scene, shot, character, start, end);
+	const cast = shotCast(scene, end), target = actionObjects(scene, shot, character, start, end, { motion });
 	const own = new Set(target?.rows ?? []), count = Math.min(SAMPLES, end - start + 1);
 	const ctx = { body, cast, close: FACE_SIZES.has(normalizeSizeKey(shot.size)), cam: cameraTrack(scene, row, cast), aspect: shotAspectRatio(scene.stage?.shotAspect), targets: target?.rows ?? null, furniture: furnitureOf(scene).filter((r) => !own.has(r)) };
 	const frames = [...new Set(Array.from({ length: count }, (_, i) => Math.round(start + ((end - start) * i) / Math.max(1, count - 1))))];
 	const samples = frames.map((frame) => sampleAt(ctx, frame));
 	const nearest = target ? Math.min(...samples.map((s) => s.reach)) : null;
-	const contact = nearest !== null && nearest * 1000 <= REACH_MM ? samples.find((s) => s.reach <= nearest + CONTACT_SLACK) : null;
+	const contact = target && target.mode !== "toward" && nearest !== null && nearest * 1000 <= REACH_MM ? samples.find((s) => s.reach <= nearest + CONTACT_SLACK) : null;
 	return { name: shot.subject, target, samples, nearest, contact, start, end, at: at.map((frame) => sampleAt(ctx, frame)) };
 }
 
@@ -134,9 +134,17 @@ function outFrames(m, action) {
 function shotLines(shot, m) {
 	const fix = [], notes = [], id = shot.id, who = m.name, size = normalizeSizeKey(shot.size), action = String(shot.action ?? "");
 	const plan = [shot.size, shot.view, shot.move].filter(Boolean).join(", ");
-	if (m.target && !FACE_SIZES.has(size) && m.nearest * 1000 > REACH_MM) {
-		const best = m.samples.find((s) => s.reach === m.nearest), name = objectName(m.target);
-		fix.push(`${id} : la main de ${who} reste à ${cm(m.nearest)} de ${name} au plus près (${SOURCE[m.target.from]}, image ${best.frame}) : l'action n'est pas réalisée ; place ${who} à portée de bras de l'objet (moins de 0,5 m entre l'épaule et l'objet, déplace le meuble qui prend la place), vise l'objet par son nom dans le mouvement (la main sur ${name}), et fais arriver le contact dans le premier tiers du plan, puis tiens-le`);
+	if (m.target && !FACE_SIZES.has(size)) {
+		const name = objectName(m.target);
+		if (m.target.mode === "toward") {
+			const startDist = m.samples[0].reach, endDist = m.samples.at(-1).reach;
+			if (m.nearest * 1000 > REACH_MM && endDist >= startDist - 0.05) {
+				fix.push(`${id} : ${who} doit tendre la main vers ${name}, mais sa main ne s'en rapproche pas (${cm(startDist)} au début, ${cm(endDist)} à la fin) : anime le bras de ${who} en direction de ${name} dès le premier tiers du plan`);
+			}
+		} else if (m.nearest * 1000 > REACH_MM) {
+			const best = m.samples.find((s) => s.reach === m.nearest);
+			fix.push(`${id} : la main de ${who} reste à ${cm(m.nearest)} de ${name} au plus près (${SOURCE[m.target.from]}, image ${best.frame}) : l'action n'est pas réalisée ; place ${who} à portée de bras de l'objet (moins de 0,5 m entre l'épaule et l'objet, déplace le meuble qui prend la place), vise l'objet par son nom dans le mouvement (la main sur ${name}), et fais arriver le contact dans le premier tiers du plan, puis tiens-le`);
+		}
 	}
 	const deepest = m.samples.reduce((a, s) => (s.inside.depth > a.inside.depth ? s : a), m.samples[0]);
 	if (deepest.inside.depth * 1000 > INSIDE_MM) {

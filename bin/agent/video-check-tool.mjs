@@ -18,6 +18,7 @@ import { exposureIssues } from "../video-studio/exposure.mjs";
 import { faceViewIssues } from "../video-studio/face-view.mjs";
 import { actionViewIssues } from "../video-studio/action-view.mjs";
 import { propIssues } from "../video-studio/action-props.mjs";
+import { withDrawnParts } from "../video-studio/motion-shapes.mjs";
 import { openHeadlessStudio } from "../video-studio/headless-studio.mjs";
 import { measureViews, viewFillIssues } from "../video-studio/view-fill.mjs";
 import { isFocusShot } from "../video-studio/shot-kind.mjs";
@@ -108,8 +109,10 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			fix.push(...exposureIssues(frames)); // every shot's brightness, measured (no judge needed)
 		// the acting character's face against the camera at the captured frame, measured on the project (no judge needed)
 		const face = faceViewIssues(scene, rows.map((row) => ({ shot: planned.get(row.id), row, frame: manifest.shots[row.id].frame })));
-		// the action done where the camera sees it, measured on the project (no judge needed): hand, furniture, head in the picture
-		const action = actionViewIssues(scene, rows.map((row) => ({ shot: planned.get(row.id), row })));
+		// the action done where the camera sees it, measured on the project (no judge needed): hand on drawn shapes, furniture, head in the picture
+		const shaped = { ...scene, objects: await withDrawnParts(scene.objects ?? [], parsed.project.assets) };
+		const motionOf = (id) => { const f = join(paths.dir, "motions", `${id}.json`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
+		const action = actionViewIssues(shaped, rows.map((row) => ({ shot: planned.get(row.id), row, motion: motionOf(row.id) })));
 		fix.push(...face.fix, ...action.fix, ...props);
 		notes.push(...face.notes, ...action.notes);
 			// what each camera really sees, measured on rays (no judge): the bare wall and the void, with where they are
