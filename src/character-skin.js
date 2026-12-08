@@ -5,6 +5,7 @@
 // when that rig plays (character-rig.js isImportedCharacter); its file is an asset of the project (rigImport.assetId).
 // faces: the expression keys the skin's face plays (vrm-face.js), [{ frame, face, weight }] sorted by frame, where face
 // names one or more of the figure's expressions joined by "+" (happy, shy+blush, …); a key holds until the next one.
+// cut: true puts a key's face in place at once (a shot's first face, at the cut); a key without it eases in.
 import { isImportedCharacter } from "./character-rig.js";
 
 const MAX_FACE_KEYS = 400;
@@ -24,7 +25,7 @@ export function facesOf(entry) {
 	const faces = entry.faces
 		.filter(key => plain(key) && Number.isFinite(key.frame) && key.frame >= 0 && typeof key.face === "string" && FACE.test(key.face))
 		.slice(0, MAX_FACE_KEYS)
-		.map(key => ({ frame: Math.round(key.frame), face: key.face, weight: Number.isFinite(key.weight) ? Math.max(0, Math.min(1, key.weight)) : 1 }))
+		.map(key => ({ frame: Math.round(key.frame), face: key.face, weight: Number.isFinite(key.weight) ? Math.max(0, Math.min(1, key.weight)) : 1, ...(key.cut === true ? { cut: true } : {}) }))
 		.sort((a, b) => a.frame - b.frame);
 	return faces.length ? { faces } : {};
 }

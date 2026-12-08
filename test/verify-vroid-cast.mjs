@@ -5,7 +5,8 @@
 //   (b) character-skin.js: createCharacterEntry keeps a skin whose rig plays and valid face keys only, by frame; the
 //       skin's file stays reachable; carryPoseOnto puts an X Bot pose on the figure as playTakeFrame's carry does.
 //   (c) vrm-face.js: a VRM's expressions read by node and material names, bound to a rig, eased between keys, blinks
-//       held back by an expression that blocks them, an overlay hidden at no alpha.
+//       held back only by an expression that closes the eyes (measured on its geometry), a shot's first face in place at
+//       the cut, an overlay hidden at no alpha.
 //   (d) cast.mjs / cast-skins.mjs: the plan's names; the cast's figures and the shots' faces onto a saved project's
 //       characters (subject or lowvis-<name>), the .vrm embedded once; a dry run writes nothing; unknown faces flagged;
 //       the director's gates ask for the cast at setup and for a cast name on every character at the shoot.
@@ -18,6 +19,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildUe5Glb } from "./fixtures/ue5-character-glb.mjs";
 import { adaptCharacterScene } from "../src/character-import.js";
 import { createCharacterEntry } from "../src/scenes.js";
+import { facesOf } from "../src/character-skin.js";
 import { referencedAssetIds } from "../src/scene-assets.js";
 import { buildImportedRig } from "../src/imported-rig-root.js";
 import { carryPoseOnto, playTakeFrame } from "../src/character-playback.js";
@@ -109,6 +111,42 @@ expect("the eyes blink every 2.5 to 5 s (two closed frames each)", blinks >= 6 &
 const closed = Array.from({ length: 480 }, (_, k) => k).find(k => blinkAt(k, "char-a") === 1);
 expect("happy (block) holds the blink back; none of a key-less face", !faceWeights(keys.slice(0, 1), closed, { seed: "char-a", face }).blink && faceWeights([], closed, { seed: "char-a", face }).blink === 1);
 
+// how far each expression closes the eyes, measured on the face's geometry onto the file's face (bindFace): lids
+// (vertices 0, 1) that blink shuts, a mouth (2, 3); happy shuts the lids by an arc of its own target, sad and angry
+// reuse part of blink's, surprised and excited open them wider
+{
+	const geometry = new THREE.BufferGeometry(), target = moves => new THREE.Float32BufferAttribute([0, 1, 2, 3].flatMap(v => moves[v] ?? [0, 0, 0]), 3);
+	geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Array(12).fill(0), 3));
+	geometry.morphAttributes.position = [target({ 0: [0, -1, 0], 1: [0, -1, 0] }), target({ 0: [0.3, -0.7, 0], 1: [-0.3, -0.7, 0] }), target({ 0: [0, 0.3, 0], 1: [0, 0.3, 0] }), target({ 2: [0, -1, 0], 3: [0, -1, 0] })];
+	geometry.morphTargetsRelative = true;
+	const lids = Object.assign(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial()), { name: "Face" });
+	lids.updateMorphTargets();
+	const bind = (index, weight = 1) => ({ morphTargetBinds: [{ node: 0, index, weight }] });
+	const lidFace = readVrmFace({ nodes: [{ name: "Face" }], extensions: { VRMC_vrm: { expressions: {
+		preset: { blink: bind(0), happy: { ...bind(1), overrideBlink: "block" }, surprised: { ...bind(2), overrideBlink: "block" }, sad: { ...bind(0, 0.34), overrideBlink: "blend" }, angry: { ...bind(0, 0.24), overrideBlink: "blend" } },
+		custom: { talk: { ...bind(3), overrideBlink: "blend" }, excited: { ...bind(2), overrideBlink: "blend" }, faint: { ...bind(1, 0.2), overrideBlink: "block" } },
+	} } } });
+	bindFace(new THREE.Group().add(lids), lidFace);
+	const shares = JSON.stringify(Object.fromEntries(Object.entries(lidFace.expressions).map(([name, def]) => [name, Math.round(def.lids * 100) / 100])));
+	expect("bindFace measures how far each expression closes the eyes (blink's own targets or others along them)", shares === JSON.stringify({ blink: 1, happy: 0.7, surprised: -0.3, sad: 0.34, angry: 0.24, talk: 0, excited: -0.3, faint: 0.14 }), shares);
+	const blinkOf = (name, f, weight = 1) => Array.from({ length: 240 }, (_, k) => faceWeights([{ frame: 0, face: name, weight }], k, { seed: "char-a", face: f }).blink ?? 0);
+	const count = series => series.filter((w, k) => w > 0.5 && !(series[k - 1] > 0.5)).length, peak = (...args) => Math.max(...blinkOf(...args));
+	const near = (value, expected) => Math.abs(value - expected) < 1e-6;
+	expect("an expression that leaves the lids alone blinks, block or blend (10 s)", count(blinkOf("surprised", lidFace)) >= 2 && count(blinkOf("excited", lidFace)) >= 2 && count(blinkOf("talk", lidFace)) >= 2, [count(blinkOf("surprised", lidFace)), count(blinkOf("excited", lidFace))]);
+	expect("block on eyes it shuts never blinks; block on eyes opened wider blinks whole", peak("happy", lidFace) === 0 && peak("surprised", lidFace) === 1, [peak("happy", lidFace), peak("surprised", lidFace)]);
+	expect("blend: a blink closes what is left (sad 0.34 -> 0.66, angry 0.24 -> 0.76, wider -> 1)", near(peak("sad", lidFace), 0.66) && near(peak("angry", lidFace), 0.76) && peak("excited", lidFace) === 1 && peak("talk", lidFace) === 1, [peak("sad", lidFace), peak("angry", lidFace), peak("excited", lidFace)]);
+	expect("by the expression's weight (sad at 0.5 -> 0.83); block short of shut as blend (0.14 -> 0.86)", near(peak("sad", lidFace, 0.5), 0.83) && near(peak("faint", lidFace), 0.86), [peak("sad", lidFace, 0.5), peak("faint", lidFace)]);
+	expect("a face never measured keeps the file's rule (block 0, blend at 1 -> 0, at 0.5 -> 0.5)", peak("happy", face) === 0 && peak("shy", face) === 0 && peak("shy", face, 0.5) === 0.5, [peak("happy", face), peak("shy", face), peak("shy", face, 0.5)]);
+	const cuts = [{ frame: 0, face: "happy", weight: 1, cut: true }, { frame: 24, face: "sad", weight: 1, cut: true }, { frame: 36, face: "talk", weight: 1 }];
+	const at = (list, f) => faceWeights(list, f, { seed: "none" });
+	expect("a cut key is in place at its first frame, the last one gone", at(cuts, 24).sad === 1 && !at(cuts, 24).happy, JSON.stringify(at(cuts, 24)));
+	expect("the next step of the shot eases in (half way 3 frames in)", Math.abs(at(cuts, 39).talk - 0.5) < 1e-9 && Math.abs(at(cuts, 39).sad - 0.5) < 1e-9, JSON.stringify(at(cuts, 39)));
+	const old = cuts.map(({ frame, face: name, weight }) => ({ frame, face: name, weight }));
+	expect("keys without the mark ease in as before", at(old, 24).happy === 1 && !at(old, 24).sad && Math.abs(at(old, 27).sad - 0.5) < 1e-9, JSON.stringify(at(old, 27)));
+	const kept = facesOf({ faces: [{ frame: 0, face: "happy", cut: true }, { frame: 10, face: "sad", cut: "yes" }, { frame: 20, face: "shy", cut: 1 }] }).faces;
+	expect("facesOf keeps cut: true and drops another value", JSON.stringify(kept) === JSON.stringify([{ frame: 0, face: "happy", weight: 1, cut: true }, { frame: 10, face: "sad", weight: 1 }, { frame: 20, face: "shy", weight: 1 }]), JSON.stringify(kept));
+}
+
 // --- (d) the cast onto an episode -----------------------------------------------------------------------------------------
 const root = mkdtempSync(join(tmpdir(), "vroid-cast-")), dir = join(root, "episodes", "ep1");
 mkdirSync(join(dir, "cast"), { recursive: true });
@@ -128,7 +166,7 @@ const dry = applyCastSkins({ slug: "ep1", rootDir: root, dry: true });
 expect("a dry run says what would change and writes nothing", dry.changed && JSON.parse(readFileSync(join(dir, "project.cclayproject"), "utf8")).resources.assets.length === 0);
 const done = applyCastSkins({ slug: "ep1", rootDir: root }), saved = JSON.parse(readFileSync(join(dir, "project.cclayproject"), "utf8")), noe = saved.scenes.scenes[0].stage.characters[0];
 expect("the motion tool's lowvis-<name> gets its figure", noe.skin?.rigImport?.assetId === assetId && JSON.stringify(done.skinned) === JSON.stringify(["Noé"]));
-expect("its faces come from the shots, a change at mid-shot", JSON.stringify(noe.faces) === JSON.stringify([{ frame: 0, face: "nervous", weight: 1 }, { frame: 24, face: "shy+blush", weight: 1 }]), JSON.stringify(noe.faces));
+expect("its faces come from the shots: in place at the cut, a change easing in at mid-shot, neutral at the cut of a shot without one", JSON.stringify(noe.faces) === JSON.stringify([{ frame: 0, face: "nervous", weight: 1, cut: true }, { frame: 24, face: "shy+blush", weight: 1 }, { frame: 48, face: "neutral", weight: 1, cut: true }]), JSON.stringify(noe.faces));
 expect("the .vrm is embedded once, a character without a figure is listed", saved.resources.assets.length === 1 && saved.resources.assets[0].id === assetId && done.unmatched.includes("char-b"));
 expect("a second run changes nothing", applyCastSkins({ slug: "ep1", rootDir: root }).changed === false);
 process.env.COZYCLAY_VROID = "on";

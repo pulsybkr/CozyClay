@@ -32,14 +32,17 @@ export function unknownFaces(timeline) {
 export const isCastMember = (character, name) => [castKey(character?.subject), castKey(String(character?.id ?? "").replace(/^lowvis-/, ""))].includes(castKey(name));
 const memberOf = (character, members) => members.find(([name]) => isCastMember(character, name)) ?? null;
 
-/** A scene character's keys from its set's shots: each step of a shot's face at its share of the shot. */
+/** A scene character's keys from its set's shots: each step of a shot's face at its share of the shot, the first in place
+ * at the cut (cut: true), the next ones easing in; a shot that plans no face after one that did goes back to neutral at
+ * its cut (a key holds until the next one: the last shot's face would stay). */
 function facesFor(name, scene, planned) {
 	const keys = [];
 	for (const row of [...(scene.shotDocument?.shots ?? [])].sort((a, b) => a.startFrame - b.startFrame)) {
 		const shot = planned.get(row.id);
 		const value = Object.entries(shot?.faces ?? {}).find(([who]) => castKey(who) === castKey(name))?.[1];
 		const steps = faceSteps(value), length = Math.max(1, row.endFrame - row.startFrame + 1);
-		steps.forEach((face, i) => keys.push({ frame: row.startFrame + Math.round((i * length) / steps.length), face, weight: 1 }));
+		if (!steps.length && keys.length && keys.at(-1).face !== "neutral") steps.push("neutral");
+		steps.forEach((face, i) => keys.push({ frame: row.startFrame + Math.round((i * length) / steps.length), face, weight: 1, ...(i ? {} : { cut: true }) }));
 	}
 	return keys;
 }
