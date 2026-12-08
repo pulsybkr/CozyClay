@@ -179,6 +179,37 @@ try {
 	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 10, inst: [{ a: 4, b: 32, frame: 10, value: 80 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0 }]] } }).length, 0, "bow@0 with release blend-out to f32 (< 24+12) stays allowed");
 	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 10, inst: [{ a: 4, b: 55, frame: 10, value: 80 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0 }]] } }).length, 1, "hinge continuing past bow:0 release blend-out (f55 >= 36) is refused");
 	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 28, inst: [{ a: 22, b: 35, frame: 28, value: 60 }] }], spec: { a: [[0, "kneel", {}], [15, "idle", {}]] } }).length, 0, "idle holds kneel posture so hinge@28 stays allowed");
+	// Real-pipeline regression 1 (false negative): continuous hinge across an upright middle interval (start/peak/end bent, middle upright)
+	const gapScene = {
+		frames: 105,
+		characters: [{ id: who, at: [0, 0], heading: 0 }],
+		props: [{ id: "low", at: [0, 0.05, 1.05], size: [0.1, 0.1, 0.1] }, { id: "mid", at: [0, 0.75, 0.62], size: [0.1, 0.1, 0.1] }],
+	};
+	const gapSpec = { [who]: [[0, "pose", { bow: 30, R: { on: "low" }, over: 4 }], [18, "pose", { bow: 0, R: { on: "mid" }, over: 4 }], [80, "pose", { bow: 30, R: { on: "low" }, over: 4 }]] };
+	const gapRes = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: gapScene, spec: gapSpec, install: false });
+	assert.equal(gapRes.ok, false, "continuous hinge with upright middle gap is refused on real pipeline");
+	const gapHinge = (gapRes.refused ?? []).find((r) => r.kind === "hinge");
+	assert.ok(gapHinge && gapHinge.frame >= 22 && gapHinge.frame < 80, `gap hinge reported inside upright middle (${JSON.stringify(gapHinge)})`);
+	// Exact crouch@0 -> stand@20 -> kneel@80 over continuous f0..100
+	const gapRef = refusals({ rows: [{ key: "assist:a", who: "a", value: 62, frame: 10, inst: [{ a: 0, b: 100, frame: 10, value: 62 }] }], spec: { a: [[0, "crouch", {}], [20, "stand", {}], [80, "kneel", {}]] } });
+	assert.equal(gapRef.length, 1, "crouch@0->stand@20->kneel@80 over f0..100 refuses upright middle");
+	assert.equal(gapRef[0].frame, 32, "upright middle starts right after stand@20 default over=12");
+	// Real-pipeline regression 2 (false positive): hinge run ENTIRELY inside release blend f24..35 (< 36) of bow:0@24 (default over=12)
+	const blendScene = { frames: 60, characters: [{ id: who, at: [0, 0], heading: 0 }], props: [{ id: "mug", at: [0, 0.15, 0.75], size: [0.1, 0.1, 0.1] }] };
+	const blendSpec = { [who]: [[0, "pose", { bow: 30, R: [-0.2, 0.0, 0.15] }], [24, "pose", { bow: 0 }], [24, "pose", { R: { on: "mug" }, over: 2 }], [28, "pose", { R: [-0.2, 0.0, 0.15], over: 2 }]] };
+	const blendRes = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: blendScene, spec: blendSpec, install: false });
+	assert.match(blendRes.checksText ?? "", /hips hinged by the reach assist:/, "real pipeline actually produced an assist hinge inside the release blend");
+	assert.ok(!(blendRes.refused ?? []).some((r) => r.kind === "hinge"), `hinge strictly within bow:0@24 release blend (< f36) is NOT refused (${JSON.stringify(blendRes.refused)})`);
+	// Neighbor cases: explicit over:0 / over:4 cutoff, spill past f36, voluntary hip/lean/persistent bow, overlapping channels, untimed prose
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 27, inst: [{ a: 26, b: 32, frame: 27, value: 60 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0 }]] } }).length, 0, "f26..32 inside default bow:0@24 blend (< f36) allowed");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 27, inst: [{ a: 26, b: 32, frame: 27, value: 60 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0, over: 0 }]] } }).length, 1, "bow:0@24 over:0 refuses f26..32");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 27, inst: [{ a: 26, b: 32, frame: 27, value: 60 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0, over: 4 }]] } })[0]?.frame, 28, "bow:0@24 over:4 refuses at f28");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 27, inst: [{ a: 26, b: 36, frame: 27, value: 60 }] }], spec: { a: [[0, "pose", { bow: 30 }], [24, "pose", { bow: 0 }]] } })[0]?.frame, 36, "spill onto boundary f36 is refused at f36");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 27, inst: [{ a: 26, b: 32, frame: 27, value: 60 }] }], spec: { a: [[0, "pose", { lean: 10 }], [24, "pose", { lean: 0 }]] } }).length, 1, "clearing a sub-threshold lean (<25 deg) creates no phantom release blend");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 30, inst: [{ a: 26, b: 35, frame: 30, value: 60 }] }], spec: { a: [[0, "pose", { bow: 30 }], [10, "pose", { L: [0.2, 0.2, 0.2] }]] } }).length, 0, "voluntary bow persists across unrelated pose keys");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 30, inst: [{ a: 26, b: 35, frame: 30, value: 60 }] }], spec: { a: [[0, "pose", { hip: [0, -0.25, 0] }], [24, "pose", { hip: [0, 0, 0] }]] } }).length, 0, "voluntary hip-squat release blend covers f26..35");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 35, inst: [{ a: 30, b: 40, frame: 35, value: 60 }] }], spec: { a: [[0, "crouch", {}], [10, "pose", { bow: 30 }], [20, "stand", { over: 24 }], [24, "pose", { bow: 0, over: 4 }]] } }).length, 0, "slow stand over:24 release blend stays active past shorter bow:0 blend");
+	assert.equal(refusals({ rows: [{ ...earlyAssist, frame: 50, inst: [{ a: 48, b: 54, frame: 50, value: 60 }] }], spec: { a: [[0, "pose", { R: [0, 0, 1] }]] }, action: "Léo se penche pour ramasser le verre." }).length, 0, "untimed bend action prose exempts shot");
 
 	// F5.3 Studio side video_animate_shot: refused without accept (no live reopen), installed with accept: true (saves & reopens)
 	const liveCalls = [];

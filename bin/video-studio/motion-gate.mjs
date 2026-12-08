@@ -68,30 +68,37 @@ function standPoint(point, hips, prop, s) {
 
 const hipsAt = (c, f) => { const i = (Math.max(0, f ?? 0) * JOINT_COUNT + INDEX.Hips) * 3; return [c.pos[i], c.pos[i + 1], c.pos[i + 2]]; };
 
-/** True when the spec asks `who` to bend/crouch/kneel/lie/bow/lean at `frame` (or the shot action asks to bend).
- *  When `releaseBlend` is true (checked for a run's end frame), the `over`-frame blend-out after clearing a bend counts. */
-function bendAskedAt(spec, who, action, frame, releaseBlend = false) {
-	if (BEND_ACTION.test(String(action ?? ""))) return true;
-	const at = Number.isFinite(frame) ? frame : 0;
+/** First frame in `[start..end]` where `who` is NOT covered by an explicitly asked bend or its `over`-frame release blend,
+ *  or `null` when every frame in the interval is covered (or when the shot's untimed `action` prose asks to bend).
+ *  Single chronological sweep in O(acts.length + (end - start)). */
+function firstUnaskedBendFrame(spec, who, action, start, end, preferred = null) {
+	if (BEND_ACTION.test(String(action ?? ""))) return null;
+	const lo = Math.max(0, Math.round(Number.isFinite(start) ? start : 0));
+	const hi = Math.max(lo, Math.round(Number.isFinite(end) ? end : lo));
 	const acts = (Array.isArray(spec?.[who]) ? spec[who] : [])
-		.filter((a) => Array.isArray(a) && Number.isFinite(Number(a[0])) && Number(a[0]) <= at)
+		.filter((a) => Array.isArray(a) && Number.isFinite(Number(a[0])) && Number(a[0]) <= hi)
 		.sort((a, b) => Number(a[0]) - Number(b[0]));
 	const overOf = (o) => (o?.over != null && Number.isFinite(Number(o.over)) ? Math.max(0, Number(o.over)) : DEFAULT_OVER);
-	let posture = false, bow = 0, lean = 0, hipY = 0, blendEnd = -Infinity;
-	for (const [fRaw, verb, o = {}] of acts) {
-		const f = Number(fRaw), wasBent = posture || bow > 0 || Math.abs(lean) >= 25 || hipY <= -0.15;
-		if (BEND_POSTURE.has(verb)) posture = true;
-		else if (RESET_POSTURE.has(verb)) posture = false;
-		if (verb === "pose" && o && typeof o === "object") {
-			if (o.bow !== undefined) bow = Number(o.bow) || 0;
-			if (o.lean !== undefined) lean = Number(o.lean) || 0;
-			if (Array.isArray(o.hip) && Number.isFinite(Number(o.hip[1]))) hipY = Number(o.hip[1]);
+	const update = (cur, active, f, over) => (active ? Infinity : cur === Infinity ? f + over : cur);
+	let postureEnd = -Infinity, bowEnd = -Infinity, leanEnd = -Infinity, hipEnd = -Infinity, i = 0;
+	let first = null, prefUnasked = false;
+	for (let t = lo; t <= hi; t += 1) {
+		while (i < acts.length && Number(acts[i][0]) <= t) {
+			const [fRaw, verb, o = {}] = acts[i++], f = Number(fRaw), over = overOf(o);
+			if (BEND_POSTURE.has(verb)) postureEnd = Infinity;
+			else if (RESET_POSTURE.has(verb)) postureEnd = update(postureEnd, false, f, over);
+			if (verb === "pose" && o && typeof o === "object") {
+				if (o.bow !== undefined) bowEnd = update(bowEnd, Number(o.bow) > 0, f, over);
+				if (o.lean !== undefined) leanEnd = update(leanEnd, Math.abs(Number(o.lean) || 0) >= 25, f, over);
+				if (Array.isArray(o.hip) && Number.isFinite(Number(o.hip[1]))) hipEnd = update(hipEnd, Number(o.hip[1]) <= -0.15, f, over);
+			}
 		}
-		const isBent = posture || bow > 0 || Math.abs(lean) >= 25 || hipY <= -0.15;
-		if (wasBent && !isBent) blendEnd = Math.max(blendEnd, f + overOf(o));
-		else if (isBent) blendEnd = -Infinity;
+		if (t < Math.max(postureEnd, bowEnd, leanEnd, hipEnd)) continue;
+		if (first === null) first = t;
+		if (t === preferred) { prefUnasked = true; break; }
+		if (preferred == null || t > preferred) break;
 	}
-	return posture || bow > 0 || Math.abs(lean) >= 25 || hipY <= -0.15 || (releaseBlend && at < blendEnd);
+	return prefUnasked ? preferred : first;
 }
 
 /** Nearest prop aimed at by character `who` around `frame`, for stand-point advice on a hinge refusal. */
@@ -137,15 +144,12 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 	for (const row of rows) {
 		if (!row.key.startsWith("assist:") || !row.who) continue;
 		const runs = Array.isArray(row.inst) && row.inst.length ? row.inst : [{ a: row.frame ?? 0, b: row.frame ?? 0, frame: row.frame ?? 0, value: row.value }];
-		const unasked = runs.filter((r) => r.value > TRUNK_HINGE_DEG && !(
-			bendAskedAt(spec, row.who, action, r.a ?? r.frame)
-			&& bendAskedAt(spec, row.who, action, r.frame)
-			&& bendAskedAt(spec, row.who, action, r.b ?? r.frame, true)
-		));
+		const unasked = runs
+			.filter((r) => r.value > TRUNK_HINGE_DEG)
+			.map((r) => ({ r, frame: firstUnaskedBendFrame(spec, row.who, action, r.a ?? r.frame, r.b ?? r.frame, r.frame) }))
+			.filter((x) => x.frame !== null);
 		if (!unasked.length) continue;
-		const worst = unasked.reduce((best, r) => (r.value > best.value ? r : best), unasked[0]);
-		const frame = !bendAskedAt(spec, row.who, action, worst.frame) ? worst.frame
-			: !bendAskedAt(spec, row.who, action, worst.a ?? worst.frame) ? (worst.a ?? worst.frame) : (worst.b ?? worst.frame);
+		const { r: worst, frame } = unasked.reduce((best, x) => (x.r.value > best.r.value ? x : best), unasked[0]);
 		const body = bodies.get(row.who), s = body?.scale ?? 1, deg = Math.round(worst.value);
 		const hips = body ? hipsAt(body, frame) : null, aim = hips ? latestAim(spec, row.who, frame ?? 0, props, hips) : null;
 		const stand = aim ? standPoint(aim.point, hips, aim.prop, s) : null;
