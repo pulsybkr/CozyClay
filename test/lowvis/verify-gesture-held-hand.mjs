@@ -20,6 +20,8 @@ import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { clipTrack, TRACK_RIG } from "../../src/lowvis/studio/take.js";
 import { decodeRawTrack, encodeRawTrack } from "../../src/motion-v4/track/codec.js";
 import { placedTake } from "../../src/motion-v4/track/literal.js";
+import { installClip } from "../../src/lowvis/studio/install.js";
+import { sceneObjectTracks } from "../../bin/video-studio/motion-objects.mjs";
 
 function makeShortArmRig(armRatio = 0.78, handRatio = 0.72) {
 	const rig = structuredClone(xBot);
@@ -167,7 +169,112 @@ function evalWorldHands(track, f, ikWeights = { Left: 1, Right: 1 }, parentPos =
 	const bad = structuredClone(encoded);
 	bad.objects.cup.hand = Buffer.from(new Uint8Array(F).fill(5)).toString("base64");
 	assert.throws(() => decodeRawTrack(bad, { model: TRACK_RIG, names: xsk.names }), /RAW_TRACK_INVALID: objects\.cup\.hand/);
+	// Single-owner track omits holders/holder
+	assert.equal("holders" in encoded.objects.cup, false, "single-owner track omits holders");
+	assert.equal("holder" in encoded.objects.cup, false, "single-owner track omits holder");
+	// Corrupt holder byte (> holders.length) rejected
+	const badHolder = structuredClone(encoded);
+	badHolder.objects.cup.holders = ["A"];
+	badHolder.objects.cup.holder = Buffer.from(new Uint8Array(F).fill(2)).toString("base64");
+	assert.throws(() => decodeRawTrack(badHolder, { model: TRACK_RIG, names: xsk.names }), /RAW_TRACK_INVALID: objects\.cup\.holder/);
 	console.log("ok G2 codec & placedTake round-trip + validation");
+}
+
+// 5. Multi-character cross-shot handoff (A -> B -> A) through sceneObjectTracks + codec + placedTake + heldTrackDelta.
+{
+	const makeEncoded = (F, handArr) => {
+		const B = xsk.names.length, rot = new Float32Array(F * B * 4), hips = new Float32Array(F * 3);
+		for (let i = 0; i < F * B; i++) rot[i * 4 + 3] = 1;
+		const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4);
+		for (let f = 0; f < F; f++) quat[f * 4 + 3] = 1;
+		return encodeRawTrack({
+			rig: TRACK_RIG, frameCount: F, bones: xsk.names, rot, hips,
+			objects: { cup: { pos, quat, hand: Uint8Array.from(handArr) } },
+		});
+	};
+	const scene = { objects: [{ id: "cup", x: 0, y: 0.9, z: 0 }], stage: { characters: [{ id: "A" }, { id: "B" }] } };
+	const records = [
+		{ shotRow: { startFrame: 0, endFrame: 9 }, data: { tracks: { A: makeEncoded(10, Array(10).fill(2)) } } },
+		{ shotRow: { startFrame: 10, endFrame: 29 }, data: { tracks: { B: makeEncoded(20, Array(20).fill(1)) } } },
+		{ shotRow: { startFrame: 30, endFrame: 39 }, data: { tracks: { A: makeEncoded(10, Array(10).fill(2)) } } },
+	];
+	const stitched = sceneObjectTracks(scene, records, 40, xsk);
+	const owner = [...stitched.keys()][0];
+	const rawCup = stitched.get(owner).cup;
+	const B = xsk.names.length, rot = new Float32Array(40 * B * 4), hips = new Float32Array(40 * 3);
+	for (let i = 0; i < 40 * B; i++) rot[i * 4 + 3] = 1;
+	const encoded = encodeRawTrack({ rig: TRACK_RIG, frameCount: 40, bones: xsk.names, rot, hips, objects: { cup: rawCup } });
+	const placed = placedTake(decodeRawTrack(encoded, { model: TRACK_RIG, names: xsk.names }));
+	const handsA = { Right: { skelPos: [0, 1, 0], skelQuat: [0, 0, 0, 1], figPos: [0.08, 1, 0], figQuat: [0, 0, 0, 1] } };
+	const handsB = { Left: { skelPos: [2, 1, 0], skelQuat: [0, 0, 0, 1], figPos: [2, 1, -0.09], figQuat: [0, 0, 0, 1] } };
+	let callsA = 0, callsB = 0;
+	const unA = registerFigureHands("A", () => { callsA++; return handsA; });
+	const unB = registerFigureHands("B", () => { callsB++; return handsB; });
+	try {
+		const take = { objectTracks: new Map([["cup", { frameCount: 40, characterId: owner, ...placed.objects.cup }]]) };
+		const dA1 = heldTrackDelta("cup", 3, take);
+		assert.equal(callsA, 1, "frame 3 (A holds) must query A's visible hand");
+		assert.equal(callsB, 0, "frame 3 (A holds) must NOT query B's visible hand");
+		assert.ok(Math.abs(dA1.pos[0] - 0.08) < 1e-5, `frame 3 must apply A's +80 mm X delta, got ${dA1.pos}`);
+		const dB = heldTrackDelta("cup", 20, take);
+		assert.equal(callsB, 1, "frame 20 (B holds) must query B's visible hand");
+		assert.ok(Math.abs(dB.pos[2] - -0.09) < 1e-5, `frame 20 must apply B's -90 mm Z delta, got ${dB.pos}`);
+		const dA2 = heldTrackDelta("cup", 36, take);
+		assert.equal(callsA, 2, "frame 36 (A holds again) must query A's visible hand");
+		assert.ok(Math.abs(dA2.pos[0] - 0.08) < 1e-5, `frame 36 must apply A's +80 mm X delta again, got ${dA2.pos}`);
+		const w9 = holdEdgeWeight(placed.objects.cup.hand, 9, 3, placed.objects.cup.holder);
+		const w10 = holdEdgeWeight(placed.objects.cup.hand, 10, 3, placed.objects.cup.holder);
+		assert.ok(w9 < 0.25 && w10 < 0.25, `holder boundary f=9->10 fades smoothly: w9=${w9.toFixed(3)}, w10=${w10.toFixed(3)}`);
+		console.log("ok G2 cross-shot handoff A -> B -> A uses each frame's true holder with smooth boundary fade");
+	} finally {
+		unA(); unB();
+	}
+}
+
+// 6. Same-shot A -> B handoff through real buildClip + installClip preserves per-frame holder identity.
+{
+	const scene = {
+		frames: 48,
+		characters: [
+			{ id: "a", at: [0, 0], heading: 0 },
+			{ id: "b", at: [0, 0.72], heading: 180 },
+		],
+		props: [{ id: "cup", at: [-0.12, 1.05, 0.36], size: [0.08, 0.1, 0.08], moves: true }],
+	};
+	const spec = {
+		a: [
+			[0, "idle"],
+			[0, "hold", { prop: "cup", hand: "R", over: 0 }],
+			[0, "pose", { R: [-0.08, 0.12, 0.36], over: 0 }],
+			[20, "release", { prop: "cup", hand: "R" }],
+		],
+		b: [
+			[0, "idle"],
+			[22, "hold", { prop: "cup", hand: "R", over: 4 }],
+		],
+	};
+	const { clip } = buildClip(spec, scene);
+	const installed = {};
+	const run = (action, args) => {
+		if (action === "motion.v4.install") installed[args.characterId] = args.raw;
+		return { affectedIds: [args?.name ?? "cup-obj"] };
+	};
+	await installClip(clip, run, {
+		existing: {
+			characters: { a: "char-A", b: "char-B" },
+			props: { cup: { id: "obj-cup", x: -0.12, y: 1.0, z: 0.36, rot: 0, group: true } },
+		},
+		spec,
+	});
+	const ownerId = Object.keys(installed).find(cid => installed[cid]?.objects?.["obj-cup"]);
+	assert.ok(ownerId, "installClip placed obj-cup track on an owner");
+	const placed = placedTake(decodeRawTrack(installed[ownerId], { model: TRACK_RIG, names: xsk.names }));
+	const cupTrack = placed.objects["obj-cup"];
+	assert.ok(cupTrack.holders?.includes("char-A") && cupTrack.holders?.includes("char-B"), `expected both char-A and char-B in holders, got ${JSON.stringify(cupTrack.holders)}`);
+	const holderAt = f => cupTrack.holder?.[f] > 0 ? cupTrack.holders[cupTrack.holder[f] - 1] : null;
+	assert.equal(holderAt(6), "char-A", "f=6 held by char-A");
+	assert.equal(holderAt(38), "char-B", "f=38 held by char-B");
+	console.log("ok G2 same-shot A -> B handoff via installClip records both char-A and char-B per frame");
 }
 
 console.log("PASS verify-gesture-held-hand");

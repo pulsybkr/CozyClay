@@ -23,7 +23,7 @@ import { TRACK_RIG, clipTrack } from "./take.js";
 import { attachOf, eulerXYZ, turnOnBone } from "./attach.js";
 import { scaleOf } from "./figure.js";
 import { lineSegments } from "./line-objects.js";
-import { extractPropHoldHands } from "../../figure-hand-frames.js";
+import { extractPropHoldTrack } from "../../figure-hand-frames.js";
 
 /** Ids of the cast members a clip made: "lowvis-<clip character id>". */
 export const LOWVIS_ID = /^lowvis-/;
@@ -178,6 +178,7 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 	for (const characterId of remove?.characterIds ?? []) await run("character.remove", { characterId });
 	if (remove?.objectIds?.length) await run("object.remove", { ids: remove.objectIds });
 	const objectIds = [], characterIds = [], switched = [], bodies = [], moved = [], placed = {}, lines = {}, tracks = {}, owners = {}, rides = [], attached = [], F = clip.frameCount, stop = () => ({ characterIds, objectIds, switched, placed, ok: false });
+	const charIds = clip.characters.map((figure, index) => existing?.characters?.[figure.id] ?? `lowvis-${safe(figure.id ?? index)}`);
 	for (const prop of clip.props ?? []) {
 		const known = existing?.props?.[prop.id], point = Boolean(known?.point), at = pivot(prop, 0, point), upright = Math.abs(at.quat[0]) < EPS && Math.abs(at.quat[2]) < EPS;
 		const own = turned && prop.shape !== "sphere" && !point; // the clip box is the object's own, turned as it is
@@ -223,9 +224,9 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 		const vis = prop.shown && Array.from(prop.shown).some(v => !v) ? Uint8Array.from(prop.shown) : null;
 		if (ride) rides.push({ id, ...ride, ...(known?.attach && keepsPlace(existing, clip, ride, id, known) ? { kept: true } : {}) });
 		if (!ride && (moves(prop) || (!known && !upright))) {
-			const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4), owner = ownerOf(clip, prop), hand = extractPropHoldHands(clip, prop, owner);
+			const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4), owner = ownerOf(clip, prop), holdTrack = extractPropHoldTrack(clip, prop, owner, charIds);
 			for (let f = 0; f < F; f++) { const p = poseAt(f); pos.set(p.pos, f * 3); quat.set(p.quat, f * 4); }
-			tracks[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}) };
+			tracks[id] = { pos, quat, ...(vis ? { vis } : {}), ...holdTrack };
 			owners[id] = owner;
 		} else if (vis) { tracks[id] = { vis }; owners[id] = ride ? ride.index : ownerOf(clip, prop); }
 	}

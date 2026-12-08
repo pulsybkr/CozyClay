@@ -49,6 +49,20 @@ function palmGapToProp(c, side, prop, f) {
 	return Math.hypot(Math.max(0, Math.abs(loc[0]) - half[0]), Math.max(0, Math.abs(loc[1]) - half[1]), Math.max(0, Math.abs(loc[2]) - half[2]));
 }
 
+/** Hand bitmask (0 none, 1 L, 2 R, 3 Both) for clip character `index` holding `prop` at frame `f`. */
+function holdBitsAt(clip, prop, index, f) {
+	const c = clip?.characters?.[index];
+	if (!c) return 0;
+	const h = (c.holds?.[f] ?? 0) & 3;
+	if (h === 1 || h === 2) return h;
+	if (h === 3) {
+		const s = c.scale ?? 1, gL = palmGapToProp(c, 0, prop, f), gR = palmGapToProp(c, 1, prop, f), lim = GRAB_NEAR * s;
+		const nearL = gL <= lim, nearR = gR <= lim;
+		return nearL && nearR ? 3 : nearL ? 1 : nearR ? 2 : (gL <= gR ? 1 : 2);
+	}
+	return 0;
+}
+
 /**
  * Per-frame hand hold bitmask (`Uint8Array(F)`: 0 not held by owner, 1 Left, 2 Right, 3 Both) for moving `prop`
  * owned by clip character `ownerIndex`. Returns `null` when never held by `ownerIndex`.
@@ -56,18 +70,40 @@ function palmGapToProp(c, side, prop, f) {
 export function extractPropHoldHands(clip, prop, ownerIndex) {
 	const c = clip?.characters?.[ownerIndex], F = clip?.frameCount ?? 0;
 	if (!c || !prop?.by || F <= 0) return null;
-	const out = new Uint8Array(F), s = c.scale ?? 1;
+	const out = new Uint8Array(F);
 	for (let f = 0; f < F; f++) {
 		if (!propCarriersAt(clip, prop, f).includes(ownerIndex)) continue;
-		const h = (c.holds?.[f] ?? 0) & 3;
-		if (h === 1 || h === 2) { out[f] = h; continue; }
-		if (h === 3) {
-			const gL = palmGapToProp(c, 0, prop, f), gR = palmGapToProp(c, 1, prop, f), lim = GRAB_NEAR * s;
-			const nearL = gL <= lim, nearR = gR <= lim;
-			out[f] = nearL && nearR ? 3 : nearL ? 1 : nearR ? 2 : (gL <= gR ? 1 : 2);
-		}
+		out[f] = holdBitsAt(clip, prop, ownerIndex, f);
 	}
 	return out.some(v => v !== 0) ? out : null;
+}
+
+/**
+ * Full per-frame hold metadata `{ hand?, holders?, holder? }` for moving `prop` across ALL characters in `clip`.
+ * When every held frame belongs to `ownerIndex`, omits `holders`/`holder` (0 extra bytes, legacy format).
+ * When another character holds `prop` on any frame (e.g. same-shot handoff A -> B), records `holders` (Studio ids)
+ * and 1-based per-frame `holder` index so each frame attaches to its true visible carrier.
+ */
+export function extractPropHoldTrack(clip, prop, ownerIndex, characterIds = null) {
+	const F = clip?.frameCount ?? 0;
+	if (!clip?.characters?.length || !prop?.by || F <= 0) return {};
+	const hand = new Uint8Array(F), holder = new Uint8Array(F), holders = [], indexOf = new Map();
+	const idOf = i => characterIds?.[i] ?? clip.characters[i]?.id ?? null;
+	const ownerId = idOf(ownerIndex);
+	for (let f = 0; f < F; f++) {
+		const carriers = propCarriersAt(clip, prop, f);
+		// Only attach when a single character unambiguously carries the prop on frame f.
+		if (carriers.length !== 1) continue;
+		const ci = carriers[0], bits = holdBitsAt(clip, prop, ci, f), cid = idOf(ci);
+		if (!bits || !cid) continue;
+		let slot = indexOf.get(cid);
+		if (!slot) { holders.push(cid); slot = holders.length; indexOf.set(cid, slot); }
+		hand[f] = bits;
+		holder[f] = slot;
+	}
+	if (!holders.length) return {};
+	const multi = holders.some(cid => cid !== ownerId);
+	return multi ? { hand, holders, holder } : { hand };
 }
 
 /**
@@ -106,18 +142,20 @@ export function worldPalmFrames(canonical, parentPos, parentQuat, charScale = 1)
 }
 
 /**
- * Smooth edge weight (0..1) inside a held span so mid-clip pick-up / put-down never teleports the prop.
+ * Smooth edge weight (0..1) inside a held span so mid-clip pick-up / put-down or A->B handoff never teleports the prop.
  * Frames held from frame 0 (or through the last frame) get weight 1 immediately with no fade.
  */
-export function holdEdgeWeight(handTrack, frame, fade = HOLD_FADE) {
+export function holdEdgeWeight(handTrack, frame, fade = HOLD_FADE, holderTrack = null) {
 	if (!handTrack?.length) return 0;
 	const n = handTrack.length, f = Math.max(0, Math.min(n - 1, Math.round(frame) || 0));
 	if (!handTrack[f]) return 0;
 	if (fade <= 0) return 1;
+	const curHolder = holderTrack ? holderTrack[f] : 0;
+	const sameSpan = k => Boolean(handTrack[k]) && (!holderTrack || holderTrack[k] === curHolder);
 	let start = f;
-	while (start > 0 && handTrack[start - 1]) start--;
+	while (start > 0 && sameSpan(start - 1)) start--;
 	let end = f;
-	while (end + 1 < n && handTrack[end + 1]) end++;
+	while (end + 1 < n && sameSpan(end + 1)) end++;
 	const wIn = start === 0 ? 1 : smoothstep((f - start + 1) / (fade + 1));
 	const wOut = end === n - 1 ? 1 : smoothstep((end - f + 1) / (fade + 1));
 	return Math.min(wIn, wOut);
@@ -161,12 +199,19 @@ export function registerFigureHands(characterId, evaluator) {
 /** Evaluates the held-object rigid world delta for scene object `id` at `frame`, or null when not held on a VroidSkin. */
 export function heldTrackDelta(id, frame, take) {
 	const track = take?.objectTracks?.get?.(id);
-	if (!track?.hand || !track.characterId) return null;
-	const evaluator = liveSkins.get(track.characterId);
-	if (!evaluator) return null;
+	if (!track?.hand) return null;
 	const f = Math.max(0, Math.min(track.frameCount - 1, Math.round(frame) || 0));
 	const bits = track.hand[f];
 	if (!bits) return null;
+	let holderId = track.characterId;
+	if (track.holder) {
+		const slot = track.holder[f];
+		if (!slot) return null;
+		holderId = track.holders?.[slot - 1] ?? null;
+	}
+	if (!holderId) return null;
+	const evaluator = liveSkins.get(holderId);
+	if (!evaluator) return null;
 	const worldHands = evaluator(frame);
-	return heldObjectDelta(worldHands, bits, holdEdgeWeight(track.hand, f));
+	return heldObjectDelta(worldHands, bits, holdEdgeWeight(track.hand, f, HOLD_FADE, track.holder ?? null));
 }

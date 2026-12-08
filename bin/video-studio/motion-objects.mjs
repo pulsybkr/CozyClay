@@ -61,7 +61,7 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 			if (!rows.has(id)) continue;
 			const entry = per.get(id) ?? per.set(id, { frames: new Map(), spans: [] }).get(id);
 			entry.frames.set(characterId, (entry.frames.get(characterId) ?? 0) + end - start + 1);
-			entry.spans.push({ start, end, track, F: decoded.frameCount });
+			entry.spans.push({ start, end, track, F: decoded.frameCount, characterId });
 		}
 	}
 	const out = new Map();
@@ -70,14 +70,28 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 		const rest = restOf(rows.get(id)), pos = new Float32Array(totalFrames * 3), quat = new Float32Array(totalFrames * 4);
 		const shown = spans.some(s => s.track.vis), vis = shown ? new Uint8Array(totalFrames).fill(1) : null;
 		const held = spans.some(s => s.track.hand), hand = held ? new Uint8Array(totalFrames) : null;
+		const holder = held ? new Uint8Array(totalFrames) : null, holders = [], holderSlot = new Map();
 		for (let f = 0; f < totalFrames; f++) { pos.set(rest.pos, f * 3); quat.set(rest.quat, f * 4); }
-		for (const { start, end, track, F } of spans) for (let f = start; f <= end; f++) {
+		for (const { start, end, track, F, characterId } of spans.slice().sort((a, b) => a.start - b.start)) for (let f = start; f <= end; f++) {
 			const src = Math.min(F - 1, f - start);
 			if (track.pos) { pos.set(track.pos.subarray(src * 3, src * 3 + 3), f * 3); quat.set(track.quat.subarray(src * 4, src * 4 + 4), f * 4); }
 			if (vis && track.vis) vis[f] = track.vis[src];
-			if (hand && track.hand) hand[f] = track.hand[src];
+			if (hand) {
+				const bits = track.hand ? track.hand[src] : 0;
+				const cid = !bits ? null : track.holder ? (track.holder[src] > 0 ? track.holders?.[track.holder[src] - 1] ?? null : null) : characterId;
+				if (bits && cid) {
+					let slot = holderSlot.get(cid);
+					if (!slot) { holders.push(cid); slot = holders.length; holderSlot.set(cid, slot); }
+					hand[f] = bits;
+					holder[f] = slot;
+				} else {
+					hand[f] = 0;
+					holder[f] = 0;
+				}
+			}
 		}
-		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}) };
+		const multi = Boolean(held && holders.some(cid => cid !== owner));
+		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}), ...(multi ? { holders, holder } : {}) };
 	}
 	return out;
 }
