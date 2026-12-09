@@ -3,8 +3,9 @@
 // Every segment keeps its exact frame count, so the voice stays on its words whatever the effects do.
 import { effectFilters } from "./fx-filters.mjs";
 import { compileFinish, FINISH_DEFAULT, FX_TYPES } from "./fx-spec.mjs";
-import { GRADE_LOOKS } from "./fx-grades.mjs";
-import { overlayChains } from "./overlay-composite.mjs";
+import { baseGradeFilter, GRADE_LOOKS } from "./fx-grades.mjs";
+import { isGraphicSegment, overlayChains } from "./overlay-composite.mjs";
+import { BT709_ENCODE_ARGS, BT709_VF } from "./bt709.mjs";
 
 // A segment's look. An older plan's look "vignette" (it darkened the picture by a third) is not one any more: no filter.
 const LOOK_FILTERS = Object.freeze({
@@ -55,11 +56,17 @@ export function buildSegmentFilters(seg, timeline, { width, height, fps }) {
 	const { items, grades, D } = segmentItems(seg, timeline, fps);
 	const fxf = effectFilters(items.concat(grades.filter((g) => g.look?.jitter > 0).map((g) => ({ type: "jitter", a: g.a, b: g.b, strength: g.look.jitter }))), { width, height, fps, durationSec: D, frames: seg.durationFrames });
 	vf.push(...fxf.time);
-	if (seg.look && Object.hasOwn(LOOK_FILTERS, seg.look)) vf.push(LOOK_FILTERS[seg.look]);
+	const hasLook = Boolean(seg.look && Object.hasOwn(LOOK_FILTERS, seg.look));
+	if (hasLook) vf.push(LOOK_FILTERS[seg.look]);
 	for (const g of grades) {
 		if (g.look) vf.push(...g.look.filters(g.a < 0.001 && g.b > D - 0.001 ? "" : `:enable='between(t,${q(g.a)},${q(g.b)})'`));
 	}
-	vf.push(...fxf.cam, ...fxf.color, ...fxf.post);
+	const finish = finishOf(timeline);
+	if (!isGraphicSegment(seg) && !hasLook && !grades.length && finish?.grade > 0) {
+		const base = baseGradeFilter(finish.grade);
+		if (base) vf.push(base);
+	}
+	vf.push(...fxf.cam, ...fxf.color, ...fxf.post, BT709_VF);
 	return vf.join(",");
 }
 
@@ -77,8 +84,8 @@ export const finishOf = (timeline) => (timeline.finish === undefined ? FINISH_DE
 export function joinPass(timeline, { width, height, fps, durationSec, subtitlesFile = null, overlays = null }) {
 	const finish = finishOf(timeline);
 	if (!(finish?.grain > 0) && !subtitlesFile && !overlays) return { input: [], output: ["-c:v", "copy"] };
-	const encode = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"];
-	const tail = subtitlesFile ? assFilter(subtitlesFile) : "null";
+	const encode = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS];
+	const tail = subtitlesFile ? `${assFilter(subtitlesFile)},${BT709_VF}` : BT709_VF;
 	if (!(finish?.grain > 0) && !overlays) return { input: [], output: ["-vf", tail, ...encode] };
 	// the 3D picture takes the grain, the on-screen layer lies over it untouched, the captions last
 	const input = [], graph = ["[0:v]format=yuv420p[f0]"];

@@ -26,13 +26,14 @@ export function videoRenderTools({ tool, text }) {
 					scale: z.number().min(0.25).max(1).optional().describe("Resolution scale vs full aspect (default 1.0)"),
 					force: z.boolean().optional(),
 					mock: z.boolean().optional(),
+					occlusion: z.boolean().optional().describe("Opt-in contact occlusion (toonVideo look, default false)"),
 					studioUrl: z.string().url().optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shots, scale, force, mock, studioUrl, rootDir }) => {
+			async ({ slug, shots, scale, force, mock, occlusion, studioUrl, rootDir }) => {
 				try {
-					const res = await renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true, studioUrl: studioUrl ?? null });
+					const res = await renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true, occlusion: occlusion ?? null, studioUrl: studioUrl ?? null });
 					return text(JSON.stringify(res, null, 2));
 				} catch (error) { return errResult("video_render_clips", error); }
 			},

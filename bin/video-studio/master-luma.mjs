@@ -4,6 +4,7 @@
 // them. It never fails the master: a measure that cannot be taken is written as such in the report.
 import { execFileSync } from "node:child_process";
 import { DARK_LUMA } from "./exposure.mjs";
+import { finalColor } from "./color-fade.mjs";
 import { isGraphicSegment } from "./overlay-composite.mjs";
 
 const SIDE = 48; // each frame is reduced to SIDE x SIDE, as exposure.mjs does
@@ -39,7 +40,7 @@ export function lumaWarning(light) {
 	const named = light.dark.map((s) => `${s.shot} à ${comma(s.sec)} s (${s.luma}/255${s.grades.length ? `, étalonnage ${s.grades.map((g) => `${g.look} ${comma(g.strength)}`).join(" + ")}` : ""}${s.deliberate ? ", sombre par choix : peut-être voulu" : ""})`);
 	const chosen = light.dark.some((s) => s.deliberate) ? " Un plan sous night ou noir est sombre par choix : s'il l'est comme tu le voulais, laisse-le." : "";
 	const many = light.dark.length > 1;
-	return `Attention : dans la vidéo finale, ${many ? `${light.dark.length} plans sont trop sombres` : "un plan est trop sombre"} (luminosité moyenne sous ${DARK_LUMA}/255) : ${named.join(", ")}. Si ${many ? "leurs images du Studio étaient claires (video_check_shots ne les signalait pas)" : "ses images du Studio étaient claires (video_check_shots ne le signalait pas)"}, la cause est un effet du master : un étalonnage (night, dread, noir…) ; baisse sa force ou retire-le dans video_plan grades, puis refais video_master. Sinon, éclaire le décor (stage.lighting.exposure 1,2 à 1,4, ambient 0,7 à 0,9), refais video_render_clips puis video_master.${chosen}`;
+	return `Attention : dans la vidéo finale, ${many ? `${light.dark.length} plans sont trop sombres` : "un plan est trop sombre"} (luminosité moyenne sous ${DARK_LUMA}/255) : ${named.join(", ")}. Si ${many ? "leurs images du Studio étaient claires (video_check_shots ne les signalait pas)" : "ses images du Studio étaient claires (video_check_shots ne le signalait pas)"}, la cause est un effet du master : un étalonnage (night, dread, noir…) ; baisse sa force ou retire-le dans video_plan grades, puis refais video_master. Sinon, éclaire le décor (stage.lighting.exposure 1,2 à 1,4, ambient 0,4 à 0,5), refais video_render_clips puis video_master.${chosen}`;
 }
 
 /**
@@ -47,7 +48,7 @@ export function lumaWarning(light) {
  * shots: [{ id, shot, sec, luma }], dark: [{ ..., grades, deliberate }] } or { measured: false, note: "non mesuré : <why>" }.
  * measure(file, frames) -> number[] (default: framesLuma).
  */
-export function finalLight(file, timeline, { measure = framesLuma } = {}) {
+export function finalLight(file, timeline, { measure = framesLuma, measureColor = null } = {}) {
 	let finalLuma;
 	try {
 		const marks = middleFrames(timeline), lumas = marks.length ? measure(file, marks.map((m) => m.frame)) : [];
@@ -63,5 +64,8 @@ export function finalLight(file, timeline, { measure = framesLuma } = {}) {
 		finalLuma = { measured: false, note: `non mesuré : ${String(error?.message ?? error).split("\n")[0].slice(0, 300)}` };
 	}
 	const warning = lumaWarning(finalLuma);
-	return { finalLuma, ...(warning ? { lumaWarning: warning } : {}) };
+	const color = measure === framesLuma || measureColor
+		? finalColor(file, timeline, measureColor ? { measure: measureColor } : {})
+		: {};
+	return { finalLuma, ...(warning ? { lumaWarning: warning } : {}), ...color };
 }

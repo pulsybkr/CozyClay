@@ -19,17 +19,17 @@ const SIZE = { width: 1080, height: 1920, fps: 24, durationSec: 4 };
 const joined = (finish) => joinPass({ finish }, SIZE).output.join(" ");
 
 // 1. The finish: grain, never a vignette (the default, an older plan's { grain, vignette }, a vignette alone)
-assert.deepEqual(compileFinish(undefined), { grain: 0.5 });
-assert.deepEqual(compileFinish({ grain: 0.35, vignette: 0.4 }), { grain: 0.35 }, "an older plan: valid, its vignette ignored");
-assert.deepEqual(compileFinish({ vignette: 1 }), { grain: 0.5 });
-assert.deepEqual(compileFinish({ grain: 0.2, lift: false }), { grain: 0.2, lift: false });
+assert.deepEqual(compileFinish(undefined), { grain: 0.5, grade: 1 });
+assert.deepEqual(compileFinish({ grain: 0.35, vignette: 0.4 }), { grain: 0.35, grade: 1 }, "an older plan: valid, its vignette ignored");
+assert.deepEqual(compileFinish({ vignette: 1 }), { grain: 0.5, grade: 1 });
+assert.deepEqual(compileFinish({ grain: 0.2, lift: false }), { grain: 0.2, grade: 1, lift: false });
 assert.equal(compileFinish(false), null);
 for (const [label, finish] of [["default", compileFinish(undefined)], ["older plan", compileFinish({ grain: 0.35, vignette: 0.4 })], ["older timeline.json", { grain: 0.35, vignette: 0.4 }], ["vignette alone", compileFinish({ vignette: 1 })]]) {
 	assert.doesNotMatch(joined(finish), /vignette/, `${label}: no vignette`);
 	assert.match(joined(finish), /blend=all_mode=softlight/, `${label}: the grain stays`);
 }
 assert.doesNotMatch(joinPass({}, SIZE).output.join(" "), /vignette/, "no finish in the timeline: the default, no vignette");
-assert.deepEqual(finishOf({ finish: { grain: 0.35, vignette: 0.4 } }), { grain: 0.35 }, "a timeline.json planned before reads without its vignette");
+assert.deepEqual(finishOf({ finish: { grain: 0.35, vignette: 0.4 } }), { grain: 0.35, grade: 1 }, "a timeline.json planned before reads without its vignette");
 assert.deepEqual(joinPass({ finish: null }, SIZE).output, ["-c:v", "copy"], "finish false: nothing drawn");
 assert.deepEqual(joinPass({ finish: { grain: 0, vignette: 0.8 } }, SIZE).output, ["-c:v", "copy"], "no grain: nothing left to draw");
 
@@ -128,7 +128,7 @@ if (spawnSync("ffmpeg", ["-version"]).status !== 0) {
 		for (const [shot, color] of [["S1", "0x141414"], ["S2", "0xB4B4B4"]]) execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=108x192:r=24:d=12`, "-pix_fmt", "yuv420p", join(paths.clipsDir, `${shot}.mp4`)]);
 		const mastered = masterEpisode({ slug, rootDir: tmpRoot, subtitles: false });
 		assert.equal(mastered.ok, true);
-		assert.deepEqual(mastered.finish, { grain: 0, lift: false });
+		assert.deepEqual(mastered.finish, { grain: 0, grade: 1, lift: false });
 		assert.deepEqual(mastered.finalLuma.dark.map((s) => s.shot), ["S1"], `dark: ${JSON.stringify(mastered.finalLuma)}`);
 		assert.ok(mastered.finalLuma.shots.find((s) => s.shot === "S2").luma > 150);
 		assert.match(mastered.lumaWarning, /^Attention : dans la vidéo finale, un plan est trop sombre .*S1 à /);

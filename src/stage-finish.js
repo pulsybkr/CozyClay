@@ -21,17 +21,20 @@ import { applySurfaceLook } from "./stage-finish-surface.js";
 // owner approved first (2026-11-16); seeing it in the Studio, the owner picked half of it, for the exports too.
 const LINE_WIDTH = 0.5;
 
+const TOON_BASE = {
+	tone: THREE.NeutralToneMapping, exposure: 1.3,
+	surface: { bands: { level: 0.75, fill: 2.2, pool: 0.6, poolAt: 0.5, poolSoft: 0.35, reach: 8 } },
+	// own: how far an object's own line spreads, in kernel widths (1: as wide as a crease)
+	line: { color: "#0a0a0c", amount: 1, width: LINE_WIDTH, crease: 1, own: 1 },
+	saturation: 1.1,
+};
+
 // tone: three's curve for the draw; exposure: a multiplier on the stage's own (Neutral lacks the 1/0.6 that three's ACES
 // applies); occlusion false: no soft contact darkening (stage-occlusion.js), a ramp the flat look has no place for.
 export const FINISH_LOOKS = Object.freeze({
-	toon: Object.freeze({
-		tone: THREE.NeutralToneMapping, exposure: 1.3,
-		surface: { bands: { level: 0.75, fill: 2.2, pool: 0.6, poolAt: 0.5, poolSoft: 0.35, reach: 8 } },
-		// own: how far an object's own line spreads, in kernel widths (1: as wide as a crease)
-		line: { color: "#0a0a0c", amount: 1, width: LINE_WIDTH, crease: 1, own: 1 },
-		occlusion: false,
-		saturation: 1.1,
-	}),
+	toon: Object.freeze({ ...TOON_BASE, occlusion: false }),
+	// Video Studio opt-in look (never the editor's default): enables soft contact occlusion under the toon look.
+	toonVideo: Object.freeze({ ...TOON_BASE, occlusion: true }),
 });
 
 const VERTEX = "varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }";

@@ -45,15 +45,15 @@ export function stillOutput(aspect, scale = 0.5) {
  * With the default sample, a shot whose action has a measurable contact (the hand on its object: action-view.mjs) is
  * drawn at that contact, so the check judges the action done rather than the approach.
  */
-export function stillTarget({ scene, shotRow, shot = null, output, sample = STILL_SAMPLE, mock = false }) {
+export function stillTarget({ scene, shotRow, shot = null, output, sample = STILL_SAMPLE, mock = false, occlusion = false }) {
 	const startF = shotRow?.startFrame ?? 0;
 	const endF = shotRow?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
 	const moment = sample === STILL_SAMPLE && shot && shotRow ? actionMoment(scene, shot, shotRow) : null;
 	const frame = moment ?? Math.round(startF + (endF - startF) * sample);
-	return { frame, hash: shotHash(scene, shotRow, output, frame, mock) };
+	return { frame, hash: shotHash(scene, shotRow, output, frame, mock, occlusion) };
 }
 
-function shotHash(scene, shotRow, output, frame, mock) {
+function shotHash(scene, shotRow, output, frame, mock, occlusion = false) {
 	return createHash("sha256").update(JSON.stringify({
 		objects: scene.objects ?? [],
 		stage: scene.stage ?? {},
@@ -61,8 +61,15 @@ function shotHash(scene, shotRow, output, frame, mock) {
 		frame,
 		output,
 		mock,
+		...(occlusion ? { occlusion: true } : {}),
 	})).digest("hex").slice(0, 16);
 }
+
+const resolveOcclusion = (asked, episode, env = process.env) => (
+	typeof asked === "boolean" ? asked
+		: typeof episode?.occlusion === "boolean" ? episode.occlusion
+			: env.COZYCLAY_VIDEO_OCCLUSION === "1"
+);
 
 function renderMockStill({ outPath, width, height, shot }) {
 	const framingLabel = [shot.size, shot.view, shot.move].filter(Boolean).join(" / ") || "default";
@@ -81,9 +88,11 @@ export async function renderEpisodeStills({
 	sample = STILL_SAMPLE,
 	force = false,
 	mock = false,
+	occlusion = null,
 	studioUrl = null,
 } = {}) {
-	const { paths } = readEpisode(slug, { rootDir });
+	const { episode, paths } = readEpisode(slug, { rootDir });
+	const useOcclusion = resolveOcclusion(occlusion, episode);
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
 	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });
@@ -114,7 +123,7 @@ export async function renderEpisodeStills({
 		const scene = sceneBySet.get(shot.set) ?? sceneBySet.get(`set-${shot.set}`) ?? sceneBySet.get(String(shot.set).toLowerCase()) ?? scenes[0];
 		if (!scene) throw new Error(`No CozyClay scene found for set "${shot.set}" (shot ${shot.id}).`);
 		const shotRow = (scene.shotDocument?.shots ?? []).find((s) => s.id === shot.id) ?? null;
-		const { frame, hash } = stillTarget({ scene, shotRow, shot, output, sample: sampleT, mock });
+		const { frame, hash } = stillTarget({ scene, shotRow, shot, output, sample: sampleT, mock, occlusion: useOcclusion });
 		const outPath = join(paths.stillsDir, `${shot.id}.png`);
 		const cached = !force && existsSync(outPath) && manifest.shots?.[shot.id]?.hash === hash;
 		tasks.push({ shot, scene, shotRow, frame, hash, outPath, cached });
@@ -130,6 +139,7 @@ export async function renderEpisodeStills({
 		const studio = await openHeadlessStudio({ studioUrl });
 		try {
 			await studio.openProject(projectRaw);
+			if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
 			let activeSceneId = null;
 			for (const task of toRender) {
 				if (activeSceneId !== task.scene.id) {
@@ -139,7 +149,7 @@ export async function renderEpisodeStills({
 				await studio.scrub(task.frame);
 				const png = await studio.captureFraming(await shotFraming(studio, task.shotRow, task.frame), output);
 				writeFileSync(task.outPath, png);
-				manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "cozyclay-headless" };
+				manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "cozyclay-headless", ...(useOcclusion ? { occlusion: true } : {}) };
 			}
 		} finally {
 			await studio.close();

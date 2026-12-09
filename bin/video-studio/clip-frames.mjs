@@ -97,13 +97,18 @@ export async function shotFraming(studio, shotRow, frame) {
 	return placedByStudio(shotRow) ? studio.evaluate(STUDIO_CAMERA) : sampleFraming(shotRow, frame);
 }
 
+// Inlined BT.709 matrix and stream tags (mirrors bt709.mjs) so this file stays node-builtins-only for Modal workers.
+const BT709_VF = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv";
+const BT709_ENCODE_ARGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
+
 function encodePngSequence(framesDir, outMp4, fps) {
 	execFileSync("ffmpeg", [
 		"-y", "-v", "error",
 		"-framerate", String(fps),
 		"-i", join(framesDir, "f_%05d.png"),
+		"-vf", BT709_VF,
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-		"-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		"-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS, "-movflags", "+faststart",
 		outMp4,
 	], { stdio: "pipe" });
 }

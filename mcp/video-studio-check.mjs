@@ -46,7 +46,7 @@ async function checkSet({ entry, paths, manifest, slug, decor, timeline, assets 
 	for (const { shot, row } of entry.shots) {
 		const file = join(paths.stillsDir, `${shot.id}.png`);
 		states[shot.id] = stillState({ scene: entry.scene, row, shot, entry: manifest.shots?.[shot.id], exists: existsSync(file) });
-		if (states[shot.id] === "fresh") frames.push(frameOf(shot, readFileSync(file)));
+		if (states[shot.id] === "fresh") frames.push(frameOf(shot, readFileSync(file), timeline));
 	}
 	const stills = stillLines({ slug, scene: entry.scene, states });
 	const verdict = await checkFrames(frames, { decor, open: entry.open, look: figureLook(entry.scene) });

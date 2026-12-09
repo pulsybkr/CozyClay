@@ -101,7 +101,7 @@ const resolve = (entries, extra = {}) => resolveOverlays(entries, words, { ...ct
 
 // 3. the master: plan with a pure-graphics shot and overlays, mock clips (+ mock overlay stream), composite and mix
 const tmpRoot = mkdtempSync(join(tmpdir(), "cozyclay-p10-"));
-const mean = (file, t) => execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", file, "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer" });
+const mean = (file, t) => execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", file, "-frames:v", "1", "-vf", "format=rgb24,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer" });
 try {
 	createEpisode({ rootDir: tmpRoot, slug: "p10-overlays", title: "Surcouche", lang: "fr", aspect: "16:9", script: ["Imagine un monde sans énergie.", "Mais soudain tout repart dans un grand bruit.", "Voici comment ça marche vraiment."] });
 	await generateEpisodeVoice({ slug: "p10-overlays", rootDir: tmpRoot, mock: true });

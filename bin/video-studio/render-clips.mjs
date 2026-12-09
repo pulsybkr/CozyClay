@@ -13,6 +13,7 @@ import { holdRestPoses } from "./hold-pose.mjs";
 import { remoteRender, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
 import { restorePlannedMoves } from "./move-restore.mjs";
+import { BT709_ENCODE_ARGS, BT709_VF } from "./bt709.mjs";
 import { phaseJournal } from "../agent/video-journal.mjs";
 
 // a set's objects and stage serialized once, not once per shot (a long episode has hundreds of shots over a few dozen scenes)
@@ -28,7 +29,7 @@ const sceneBase = (scene) => {
 // 5 = bounded skinned hair chains plus hand IK, held props, hand poses, and forearm twist cleanup.
 export const CLIP_RENDER_VERSION = 5;
 
-export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION) {
+export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION, occlusion = false) {
 	return createHash("sha256").update(JSON.stringify({
 		version,
 		scene: sceneBase(scene),
@@ -38,8 +39,15 @@ export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDE
 		output,
 		fps,
 		mock,
+		...(occlusion ? { occlusion: true } : {}),
 	})).digest("hex").slice(0, 16);
 }
+
+const resolveOcclusion = (asked, episode, env = process.env) => (
+	typeof asked === "boolean" ? asked
+		: typeof episode?.occlusion === "boolean" ? episode.occlusion
+			: env.COZYCLAY_VIDEO_OCCLUSION === "1"
+);
 
 // The episode journal's phases of a local render, per clip (journal.mjs): a Studio whose calls are timed as they pass
 // (the scene switch, the frame capture: scrub, camera, screenshot); the rest of a clip's time is writing its frames and
@@ -65,10 +73,10 @@ function renderMockClip(outMp4, { width, height, fps, frameCount, shotId }) {
 	execFileSync("ffmpeg", [
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", `testsrc2=size=${width}x${height}:rate=${fps}:duration=${durSec}`,
-		"-vf", `hue=h=${hue}`,
+		"-vf", `hue=h=${hue},${BT709_VF}`,
 		"-frames:v", String(frameCount),
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "22",
-		"-pix_fmt", "yuv420p",
+		"-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS,
 		outMp4,
 	], { stdio: "pipe" });
 }
@@ -81,6 +89,7 @@ export async function renderEpisodeClips({
 	resolution = null,
 	force = false,
 	mock = false,
+	occlusion = null,
 	studioUrl = null,
 	journal = null,
 	openStudio = openHeadlessStudio,
@@ -90,7 +99,8 @@ export async function renderEpisodeClips({
 	// openStudio, onModal: the headless Studio and the cloud render (a test gives its own)
 	let mark = Date.now();
 	const lap = () => { const at = Date.now(), ms = at - mark; mark = at; return ms; };
-	const { paths } = readEpisode(slug, { rootDir });
+	const { episode, paths } = readEpisode(slug, { rootDir });
+	const useOcclusion = resolveOcclusion(occlusion, episode);
 	const phase = phaseJournal({ rootDir, slug: paths.slug, tool: "video_render_clips", surface: journal?.surface });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
@@ -131,7 +141,7 @@ export async function renderEpisodeClips({
 		const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
 		const endF = Math.max(startF, Math.round(shotRow.endFrame ?? (startF + (shot.neededFrames || 24) - 1)));
 		const frameCount = endF - startF + 1;
-		const hash = clipHash(scene, shotRow, output, fps, mock);
+		const hash = clipHash(scene, shotRow, output, fps, mock, CLIP_RENDER_VERSION, useOcclusion);
 		const outMp4 = join(paths.clipsDir, `${shot.id}.mp4`);
 		const cached = !force && existsSync(outMp4) && manifest.clips?.[shot.id]?.hash === hash;
 		tasks.push({ shot, scene, shotRow, startF, endF, frameCount, hash, outMp4, cached });
@@ -152,11 +162,11 @@ export async function renderEpisodeClips({
 	} else if (toRender.length) {
 		const captureOut = size === 1 ? null : output;
 		const clipTasks = toRender.map((task) => ({ ...task, id: task.shot.id, sceneId: task.scene.id }));
-		const made = (provider) => (task) => { manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider }; saveManifest(); };
+		const made = (provider) => (task) => { manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider, ...(useOcclusion ? { occlusion: true } : {}) }; saveManifest(); };
 		let local = clipTasks;
 		if (remoteRender()) {
 			// cloud GPUs first (render-remote.mjs); what they could not make is drawn here
-			remote = await onModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut });
+			remote = await onModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut, occlusion: useOcclusion });
 			phase("rendu Modal (envoi du projet, rendu sur GPU, retour des clips)", lap());
 			// each share as the GPU worker reported it (modal_render.py SHARE lines): its render, and its whole run there; inside the
 			// Modal run above and in parallel, so the report shows them and never adds them up (journal-report.mjs, "GPU : ")
@@ -174,6 +184,7 @@ export async function renderEpisodeClips({
 			mkdirSync(scratch, { recursive: true });
 			try {
 				await studio.openProject(projectRaw);
+				if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
 				phase("ouverture du Studio headless et du projet", lap());
 				const spent = { switch: 0, capture: 0 };
 				const onClip = (task) => {
@@ -210,6 +221,7 @@ export async function renderEpisodeClips({
 		width: output.width,
 		height: output.height,
 		fps,
+		...(useOcclusion ? { occlusion: true } : {}),
 		rendered: toRender.length,
 		...(remote ? { remote: { ok: remote.ok, failed: remote.failed, shares: remote.shares, ...(remote.error ? { error: remote.error } : {}) } } : {}),
 		cached: tasks.length - toRender.length,

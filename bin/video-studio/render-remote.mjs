@@ -47,7 +47,7 @@ function runModal(args, env) {
  * renderOnModal({ projectFile, tasks: [{ id, sceneId, shotRow, startF, frameCount, outMp4 }], fps, captureOut })
  * -> { ok, done: [ids], failed: [ids], shares: [lines], error? }. run: the modal runner (a test gives its own).
  */
-export async function renderOnModal({ projectFile, tasks, fps, captureOut = null, env = process.env, run = runModal }) {
+export async function renderOnModal({ projectFile, tasks, fps, captureOut = null, occlusion = false, env = process.env, run = runModal }) {
 	const shares = planShares(tasks, Number(env.COZYCLAY_MODAL_FRAMES) || 240);
 	const dir = mkdtempSync(join(tmpdir(), "cozyclay-modal-"));
 	try {
@@ -55,7 +55,7 @@ export async function renderOnModal({ projectFile, tasks, fps, captureOut = null
 		writeFileSync(job, JSON.stringify({
 			project: projectFile,
 			gpu: env.COZYCLAY_MODAL_GPU || "T4",
-			shares: shares.map((share) => ({ fps, captureOut, tasks: share.map(({ id, sceneId, shotRow, startF, frameCount }) => ({ id, sceneId, shotRow: { cameraKeys: shotRow?.cameraKeys ?? [], ...(shotRow?.camera ? { camera: shotRow.camera } : {}) }, startF, frameCount })) })),
+			shares: shares.map((share) => ({ fps, captureOut, ...(occlusion ? { occlusion: true } : {}), tasks: share.map(({ id, sceneId, shotRow, startF, frameCount }) => ({ id, sceneId, shotRow: { cameraKeys: shotRow?.cameraKeys ?? [], ...(shotRow?.camera ? { camera: shotRow.camera } : {}) }, startF, frameCount })) })),
 			files: Object.fromEntries(tasks.map((task) => [task.id, task.outMp4])),
 		}));
 		const { code, out, err } = await run(["--mode", "clips", "--job", job], env);

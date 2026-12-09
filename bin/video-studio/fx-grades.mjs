@@ -12,15 +12,21 @@ function sepia(s, en) {
 	return `colorchannelmixer=${cells.join(":")}${en}`;
 }
 
+/** Default master colour grade for ungraded 3D segments: slight saturation and contrast lift, no vignette. */
+export function baseGradeFilter(strength = 1) {
+	const s = Math.min(1, Math.max(0, Number(strength) || 0));
+	return s > 0 ? `eq=saturation=${mix(1, 1.22, s)}:contrast=${mix(1, 1.06, s)}` : null;
+}
+
 export const GRADE_LOOKS = Object.freeze({
 	// a power: drained, hard, cold in the shadows, and the picture shivers
-	power: (s) => ({ jitter: f2(3 * s), filters: (en) => [`eq=saturation=${mix(1, 0.55, s)}:contrast=${mix(1, 1.14, s)}:brightness=${mix(0, -0.02, s)}${en}`, `colorbalance=bs=${mix(0, 0.1, s)}:bm=${mix(0, 0.06, s)}:rs=${mix(0, -0.04, s)}${en}`] }),
+	power: (s) => ({ jitter: f2(3 * s), filters: (en) => [`eq=saturation=${mix(1, 0.68, s)}:contrast=${mix(1, 1.14, s)}:brightness=${mix(0, -0.02, s)}${en}`, `colorbalance=bs=${mix(0, 0.1, s)}:bm=${mix(0, 0.06, s)}:rs=${mix(0, -0.04, s)}${en}`] }),
 	// the turn: red in the lights, teal in the shadows
 	turn: (s) => ({ jitter: 0, filters: (en) => [`colorbalance=rs=${mix(0, -0.1, s)}:bs=${mix(0, 0.12, s)}:rh=${mix(0, 0.16, s)}:bh=${mix(0, -0.1, s)}:gh=${mix(0, -0.03, s)}${en}`, `eq=contrast=${mix(1, 1.12, s)}:saturation=${mix(1, 1.12, s)}${en}`] }),
 	night: (s) => ({ jitter: 0, filters: (en) => [`eq=brightness=${mix(0, -0.09, s)}:contrast=${mix(1, 1.05, s)}:saturation=${mix(1, 0.75, s)}${en}`, `colorbalance=bs=${mix(0, 0.14, s)}:bm=${mix(0, 0.1, s)}:rs=${mix(0, -0.07, s)}:rm=${mix(0, -0.04, s)}${en}`] }),
 	// a memory: sepia, soft, and the only look that darkens the edges, lightly (none at strength 0, about -14 % of the light at 1)
 	flashback: (s) => ({ jitter: 0, filters: (en) => [sepia(s, en), `eq=contrast=${mix(1, 0.94, s)}:brightness=${mix(0, 0.03, s)}${en}`, ...(s > 0 ? [`vignette=angle=${mix(0, FLASHBACK_EDGE, s)}${en}`] : [])] }),
-	dread: (s) => ({ jitter: f2(1.2 * s), filters: (en) => [`eq=saturation=${mix(1, 0.4, s)}:contrast=${mix(1, 1.12, s)}:brightness=${mix(0, -0.05, s)}${en}`, `colorbalance=gm=${mix(0, 0.06, s)}:bm=${mix(0, 0.03, s)}${en}`] }),
+	dread: (s) => ({ jitter: f2(1.2 * s), filters: (en) => [`eq=saturation=${mix(1, 0.58, s)}:contrast=${mix(1, 1.12, s)}:brightness=${mix(0, -0.05, s)}${en}`, `colorbalance=gm=${mix(0, 0.06, s)}:bm=${mix(0, 0.03, s)}${en}`] }),
 	warm: (s) => ({ jitter: 0, filters: (en) => [`colorbalance=rs=${mix(0, 0.08, s)}:rm=${mix(0, 0.06, s)}:bs=${mix(0, -0.08, s)}:bm=${mix(0, -0.05, s)}${en}`, `eq=saturation=${mix(1, 1.12, s)}${en}`] }),
 	cold: (s) => ({ jitter: 0, filters: (en) => [`colorbalance=rs=${mix(0, -0.08, s)}:rm=${mix(0, -0.05, s)}:bs=${mix(0, 0.1, s)}:bm=${mix(0, 0.06, s)}${en}`, `eq=saturation=${mix(1, 0.9, s)}${en}`] }),
 	noir: (s) => ({ jitter: 0, filters: (en) => [`eq=saturation=${mix(1, 0, s)}:contrast=${mix(1, 1.22, s)}:brightness=${mix(0, -0.03, s)}${en}`] }),

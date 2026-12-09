@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
+import { BT709_ENCODE_ARGS } from "./bt709.mjs";
 import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames } from "./overlay-composite.mjs";
 import { shotLifts } from "./exposure-lift.mjs";
 import { finalLight } from "./master-luma.mjs";
@@ -167,7 +168,7 @@ export function masterEpisode({
 			execFileSync("ffmpeg", [
 				"-y", "-v", "error", ...(isGraphicSegment(seg) ? graphicSegmentInput(seg, { width, height, fps }) : ["-i", clipPath]),
 				"-vf", vf,
-				"-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+				"-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS,
 				outSeg,
 			], { stdio: "pipe" });
 			segFiles.push(outSeg);

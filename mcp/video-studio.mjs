@@ -109,7 +109,7 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Compile word-cued episode timeline and shotlist",
 				description:
-					"Optionally update sets, shots, edit cues, fx, transitions, grades, finish (the film grain: false for none, or { grain: 0..1 }) or overlays in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups; shots[].props: [\"phone\"] = the props the action's hand takes or carries, short names the set must hold), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
+					"Optionally update sets, shots, edit cues, fx, transitions, grades, finish (film grain + default base grade eq saturation 1.22 / contrast 1.06, no vignette: false for none, or { grain: 0..1, grade: 0..1|false }) or overlays in episodes/<slug>/episode.json (a shot may be kind \"broll\" or \"insert\" with a focus instead of a subject: places, exteriors, cutaways, object close-ups; shots[].props: [\"phone\"] = the props the action's hand takes or carries, short names the set must hold), then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					sets: z.record(z.string(), z.unknown()).optional(),
@@ -194,13 +194,14 @@ export function videoStudioTools({ tool, text }) {
 					sample: z.number().min(0).max(1).optional().describe("Normalized frame position inside each shot (default 0.35)"),
 					force: z.boolean().optional(),
 					mock: z.boolean().optional(),
+					occlusion: z.boolean().optional().describe("Opt-in contact occlusion (toonVideo look, default false)"),
 					studioUrl: z.string().url().optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shots, scale, sample, force, mock, studioUrl, rootDir }) => {
+			async ({ slug, shots, scale, sample, force, mock, occlusion, studioUrl, rootDir }) => {
 				try {
-					const res = await renderEpisodeStills({ slug, rootDir, shots: shots ?? null, scale: scale ?? 0.5, sample: sample ?? 0.35, force: force === true, mock: mock === true, studioUrl: studioUrl ?? null });
+					const res = await renderEpisodeStills({ slug, rootDir, shots: shots ?? null, scale: scale ?? 0.5, sample: sample ?? 0.35, force: force === true, mock: mock === true, occlusion: occlusion ?? null, studioUrl: studioUrl ?? null });
 					return text(JSON.stringify(res, null, 2));
 				} catch (error) { return errResult("video_stills", error); }
 			},

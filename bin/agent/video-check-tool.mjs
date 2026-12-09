@@ -15,6 +15,7 @@ import { SIZE_ORDER, checkFrames, figureLook, frameOf, judgedState, widestOf } f
 import { normalizeSizeKey } from "../video-studio/framing.mjs";
 import { declaredOpenAir, isOpenAir } from "../video-studio/open-air.mjs";
 import { exposureIssues } from "../video-studio/exposure.mjs";
+import { colorFadeIssues } from "../video-studio/color-fade.mjs";
 import { faceViewIssues } from "../video-studio/face-view.mjs";
 import { actionViewIssues } from "../video-studio/action-view.mjs";
 import { propIssues } from "../video-studio/action-props.mjs";
@@ -44,9 +45,9 @@ function toStillSize(png, { width, height }) {
 }
 
 /** The decor check: the set's widest shots captured, the wide ones judged for how furnished the place looks (build step); brightness on all of them. */
-async function checkDecor({ scene, rows, planned, output, capture, paths, open, props }) {
+async function checkDecor({ scene, rows, planned, output, capture, paths, open, props, timeline }) {
 	const frames = [];
-	for (const row of widestOf(rows, (r) => planned.get(r.id)?.size)) frames.push(frameOf(planned.get(row.id), await capture(stillTarget({ scene, shotRow: row, shot: planned.get(row.id), output }).frame)));
+	for (const row of widestOf(rows, (r) => planned.get(r.id)?.size)) frames.push(frameOf(planned.get(row.id), await capture(stillTarget({ scene, shotRow: row, shot: planned.get(row.id), output }).frame), timeline));
 	const verdict = await checkFrames(frames, { decor: true, open, look: figureLook(scene) });
 	const { judged, unjudged, verdicts, fix, notes } = verdict;
 	fix.push(...props);
@@ -96,7 +97,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			const open = isOpenAir(scene, { open: declaredOpenAir(timeline.sets?.[String(scene.id).replace(/^set-/, "")]) });
 			const aspect = timeline?.aspect === "16:9" ? 16 / 9 : 9 / 16;
 			const room = open ? [] : roomIssues(scene, rows, { open, aspect });
-			if (decor === true) return checkDecor({ scene, rows, planned, output, capture, paths, props: [...props, ...room], open });
+			if (decor === true) return checkDecor({ scene, rows, planned, output, capture, paths, props: [...props, ...room], open, timeline });
 
 			const manifestPath = join(paths.stillsDir, "manifest.json");
 			const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : { shots: {} };
@@ -107,7 +108,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 				const png = await capture(frame);
 				writeFileSync(join(paths.stillsDir, `${row.id}.png`), png);
 				manifest.shots[row.id] = { hash, frame, width: output.width, height: output.height, provider: "live-studio" };
-				frames.push({ id: row.id, png, ...(isFocusShot(planned.get(row.id)) ? { focus: planned.get(row.id).focus || "the place" } : {}) });
+				frames.push(frameOf(planned.get(row.id), png, timeline));
 			}
 			writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
@@ -115,6 +116,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			const state = judgedState(judged);
 			const { fix, notes } = verdictIssues(judged.verdicts);
 			fix.push(...exposureIssues(frames)); // every shot's brightness, measured (no judge needed)
+			notes.push(...colorFadeIssues(frames)); // wide/medium colour fade check (noir/dread/flashback exempt)
 		// the acting character's face against the camera at the captured frame, measured on the project (no judge needed)
 		const face = faceViewIssues(scene, rows.map((row) => ({ shot: planned.get(row.id), row, frame: manifest.shots[row.id].frame })));
 		// the action done where the camera sees it, measured on the project (no judge needed): hand on drawn shapes, furniture, head in the picture

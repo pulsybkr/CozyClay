@@ -26,6 +26,7 @@ try {
 	} else {
 		if (job.requireGpu && SOFTWARE.test(webgl)) throw new Error(`software WebGL renderer (${webgl}): no GPU in this container`);
 		await studio.openProject(readFileSync(job.project, "utf8"));
+		if (job.occlusion === true) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
 		const tasks = job.tasks.map((task) => ({ ...task, outMp4: join(job.outDir, `${task.id}.mp4`) }));
 		const started = Date.now();
 		await renderClipTasks(studio, tasks, { fps: job.fps, captureOut: job.captureOut ?? null, scratch });

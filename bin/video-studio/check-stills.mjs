@@ -6,6 +6,7 @@
 import { normalizeSizeKey } from "./framing.mjs";
 import { declaredOpenAir, isOpenAir } from "./open-air.mjs";
 import { exposureIssues } from "./exposure.mjs";
+import { colorFadeIssues } from "./color-fade.mjs";
 import { isFocusShot } from "./shot-kind.mjs";
 import { judgeRichness, judgeStills, richnessIssues, unjudged, verdictIssues } from "./judge.mjs";
 import { stillTarget } from "./stills.mjs";
@@ -20,8 +21,25 @@ export function widestOf(items, sizeOf) {
 	return [...items].sort((a, b) => SIZE_ORDER.indexOf(normalizeSizeKey(sizeOf(a))) - SIZE_ORDER.indexOf(normalizeSizeKey(sizeOf(b)))).slice(0, DECOR_SHOTS);
 }
 
+function shotLooks(shot, timeline) {
+	if (!timeline) return [];
+	const segs = (timeline.segments ?? []).filter((s) => s.shot === shot.id);
+	const looks = new Set(segs.map((s) => s.look).filter(Boolean));
+	for (const g of timeline.grades ?? []) {
+		if (segs.some((s) => Math.min(g.endFrame, s.endFrame) > Math.max(g.startFrame, s.startFrame))) looks.add(g.look);
+	}
+	return [...looks];
+}
+
 /** A frame for the checks: the capture, its normalised size (the decor judge takes the wide ones only), a focus for a broll or insert shot. */
-export const frameOf = (shot, png) => ({ id: shot.id, png, size: normalizeSizeKey(shot.size), ...(!isFocusShot(shot) ? {} : { focus: shot.focus || "the place" }) });
+export function frameOf(shot, png, timeline = null) {
+	const looks = shotLooks(shot, timeline);
+	return {
+		id: shot.id, png, size: normalizeSizeKey(shot.size),
+		...(!isFocusShot(shot) ? {} : { focus: shot.focus || "the place" }),
+		...(looks.length ? { looks } : {}),
+	};
+}
 
 /** The project scene a planned shot is drawn in (as video_stills finds it: id, set-<id>, name, else the first). */
 function sceneOf(scenes, set) {
@@ -70,7 +88,7 @@ export function stillState({ scene, row, shot, entry, exists }) {
 	if (moment !== null && entry.frame !== moment) return "moment";
 	const start = row?.startFrame ?? 0, end = row?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
 	const sample = end > start ? (entry.frame - start) / (end - start) : 0;
-	const { hash } = stillTarget({ scene, shotRow: row, shot, output: { width: entry.width, height: entry.height }, sample });
+	const { hash } = stillTarget({ scene, shotRow: row, shot, output: { width: entry.width, height: entry.height }, sample, occlusion: Boolean(entry.occlusion) });
 	return hash === entry.hash ? "fresh" : "stale";
 }
 
@@ -100,17 +118,19 @@ export function judgedState(judged) {
  * not judged (a note, no fix, noWide: true); else each shot's framing. Brightness on every frame either way.
  * judge: { env, fetchImpl, pauseMs } for judge.mjs; measure: exposure.mjs's luma measure (tests).
  */
-export async function checkFrames(frames, { decor = false, open = false, look = null, judge = {}, measure } = {}) {
+export async function checkFrames(frames, { decor = false, open = false, look = null, judge = {}, measure, measureColor = null, looksOf = null } = {}) {
 	if (!frames.length) return { judged: false, unjudged: [], model: null, verdicts: {}, fix: [], notes: [], available: false, noWide: false };
 	const bright = () => exposureIssues(frames, measure ? { measure } : {}); // every picture's brightness, measured (no judge needed)
+	const fade = () => (measure && !measureColor ? [] : colorFadeIssues(frames, { ...(measureColor ? { measure: measureColor } : {}), looksOf }));
 	const wide = decor ? frames.filter((f) => WIDE_SIZES.includes(f.size)) : frames;
 	if (decor && !wide.length) {
 		const note = `décor non jugé : aucun plan large dans ce décor (plans : ${frames.map((f) => `${f.id} ${f.size}`).join(", ")}) ; un plan moyen ou rapproché montre un visage devant un mur, pas le lieu : ajoute un plan large (très large, large ou moyen-large) si le lieu doit paraître habité`;
-		return { judged: false, unjudged: [], model: null, verdicts: {}, fix: bright(), notes: [note], available: false, noWide: true };
+		return { judged: false, unjudged: [], model: null, verdicts: {}, fix: bright(), notes: [note, ...fade()], available: false, noWide: true };
 	}
 	const judged = decor ? await judgeRichness(wide, { ...judge, open, look }) : await judgeStills(wide, { ...judge, look });
 	const { fix, notes } = decor ? { fix: richnessIssues(judged.verdicts, { open }), notes: [] } : verdictIssues(judged.verdicts);
 	fix.push(...bright());
+	notes.push(...fade());
 	return { ...judgedState(judged), model: judged.model ?? null, verdicts: judged.verdicts, fix, notes, available: judged.available, noWide: false };
 }
 
