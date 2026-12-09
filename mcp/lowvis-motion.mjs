@@ -28,11 +28,12 @@ video_shot_scene gives a shot's scene: the set's objects as props, with the part
 - Hand poses: in pose, hand: { L?, R?: "open" | "relaxed" | "fist" | "point" } sets the visible figure's hand pose (default: fist while holding, relaxed when free).
 - Sit with sit {on: "<prop id>"}; add height where the seat is lower than the prop's top (a sofa drawn as one box).
 - hold, carry and place move a prop that is an object of the set; a prop added to the scene alone is not drawn.
+- An object in a hand: hold { prop, hand: "R" | "L" | "both" } (it follows the hand and settles on the visible hand), release to let go; never ride { joint: <a hand> }: its fixed place in the hand's frame turns with the wrist and the object floats off the hand (refused).
 - To carry a box or bulky prop, prefer hold { prop, hand: "both" } on its sides over carry (carry spreads the hands to the full outer bounding box, flaps included); orient a held object with aim so its front/screen faces where it should.
 - Reach the key moment (the contact, the seat, the grip) within the first third of the shot, then hold it to the end.
 - Read the answer's lines (hand off its target, inside, assist hinge, to the drawn) and fix the spec before moving on.
 - A character moved (its at, a walk, a lean) leaves the shot's camera where it was: when the answer has a camera line, call video_frame_shot { slug, shotId } to frame the camera on the whole shot (it keeps the plan's size, view and move).
-- Not installed, with what to change: a hand aimed at an object that ends more than ${HAND_MISS_MM} mm from its target, a body more than ${BODY_INSIDE_MM} mm inside a prop, a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist (without a bow asked), a moved prop the set lacks. accept: true installs it all the same: only for a case you mean.`;
+- Not installed, with what to change: a hand aimed at an object that ends more than ${HAND_MISS_MM} mm from its target, a body more than ${BODY_INSIDE_MM} mm inside a prop, a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist (without a bow asked), a moved prop the set lacks, a prop riding a hand. accept: true installs it all the same: only for a case you mean.`;
 /** The motion writer's manual for an MCP client: the Studio's, less what only its writer has, plus EPISODE. */
 const mcpManual = text => `${text
 	.replace(/\n\nTHE REQUEST\n[^\n]*/, "")
