@@ -47,6 +47,18 @@ export async function shotTakes(clip, ids, look, spec = null) {
 		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i, { spec })); return; }
 		tracks[studioId] = { ...raw, objects: Object.fromEntries(Object.entries(raw.objects ?? {}).filter(([id]) => !id.startsWith(MADE))) };
 	});
+	// installClip omits vis when all frames are 1; keep an explicit `show` so stitching turns a carried `hide` back on
+	const firstTrack = Object.values(tracks)[0];
+	if (spec && typeof spec === "object" && firstTrack) {
+		const allShown = Buffer.from(new Uint8Array(clip.frameCount).fill(1)).toString("base64");
+		for (const [propKey, acts] of Object.entries(spec)) {
+			const objId = ids?.props?.[propKey]?.id;
+			if (!objId || !Array.isArray(acts) || !acts.some(a => Array.isArray(a) && a[1] === "show")) continue;
+			if (Object.values(tracks).some(t => t.objects?.[objId]?.vis)) continue;
+			const owner = Object.values(tracks).find(t => t.objects?.[objId]) ?? firstTrack;
+			owner.objects = { ...(owner.objects ?? {}), [objId]: { ...(owner.objects?.[objId] ?? {}), vis: allShown } };
+		}
+	}
 	return { tracks, missing: [...missing] };
 }
 
@@ -143,10 +155,12 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 				}
 			}
 		}
-		// after a shot that moved it, the object stays where that shot left it: held there, in the holder's hand wherever the
-		// holder has a take (its pose relative to that hand as at the last held frame), else at its last place; before, the set's
+		// after a shot that moved or hid it, the object stays where that shot left it (visibility included): held there, in
+		// the holder's hand wherever the holder has a take (its pose relative to that hand as at the last held frame), else at
+		// its last place; before, the set's
 		let grip = null;
 		holdGaps(covered, (to, from) => {
+			if (vis) vis[to] = vis[from];
 			if (hand) { hand[to] = hand[from]; holder[to] = holder[from]; }
 			const bits = hand?.[from], cid = bits ? holders[holder[from] - 1] : null;
 			if (cid && grip?.from !== from) {

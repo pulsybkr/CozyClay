@@ -60,6 +60,7 @@ and move); a late contact or a chest bent past 45° is a note.
 Two shots in a row of one set that frame the same two characters, or a shot / reverse shot of two who answer or look at
 each other, from both sides of the line between them (180-degree rule) are a note, never a fix (crossing can be meant):
 stay on one side by varying size, view or height, or change sides through an insert, a wide shot or a camera on the line.
+A character framed in a scene shot before entering or after leaving within a visit is also a note, never a fix (B-roll and inserts are exempt): move or park the character out of frame rather than tightening the shot. Object visibility (`hide` / `show`) carries over to following shots of the same set (inserts included) until another shot names or shows the object.
 Over MCP, `video_check_shots { slug, set?, decor? }` checks the stills `video_stills` drew instead (no Studio open; a missing or stale still is an issue: run `video_stills` and check again until it passes).
 The user can also start the director from **Video Studio → Réaliser toute la vidéo** (an idea or a `:8005` ID), and
 pause/resume it; a page reloaded during a step resumes it by itself. A `:8005` ID the server does not know is refused

@@ -19,6 +19,7 @@ import { faceViewIssues } from "../video-studio/face-view.mjs";
 import { actionViewIssues } from "../video-studio/action-view.mjs";
 import { propIssues } from "../video-studio/action-props.mjs";
 import { axisIssues } from "../video-studio/axis-check.mjs";
+import { presenceIssues } from "../video-studio/presence-check.mjs";
 import { withDrawnParts } from "../video-studio/motion-shapes.mjs";
 import { openHeadlessStudio } from "../video-studio/headless-studio.mjs";
 import { measureViews, viewFillIssues } from "../video-studio/view-fill.mjs";
@@ -70,7 +71,7 @@ function writeRecord(paths, name, record) {
 export function createVideoCheckTool({ fn, rootDir, live }) {
 	return fn(
 		"video_check_shots",
-		"Check the set open in the Studio with a fast picture judge; saves the project first and returns issues as text. Default: captures each shot at its still frame (cached for video_stills) and flags foreground bodies hiding the view, subjects cut, too close or seen from behind, and empty frames (a kind broll or insert shot is judged on its focus: visible, not hidden, not lost or cut); the acting character's face is also measured on the 3D scene, judge or not (from behind, in profile, or head bowed under the camera), and so is its action on a scene shot (the hand far from the object it touches, the body inside a piece of furniture, the head out of the picture); two shots in a row that frame the same two characters from both sides of the line between them are a note (180-degree rule); call it after framing a set's shots, fix what it reports with frame_shot, then call it again. decor: true (end of a set's build): judges how furnished the place looks on the set's widest shots.",
+		"Check the set open in the Studio with a fast picture judge; saves the project first and returns issues as text. Default: captures each shot at its still frame (cached for video_stills) and flags foreground bodies hiding the view, subjects cut, too close or seen from behind, and empty frames (a kind broll or insert shot is judged on its focus: visible, not hidden, not lost or cut); the acting character's face is also measured on the 3D scene, judge or not (from behind, in profile, or head bowed under the camera), and so is its action on a scene shot (the hand far from the object it touches, the body inside a piece of furniture, the head out of the picture); two shots in a row that frame the same two characters from both sides of the line between them are a note (180-degree rule); a character framed in a scene shot before entering or after leaving within a visit is also a note (never a fix, B-roll and inserts exempt); call it after framing a set's shots, fix what it reports with frame_shot, then call it again. decor: true (end of a set's build): judges how furnished the place looks on the set's widest shots.",
 		{ slug: { type: "string" }, decor: { type: "boolean", description: "Judge the set's dressing on its widest shots instead of the shots' framing" } },
 		["slug"],
 		async ({ slug, decor }) => {
@@ -119,8 +120,9 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 		const motionOf = (id) => { const f = join(paths.dir, "motions", `${id}.json`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
 		const action = actionViewIssues(shaped, rows.map((row) => ({ shot: planned.get(row.id), row, motion: motionOf(row.id) })));
 		fix.push(...face.fix, ...action.fix, ...props, ...room);
-		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs): a note
-		notes.push(...face.notes, ...action.notes, ...axisIssues(timeline, [scene], { set: String(scene.id).replace(/^set-/, "") }).notes);
+		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs) and presence across a visit (presence-check.mjs): notes
+		const setId = String(scene.id).replace(/^set-/, "");
+		notes.push(...face.notes, ...action.notes, ...axisIssues(timeline, [scene], { set: setId }).notes, ...presenceIssues(timeline, [scene], { set: setId }).notes);
 			// what each camera really sees, measured on rays (no judge): the bare wall and the void, with where they are
 			try {
 				// a close shot (MCU and tighter) shows a plain wall behind a face: only the wide and medium ones are measured. A set with almost nothing in it is the dressing check's business (set-quality.mjs), not a view to measure
