@@ -3,13 +3,20 @@
 // the take of the character that handles it. Here the same installClip runs against a recorder instead of an editor: the
 // raw take it hands to motion.v4.install for each character is the shot's take, object tracks included, and the stand-ins
 // it would add are the props the motion moves that the set does not have. The episode's scene-long take then gets each
-// object's track over the frames of the shots that move it, the object standing where the set puts it on the others.
-// Not done here: an object one bone carries throughout is not attached to that bone (the Studio does so; an attach would
-// hold for every shot of the set): it follows its track.
+// object's track over the frames of the shots that move it, the object standing where the set puts it before the first.
+// After a shot that moves it, a later shot whose spec does not name it leaves it where it was: held (hand bits set) at the
+// last frame of that shot, it keeps its place in the holding hand (its pose relative to the hand bone of the canonical
+// skeleton, as at that frame) over every frame where the holder has a take, so it follows the hand while the holder walks
+// or gestures, hand bits kept, until a shot moves it again (a release, a place, a new hold); over a frame without a take
+// of the holder (an insert, a shot without that character) and for an object nobody holds, it keeps its last place.
+// No attach to a bone is made (the Studio's attach would hold for every shot of the set): it is all in the track.
 import { encodeRawTrack, decodeRawTrack } from "../../src/motion-v4/track/codec.js";
 import { installClip } from "../../src/lowvis/studio/install.js";
 import { clipTrack } from "../../src/lowvis/studio/take.js";
-import { qAxisAngle, qMul } from "../../src/lowvis/rig17.js";
+import { qAxisAngle, qConj, qMul, qRotate } from "../../src/lowvis/rig17.js";
+import { skeletonFor } from "../../src/motion3/rigs/index.js";
+import { fk } from "../../src/motion3/compiler/skeleton.js";
+import { quatFromMat } from "../../src/motion3/compiler/math.js";
 
 const MADE = "\u0000stand-in:"; // the id the recorder gives a stand-in: no Studio object has it
 const RAD = Math.PI / 180;
@@ -60,6 +67,38 @@ export function holdGaps(covered, copy, back = true) {
 const restOf = row => ({ pos: [Number(row.x) || 0, Number(row.y) || 0, Number(row.z) || 0], quat: qMul(qMul(qAxisAngle([1, 0, 0], (Number(row.rotX) || 0) * RAD), qAxisAngle([0, 1, 0], (Number(row.rot) || 0) * RAD)), qAxisAngle([0, 0, 1], (Number(row.rotZ) || 0) * RAD)) });
 
 /**
+ * handFrames(records, totalFrames, skeleton) -> (characterId, f, bits) -> { pos, quat } | null: the world frame of the
+ * hand `bits` names (1 left, 2 right; 3 both: between the two hands, turned as the chest) at scene frame f in the take
+ * of the shot that covers f for that character (the last such record, as motion-shots.mjs stitches the bodies), on the
+ * canonical skeleton, joints scaled as the take's body; null when no record has a take of that character there.
+ */
+function handFrames(records, totalFrames, skeleton) {
+	const sk = skeletonFor(skeleton?.model), shots = new Map(), takes = new Map();
+	if (!sk) return () => null;
+	const shotOf = characterId => {
+		if (!shots.has(characterId)) {
+			const at = new Int32Array(totalFrames).fill(-1);
+			records.forEach(({ shotRow, data }, r) => {
+				if (data.tracks?.[characterId]) at.fill(r, Math.max(0, Math.round(shotRow.startFrame ?? 0)), Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1))) + 1);
+			});
+			shots.set(characterId, at);
+		}
+		return shots.get(characterId);
+	};
+	return (characterId, f, bits) => {
+		const r = shotOf(characterId)[f];
+		if (r < 0) return null;
+		const key = `${r}\u0000${characterId}`;
+		if (!takes.has(key)) takes.set(key, decodeRawTrack(records[r].data.tracks[characterId], skeleton));
+		const t = takes.get(key), B = t.bones.length, k = Math.min(t.frameCount - 1, f - Math.max(0, Math.round(records[r].shotRow.startFrame ?? 0))), s = t.scale ?? 1;
+		const st = fk(sk, Array.from({ length: B }, (_, b) => Array.from(t.rot.subarray((k * B + b) * 4, (k * B + b) * 4 + 4))), Array.from(t.hips.subarray(k * 3, k * 3 + 3)));
+		const L = sk.index.LeftHand, R = sk.index.RightHand;
+		const p = bits === 1 ? st.P[L] : bits === 2 ? st.P[R] : st.P[L].map((v, i) => (v + st.P[R][i]) / 2);
+		return { pos: p.map(v => v * s), quat: quatFromMat(st.R[bits === 1 ? L : bits === 2 ? R : sk.index.Spine2 ?? sk.index.Hips]) };
+	};
+}
+
+/**
  * sceneObjectTracks(scene, records, totalFrames, skeleton) -> Map(<character id> -> { <object id>: { pos, quat, vis? } }):
  * for every set object a shot's take moves, one track over the whole scene: the shot's poses over its frames, the set's
  * place elsewhere; it goes in the take of the character that moves it on the most frames (the Studio plays one track per
@@ -77,7 +116,7 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 			entry.spans.push({ start, end, track, F: decoded.frameCount, characterId });
 		}
 	}
-	const out = new Map();
+	const out = new Map(), handAt = handFrames(records, totalFrames, skeleton);
 	for (const [id, { frames, spans }] of per) {
 		const owner = order.reduce((best, c) => ((frames.get(c) ?? 0) > (frames.get(best) ?? 0) ? c : best), order.find(c => frames.has(c)));
 		const rest = restOf(rows.get(id)), pos = new Float32Array(totalFrames * 3), quat = new Float32Array(totalFrames * 4);
@@ -104,8 +143,22 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 				}
 			}
 		}
-		// after a shot that moved it, the object stays where that shot left it (in the hand that held it); before, the set's place
-		holdGaps(covered, (to, from) => { pos.copyWithin(to * 3, from * 3, from * 3 + 3); quat.copyWithin(to * 4, from * 4, from * 4 + 4); if (hand) { hand[to] = hand[from]; holder[to] = holder[from]; } }, false);
+		// after a shot that moved it, the object stays where that shot left it: held there, in the holder's hand wherever the
+		// holder has a take (its pose relative to that hand as at the last held frame), else at its last place; before, the set's
+		let grip = null;
+		holdGaps(covered, (to, from) => {
+			if (hand) { hand[to] = hand[from]; holder[to] = holder[from]; }
+			const bits = hand?.[from], cid = bits ? holders[holder[from] - 1] : null;
+			if (cid && grip?.from !== from) {
+				const h = handAt(cid, from, bits), p = Array.from(pos.subarray(from * 3, from * 3 + 3)), q = Array.from(quat.subarray(from * 4, from * 4 + 4));
+				grip = { from, rel: h && { pos: qRotate(qConj(h.quat), [p[0] - h.pos[0], p[1] - h.pos[1], p[2] - h.pos[2]]), quat: qMul(qConj(h.quat), q) } };
+			}
+			const h = cid && grip.rel ? handAt(cid, to, bits) : null;
+			if (!h) { pos.copyWithin(to * 3, (to - 1) * 3, to * 3); quat.copyWithin(to * 4, (to - 1) * 4, to * 4); return; } // the last place
+			const o = qRotate(h.quat, grip.rel.pos);
+			pos.set([h.pos[0] + o[0], h.pos[1] + o[1], h.pos[2] + o[2]], to * 3);
+			quat.set(qMul(h.quat, grip.rel.quat), to * 4);
+		}, false);
 		const multi = Boolean(held && holders.some(cid => cid !== owner));
 		(out.get(owner) ?? out.set(owner, {}).get(owner))[id] = { pos, quat, ...(vis ? { vis } : {}), ...(hand ? { hand } : {}), ...(multi ? { holders, holder } : {}) };
 	}
