@@ -179,8 +179,8 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 		}
 		if (!SOLID.has(row.renderer)) continue;
 		// offered without a take: upright, not flat as a floor (flat and small enough to pick up is no floor; a wide floor-level
-		// slab/rug under FLOOR_SLAB tall is also floor); one a take moves also when it has a box
-		const floorSlab = finite(row.y) <= 0.05 && h < FLOOR_SLAB && Math.min(w, d) >= FLOOR_SPAN;
+		// slab/rug under FLOOR_SLAB tall, or recessed so its top sits at floor level <= FLAT, is also floor); one a take moves also when it has a box
+		const floorSlab = finite(row.y) <= 0.05 && (h < FLOOR_SLAB || finite(row.y) + h <= FLAT) && Math.min(w, d) >= FLOOR_SPAN;
 		const plain = !(finite(row.rotX) || finite(row.rotZ)) && !floorSlab && (h >= FLAT || (kinds && h > 0 && w > 0 && d > 0 && Math.max(w, d) < GRASP));
 		if (plain) candidates.push({ row, cls: h < FLAT ? "added" : "solid", index });
 		if ((plain && (h < FLAT ? added++ : solids++) < MAX_PROPS) || (ours && w > 0 && h > 0 && d > 0)) told.set(row, named(row, "prop")); else if (plain) late.push([row, "prop"]);

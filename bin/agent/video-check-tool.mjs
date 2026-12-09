@@ -20,6 +20,8 @@ import { actionViewIssues } from "../video-studio/action-view.mjs";
 import { propIssues } from "../video-studio/action-props.mjs";
 import { axisIssues } from "../video-studio/axis-check.mjs";
 import { presenceIssues } from "../video-studio/presence-check.mjs";
+import { feetIssues } from "../video-studio/feet-check.mjs";
+import { staleShotIssues } from "../video-studio/stale-shots.mjs";
 import { withDrawnParts } from "../video-studio/motion-shapes.mjs";
 import { openHeadlessStudio } from "../video-studio/headless-studio.mjs";
 import { measureViews, viewFillIssues } from "../video-studio/view-fill.mjs";
@@ -118,11 +120,19 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 		// the action done where the camera sees it, measured on the project (no judge needed): hand on drawn shapes, furniture, head in the picture
 		const shaped = { ...scene, objects: await withDrawnParts(scene.objects ?? [], parsed.project.assets) };
 		const motionOf = (id) => { const f = join(paths.dir, "motions", `${id}.json`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
-		const action = actionViewIssues(shaped, rows.map((row) => ({ shot: planned.get(row.id), row, motion: motionOf(row.id) })));
+		const shotItems = rows.map((row) => ({ shot: planned.get(row.id), row, motion: motionOf(row.id) }));
+		const action = actionViewIssues(shaped, shotItems);
 		fix.push(...face.fix, ...action.fix, ...props, ...room);
-		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs) and presence across a visit (presence-check.mjs): notes
+		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs), presence (presence-check.mjs), foot contact (feet-check.mjs) and stale compiled shots (stale-shots.mjs): notes
 		const setId = String(scene.id).replace(/^set-/, "");
-		notes.push(...face.notes, ...action.notes, ...axisIssues(timeline, [scene], { set: setId }).notes, ...presenceIssues(timeline, [scene], { set: setId }).notes);
+		notes.push(
+			...face.notes,
+			...action.notes,
+			...axisIssues(timeline, [scene], { set: setId }).notes,
+			...presenceIssues(timeline, [scene], { set: setId }).notes,
+			...feetIssues(scene, shotItems).notes,
+			...staleShotIssues(scene, shotItems).notes,
+		);
 			// what each camera really sees, measured on rays (no judge): the bare wall and the void, with where they are
 			try {
 				// a close shot (MCU and tighter) shows a plain wall behind a face: only the wide and medium ones are measured. A set with almost nothing in it is the dressing check's business (set-quality.mjs), not a view to measure

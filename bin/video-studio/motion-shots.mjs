@@ -21,6 +21,7 @@ import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./mot
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
 import { reframeHint } from "./frame-shots.mjs";
+import { staleShotIssues } from "./stale-shots.mjs";
 
 const BONE_NAMES = xBot.bones.map((b) => b.name);
 const BONE_COUNT = BONE_NAMES.length;
@@ -188,7 +189,8 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 		workflow: project.workflow,
 	});
 	writeFileSync(paths.projectFile, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
-	return { ok: true, sceneId, stitchedCharacters };
+	const stale = staleShotIssues(scene, shotRecords);
+	return { ok: true, sceneId, stitchedCharacters, ...(stale.notes.length ? { staleShots: stale.notes } : {}) };
 }
 
 /**
@@ -251,6 +253,7 @@ export async function animateEpisodeShot({
 		motionFile: recordPath, ...(shotSheetFile ? { shotSheetFile } : {}),
 		...(camera?.unframed ? { shotCameraNote: `shot camera sheet not drawn (${camera.unframed} camera depends on the motion being compiled)` } : {}),
 		installed: install, stitched: stitched?.stitchedCharacters ?? [], checksText: result.text ?? "",
+		...(stitched?.staleShots ? { staleShots: stitched.staleShots } : {}),
 		...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}), ...(install ? reframeHint({ slug, shotId, rootDir }) : {}),
 	};
 }

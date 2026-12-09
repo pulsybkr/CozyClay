@@ -5,6 +5,7 @@
 import { segmentIntersectsAabb } from "../../src/studio-geometry-facts.js";
 import { furnitureOf, propObject, sidesOf } from "./action-target.mjs";
 import { isWallLike } from "./set-quality.mjs";
+import { FLOOR_MAX_TOP, floorSlabsOf } from "./floor-height.mjs";
 import { num } from "./shot-body.mjs";
 
 export const MAX_FACTS = 8;
@@ -153,14 +154,25 @@ function cameraFacts(scene, cast, walls, shotIds) {
 	});
 }
 
+function floorFacts(scene) {
+	return floorSlabsOf(scene).filter((s) => s.top > FLOOR_MAX_TOP + 1e-6).map((s) => ({
+		kind: "floor_above_zero", id: s.id, severity: 2.8 + s.top,
+		measure: `floor slab "${s.name}" (${s.id}) top is at y = +${cm(s.top)} cm (the motion engine places feet at y = 0)`,
+		advice: "Lower the floor slab so its top sits at y = 0..0.5 cm (e.g. y = 0.004 - scaleY), so characters' feet rest on the floor instead of sinking into it.",
+	}));
+}
+
 /**
  * placementFacts(scene, { shotIds }) -> [{ kind, id, with?, measure, advice }]: at most MAX_FACTS, the worst first; [] when the
  * set reads clean. scene: one scene of a project document. shotIds: limit the camera facts to these shots.
  */
 export function placementFacts(scene, { shotIds = null } = {}) {
+	const floor = floorFacts(scene);
 	const cast = (scene?.stage?.characters ?? []).filter((c) => !c.hidden);
-	if (!cast.length && !(scene?.shotDocument?.shots ?? []).length) return [];
+	if (!cast.length && !(scene?.shotDocument?.shots ?? []).length) {
+		return floor.sort((a, b) => b.severity - a.severity).slice(0, MAX_FACTS).map(({ severity: _severity, ...fact }) => fact);
+	}
 	const walls = wallBoxesOf(scene);
-	const facts = [...furnitureFacts(scene, cast), ...wallFacts(cast, roomOf(walls)), ...closeFacts(cast), ...originFacts(scene, cast), ...cameraFacts(scene, cast, walls, shotIds)];
+	const facts = [...floor, ...furnitureFacts(scene, cast), ...wallFacts(cast, roomOf(walls)), ...closeFacts(cast), ...originFacts(scene, cast), ...cameraFacts(scene, cast, walls, shotIds)];
 	return facts.sort((a, b) => b.severity - a.severity).slice(0, MAX_FACTS).map(({ severity: _severity, ...fact }) => fact);
 }

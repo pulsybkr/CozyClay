@@ -15,6 +15,7 @@ import { assessSet } from "./set-quality.mjs";
 import { declaredOpenAir } from "./open-air.mjs";
 import { roomIssues } from "./room-bounds.mjs";
 import { placementFacts } from "./placement-facts.mjs";
+import { floorInfo, recalibrateFloorSlabs } from "./floor-height.mjs";
 import { guardPracticalLight } from "./light-guard.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
@@ -183,6 +184,7 @@ export async function dressEpisodeSet({
 	const addedPrimitives = Array.isArray(primitives) ? addPrimitives(scene, primitives) : [];
 	const { added: addedLights, warnings: lightWarnings } = Array.isArray(lights) ? addPracticalLights(scene, lights) : { added: [], warnings: [] };
 	const addedLibrary = Array.isArray(libraryAssets) ? await addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) : [];
+	const recalibratedFloors = recalibrateFloorSlabs(scene);
 
 	const nextDoc = createProjectDocument({
 		scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout,
@@ -204,10 +206,12 @@ export async function dressEpisodeSet({
 	const room = roomIssues(activeScene, activeScene.shotDocument?.shots ?? [], { open, aspect });
 	const issues = [...quality.issues, ...room];
 	const placement = placementFacts(activeScene); // measured facts (a body in a piece of furniture, outside the walls...), nothing is blocked; absent when the set reads clean
+	const floor = floorInfo(activeScene);
 	return {
 		ok: true, slug: paths.slug, set, sceneId: activeScene.id,
 		lighting: activeScene.stage.lighting?.preset ?? "studio",
 		characterCount: activeScene.stage.characters.length, objectCount: activeScene.objects.length,
+		floorTopY: floor.topY, ...(recalibratedFloors.length ? { recalibratedFloors } : {}),
 		addedPrimitives, addedLights, addedLibrary, ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
 		quality: {
 			interior: quality.interior,
