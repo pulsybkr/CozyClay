@@ -182,7 +182,7 @@ import { aimOf, elbowsOf, ownPoint, ownReach } from "./own-body.js";
 import { carriersOf, moveRiders, propKey, ridesOf } from "./ride.js";
 import { afterFirstPass, afterSecondPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
 import { reachEntry } from "./reach.js";
-import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js"; import { withAutoSteps } from "./auto-step.js";
+import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js"; import { withAutoSteps } from "./auto-step.js"; import { noteFirst, regrip } from "./first-grip.js";
 import { placeTarget, placeWhy } from "./place.js"; import { balance, carryNear, liftKey, liftOff, liftU, massNotes, massOf } from "./load.js";
 import { flowAdd, handsMoved, heldSwing, startHand, startScalar, swungBefore, travelSpans } from "./flow.js";
 import { LINES, isLine, lineLines, lineMiddle, lineProblems, linesOut, makeLines, solveLines, splitLines } from "./line.js"; import { handTouch, keepPlace, keyTouch, meetPoints, toBody, touchLog, touchNotes, touchReach } from "./hand-touch.js";
@@ -246,7 +246,7 @@ function buildOnce(written, def, carrier) {
 	const handLine = pose => { const l = pose.pos[HAND[0]], r = pose.pos[HAND[1]]; return { mid: mixV(l, r, 0.5), yaw: Math.atan2(l[0] - r[0], l[2] - r[2]) }; };
 	const follow = (p, c, f) => {
 		if (p.hand != null) return inHand(p, c, f); // take.js
-		const h = handLine(c.poseNow);
+		const h = handLine(c.poseNow); regrip(p, f, h); // a carry from frame 0: the grip of the arms solved now (first-grip.js)
 		if (p.slide) { p.c = [h.mid[0] - p.off[0], p.c[1], h.mid[2] - p.off[2]]; return; }
 		p.yaw = h.yaw + p.yawOff; p.q = qY(p.yaw); p.c = sub(h.mid, qRotate(p.q, p.off));
 	};
@@ -378,7 +378,7 @@ function buildOnce(written, def, carrier) {
 			if (e.hand != null) { p.gq = null; c.gripHand = e.hand; } // the hand takes it as it lies (take.js)
 			if (e.roll) { p.vel = sub(p.h1, p.h2); p.fly = null; aux.releases.push({ prop: e.prop, f }); }
 			else if (e.holder) {
-				const h = handLine(byId[e.holder].world ?? solveSized(c.body[f], {}, c.s));
+				const h = handLine(byId[e.holder].world ?? solveSized(c.body[f], {}, c.s)); noteFirst(p, f, !!byId[e.holder].world); // noteFirst: first-grip.js
 				if (e.slide) { p.off = sub(h.mid, p.c); aux.slid[e.prop] = true; }
 				else { p.yawOff = p.yaw - h.yaw; p.off = qRotate(qY(-p.yaw), sub(h.mid, p.c)); }
 			}
