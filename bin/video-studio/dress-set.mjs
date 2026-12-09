@@ -12,6 +12,7 @@ import { MAX_INLINE_GLB_BYTES } from "../agent/asset-library/studio-tools.mjs";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { assessSet } from "./set-quality.mjs";
+import { placementFacts } from "./placement-facts.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -187,11 +188,12 @@ export async function dressEpisodeSet({
 	}
 	// What this set still lacks (set-quality.mjs): the agent fixes these before moving on; an empty list means the set passes.
 	const quality = assessSet(scene, scenes);
+	const placement = placementFacts(scene); // measured facts (a body in a piece of furniture, outside the walls...), nothing is blocked; absent when the set reads clean
 	return {
 		ok: true, slug: paths.slug, set, sceneId: scene.id,
 		lighting: scene.stage.lighting?.preset ?? "studio",
 		characterCount: scene.stage.characters.length, objectCount: scene.objects.length,
-		addedPrimitives, addedLights, addedLibrary,
+		addedPrimitives, addedLights, addedLibrary, ...(placement.length ? { placement } : {}),
 		quality: { interior: quality.interior, issues: quality.issues, ...(quality.issues.length ? { next: "Corrige chaque point de quality.issues avant de passer à la suite." } : {}) },
 	};
 }
