@@ -51,7 +51,7 @@ export function videoMotionTools({ tool, text }) {
 			{
 				title: "Read one episode shot as a lowvis motion scene",
 				description:
-					"Read the CozyClay scene and frame budget for one episode shot (characters, props with the parts the Studio draws, Studio IDs, startFrame..endFrame) as a lowvis scene JSON before writing a short per-shot motion spec.",
+					"Read the CozyClay scene and frame budget for one episode shot (characters, props with the parts the Studio draws, Studio IDs, startFrame..endFrame) as a lowvis scene JSON before writing a short per-shot motion spec. heldFromBefore: the objects still in a hand at the end of the shot before of the same set; they stay in that hand unless the spec names them.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					shotId: z.string().min(1).max(64).describe("Shot id from timeline.json (e.g. 'S1')"),

@@ -6,6 +6,7 @@
 // hold puts it in the hand). Each refusal says what to change. accept: true on the call installs the motion all the same.
 import { INDEX, JOINTS, JOINT_COUNT } from "../../src/lowvis/rig17.js";
 import { BODY as ENGINE_BODY } from "../../src/lowvis/engine-simple/spec-layers.js";
+import { heldInsideText, heldOn } from "../../src/lowvis/pi/inside-held.mjs";
 
 /** A hand aimed at an object that ends further than this from its target (mm) is refused. */
 export const HAND_MISS_MM = 150;
@@ -160,8 +161,9 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 		const span = k => `${r2(Math.min(...corners.map(c => c[k])))}..${r2(Math.max(...corners.map(c => c[k])))}`;
 		// drawn with a top lower than its box's (a seat under a back): sit {on} finds it; drawn as one box: height says it
 		const seat = p?.parts?.some(q => q.at[1] + q.size[1] / 2 < half(p)[1] - 0.1), top = p ? ` (${r2(p.at[1] + half(p)[1])} m)` : "";
-		out.push({ kind: "inside", who: row.who, prop: row.prop, mm, frame: row.frame,
-			text: `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${p ? `: its box spans x ${span(0)}, z ${span(2)}` : ""}.` });
+		const hold = heldOn(spec, row.frame).get(row.prop); // a prop this body holds on the worst frame: no seat, the hand clear of the body (inside-held.mjs)
+		out.push({ kind: "inside", who: row.who, prop: row.prop, mm, frame: row.frame, ...(hold?.who === row.who ? { held: hold.hand } : {}),
+			text: hold?.who === row.who ? heldInsideText(row, hold, spec) : `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${p ? `: its box spans x ${span(0)}, z ${span(2)}` : ""}.` });
 	}
 	for (const row of rows) {
 		if (!row.key.startsWith("assist:") || !row.who) continue;

@@ -19,6 +19,7 @@ import { sampleFraming } from "./clip-frames.mjs";
 import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
 import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
 import { refusals, refusalText } from "./motion-gate.mjs";
+import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 
 const BONE_NAMES = xBot.bones.map((b) => b.name);
@@ -26,11 +27,7 @@ const BONE_COUNT = BONE_NAMES.length;
 const REST_SKEL = { model: TRACK_RIG, names: BONE_NAMES };
 const MOTION_VARIANT = "studio"; // the Studio's motion tool's (bin/agent/motion-run.mjs): its rows, its drawn shapes, its bodies
 
-function motionsDirOf(paths) {
-	const dir = join(paths.dir, "motions");
-	mkdirSync(dir, { recursive: true });
-	return dir;
-}
+function motionsDirOf(paths) { const dir = join(paths.dir, "motions"); mkdirSync(dir, { recursive: true }); return dir; }
 
 function loadProjectAndShot(slug, shotId, { rootDir } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
@@ -53,7 +50,7 @@ function loadProjectAndShot(slug, shotId, { rootDir } = {}) {
 
 /** The shot's scene as the Studio tells it to its motion writer: { info, ids } (ids with the drawn shapes). */
 async function shotScene({ slug, shotId, rootDir } = {}) {
-	const { project, scene, shotMeta, shotRow } = loadProjectAndShot(slug, shotId, { rootDir });
+	const { project, scene, shotMeta, shotRow, timeline, paths } = loadProjectAndShot(slug, shotId, { rootDir });
 	const studio = studioScene({
 		characters: scene.stage?.characters ?? [],
 		objects: await withDrawnParts(scene.objects ?? [], project.assets),
@@ -75,7 +72,7 @@ async function shotScene({ slug, shotId, rootDir } = {}) {
 		durationSec: Number((frameCount / 24).toFixed(3)),
 		action: shotMeta.action ?? null,
 		scene: { frames: frameCount, ...studio.scene },
-		ids: told,
+		ids: told, ...heldFromBefore({ timeline, shotId, motionsDir: join(paths.dir, "motions"), characters: studio.scene.characters ?? [] }), // what a hand still holds from the shot before
 	};
 	return { info, ids: studio.ids, shotRow, aspect: shotAspectRatio(scene.stage?.shotAspect) };
 }
@@ -226,15 +223,16 @@ export async function animateEpisodeShot({
 	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));
 	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes), camera = shotCameraFor(shotRow, sampleFraming, aspect);
 	const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies, camera });
-	const result = await compileTool.call({ scene: lowvisScene, spec });
-	if (result.status !== "ok") return { ok: false, shotId, set: info.set, status: result.status, text: result.text ?? result.error ?? "lowvis compile rejected" };
+	const { spec: compiled, carried, carriedText } = carryHolds(spec, info.heldFromBefore, lowvisScene), kept = carried ? { carried, carriedText } : {}; // motion-carry.mjs
+	const result = await compileTool.call({ scene: lowvisScene, spec: compiled });
+	if (result.status !== "ok") return { ok: false, shotId, set: info.set, status: result.status, text: result.text ?? result.error ?? "lowvis compile rejected", ...kept };
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
 	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure), result.spec);
 	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing, action: info.action });
 	const shotSheetFile = result.files?.find((f) => f.endsWith("-shot.png")) ?? null;
 	if (refused.length && !accept) {
-		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), checksText: result.text ?? "", ...(shotSheetFile ? { shotSheetFile } : {}), ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };
+		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), ...kept, checksText: result.text ?? "", ...(shotSheetFile ? { shotSheetFile } : {}), ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };
 	}
 
 	const recordPath = join(mDir, `${shotId}.json`);
@@ -249,7 +247,7 @@ export async function animateEpisodeShot({
 	const moved = [...new Set(Object.values(tracks).flatMap((t) => Object.keys(t.objects ?? {})))];
 	return {
 		ok: true, shotId, set: info.set, sceneId: info.sceneId, clipFrames: clip.frameCount, targetFrames: info.frameCount,
-		characters: Object.keys(tracks), ...(moved.length ? { objects: moved } : {}), ...(refused.length ? { accepted: refused } : {}),
+		characters: Object.keys(tracks), ...kept, ...(moved.length ? { objects: moved } : {}), ...(refused.length ? { accepted: refused } : {}),
 		motionFile: recordPath, ...(shotSheetFile ? { shotSheetFile } : {}),
 		...(camera?.unframed ? { shotCameraNote: `shot camera sheet not drawn (${camera.unframed} camera depends on the motion being compiled)` } : {}),
 		installed: install, stitched: stitched?.stitchedCharacters ?? [], checksText: result.text ?? "",
