@@ -12,6 +12,8 @@ import { MAX_INLINE_GLB_BYTES } from "../agent/asset-library/studio-tools.mjs";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { assessSet } from "./set-quality.mjs";
+import { declaredOpenAir } from "./open-air.mjs";
+import { roomIssues } from "./room-bounds.mjs";
 import { placementFacts } from "./placement-facts.mjs";
 import { guardPracticalLight } from "./light-guard.mjs";
 
@@ -188,17 +190,31 @@ export async function dressEpisodeSet({
 		assets: projectAssets, savedAt: Date.now(), workflow: project.workflow,
 	});
 	writeFileSync(paths.projectFile, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
+	let activeScene = scene;
 	if (refitCameras && Array.isArray(characters) && characters.length && existsSync(paths.timelineFile)) {
 		syncEpisodeScene({ slug, rootDir, resetCameras: true });
+		const refreshed = readProjectDocument(readFileSync(paths.projectFile, "utf8"));
+		if (refreshed.ok) activeScene = findSetScene(refreshed.project.scenesDocument.scenes ?? [], set) ?? scene;
 	}
-	// What this set still lacks (set-quality.mjs): the agent fixes these before moving on; an empty list means the set passes.
-	const quality = assessSet(scene, scenes);
-	const placement = placementFacts(scene); // measured facts (a body in a piece of furniture, outside the walls...), nothing is blocked; absent when the set reads clean
+	// What this set still lacks (set-quality.mjs + room-bounds.mjs): the agent fixes these before moving on; an empty list means the set passes.
+	const setMeta = episode.sets?.[set] ?? episode.sets?.[String(activeScene.id).replace(/^set-/, "")] ?? null;
+	const open = declaredOpenAir(setMeta);
+	const aspect = episode.aspect === "16:9" ? 16 / 9 : 9 / 16;
+	const quality = assessSet(activeScene, scenes, { open, aspect });
+	const room = roomIssues(activeScene, activeScene.shotDocument?.shots ?? [], { open, aspect });
+	const issues = [...quality.issues, ...room];
+	const placement = placementFacts(activeScene); // measured facts (a body in a piece of furniture, outside the walls...), nothing is blocked; absent when the set reads clean
 	return {
-		ok: true, slug: paths.slug, set, sceneId: scene.id,
-		lighting: scene.stage.lighting?.preset ?? "studio",
-		characterCount: scene.stage.characters.length, objectCount: scene.objects.length,
+		ok: true, slug: paths.slug, set, sceneId: activeScene.id,
+		lighting: activeScene.stage.lighting?.preset ?? "studio",
+		characterCount: activeScene.stage.characters.length, objectCount: activeScene.objects.length,
 		addedPrimitives, addedLights, addedLibrary, ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
-		quality: { interior: quality.interior, issues: quality.issues, ...(quality.issues.length ? { next: "Corrige chaque point de quality.issues avant de passer à la suite." } : {}) },
+		quality: {
+			interior: quality.interior,
+			...(quality.area != null ? { area: Math.round(quality.area * 10) / 10, propCount: quality.propCount, density: Math.round(quality.density * 100) / 100 } : {}),
+			...(quality.seenDensity != null ? { seenDensity: Math.round(quality.seenDensity * 100) / 100 } : {}),
+			issues,
+			...(issues.length ? { next: "Corrige chaque point de quality.issues avant de passer à la suite." } : {}),
+		},
 	};
 }

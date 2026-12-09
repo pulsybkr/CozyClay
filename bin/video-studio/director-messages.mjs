@@ -2,7 +2,7 @@
 // were (build one set, then animate and frame it, then review), with the episode's facts filled in. director.mjs
 // decides which one goes next; these only write the words. Each message stands alone: a set's steps start a new
 // conversation, so nothing may rely on what an earlier turn said.
-import { MIN_SET_OBJECTS } from "./set-quality.mjs";
+import { MIN_SET_DENSITY, MIN_SET_OBJECTS } from "./set-quality.mjs";
 import { FACES } from "./cast-skins.mjs";
 import { longFinishNote, longPlanRules, longScriptRequest } from "./director-long.mjs";
 import { BROLL_PLAN, BROLL_REVIEW, brollCameras, EXTERIOR_PLAN, interiorOnly, NO_MOTION, shellGuide } from "./director-kinds.mjs";
@@ -50,7 +50,7 @@ export function setupMessage({ slug, videoId, idea, aspect, voice, format = "sho
 2. video_voice { slug: "${slug}" }.
 3. video_plan { slug, sets, shots }, en réalisateur :
    - Un décor par lieu que l'histoire visite vraiment. Un nouveau décor seulement quand on change de lieu : la même pièce vue sous un autre angle ou dans un autre coin reste le même décor, avec d'autres caméras. Pour chaque décor, sets.<id> = { name, environment, cast, light } :
-     environment : 2 à 4 phrases concrètes : type de lieu, taille, ce qu'il y a contre chaque mur ou au fond, 8 à 12 meubles et objets précis, matières et couleurs, heure du jour, intérieur ou extérieur.
+     environment : 2 à 4 phrases concrètes : type de lieu, dimensions en mètres calculées sur la zone jouée + ce que voit le plan le plus large + 1,5 à 2,5 m de fond (avec ~1,1 m de marge derrière les caméras ; repères : couloir 8 à 10 m de long, salon 4 × 5 m, classe 7 × 7 m ; les plans larges et plans de coupe restent permis, taille calculée sur le plan le plus large et jamais sur les personnages seuls), ce qu'il y a contre chaque mur ou au fond, au moins ${MIN_SET_OBJECTS} meubles et accessoires (densité ~${MIN_SET_DENSITY.toFixed(1).replace(".", ",")} objet/m² vu), matières et couleurs, heure du jour, intérieur ou extérieur.
 ${EXTERIOR_PLAN}
      cast : les personnages présents (nom court, âge, taille relative, couleur de tenue). light : l'ambiance lumineuse voulue.
 ${BROLL_PLAN}
@@ -74,9 +74,9 @@ Le lieu : ${set.environment || "(décris-le toi-même à partir des plans ci-des
 Personnages : ${set.cast || "ceux des plans ci-dessous"}. Lumière voulue : ${set.light || "à ton choix, contrastée"}.${bibleLine(bible)}Plans de ce décor :
 ${shots.map((shot) => shotLine(shot)).join("\n")}${actsNote}
 Construis ce lieu en détail, comme un vrai plateau de tournage :
-- Avant tout : décide la disposition du lieu (ce qu'il y a contre chaque mur, au centre, au fond), puis construis-la.
+- Avant tout : dimensionne et dispose le lieu d'après les plans ci-dessus (zone jouée + ce que voit le plan le plus large + 1,5 à 2,5 m de fond, en gardant ~1,1 m derrière les caméras ; ne recule pas les murs par prudence — resserre d'abord, meuble ensuite ; les plans larges et plans de coupe restent permis), décide ce qu'il y a contre chaque mur, au centre et au fond, puis construis-la.
 ${shellGuide(set.open)}
-- Au moins ${MIN_SET_OBJECTS} objets, dont 6 à 10 accessoires qui racontent ce lieu et habillent les murs (cadres, étagères garnies, plantes, lampes, textiles, objets du quotidien). Cherche-les d'abord dans la bibliothèque : asset_library_search avec preview: true pour chaque famille d'objets, regarde les vignettes, importe ce qui correspond ; object.sculpt pour ce qu'elle n'a pas ; les primitives seulement pour le sol, les murs et les dalles. Matières variées (wood, fabric, metal, glass, ceramic, brick, concrete, foliage).
+- Au moins ${MIN_SET_OBJECTS} objets et une densité d'environ ${MIN_SET_DENSITY.toFixed(1).replace(".", ",")} objet/m² vu (hors murs, sol, plafond et lumières) : meubles et accessoires qui racontent ce lieu et habillent les murs (cadres, étagères garnies, plantes, lampes, textiles), dont 2 à 4 éléments en hauteur au-dessus de 1,80 m sur les murs vus (affiche, panneau, horloge, néon, étagère haute) et 3 à 5 traces de vie (sac, gobelet, veste, papiers) ; jamais plus de 3 modèles identiques côte à côte. Cherche-les d'abord dans la bibliothèque : asset_library_search avec preview: true pour chaque famille d'objets, regarde les vignettes, importe ce qui correspond ; object.sculpt pour ce qu'elle n'a pas ; les primitives seulement pour le sol, les murs et les dalles. Matières variées (wood, fabric, metal, glass, ceramic, brick, concrete, foliage).
 - Ce décor ne ressemble à aucun autre décor de l'épisode${others} : autre forme de pièce, autres couleurs, autres meubles. Ne recopie pas leur coquille.
 - Le look de la bible, dans ce décor : murs (ou sol, en extérieur) peints dans sa palette (color, et material : concrete, brick, wood, fabric, foliage…), jamais laissés gris ; chaque personnage dans la couleur de sa tenue (patch_elements character.tint) ; hemiSky et hemiGround accordés à l'heure.
 ${lightGuide({ interior: interiorOnly(set.open) })}

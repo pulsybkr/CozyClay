@@ -1,19 +1,26 @@
-// What a dressed set still lacks, measured on its scene document: few objects, a shell copied from another set, people
-// left at the origin or inside each other, a closed room without a lamp, every surface the same clay. Each issue is a
-// sentence the agent can act on; the director (director.mjs) sends them back as a correction turn, video_dress_set
-// returns them. The light settings themselves follow director-light.mjs lightGuide (a bright, readable picture) and are
-// not judged here: whether a shot reads is measured on its picture (exposure.mjs, video_check_shots).
+// What a dressed set still lacks, measured on its scene document: few objects, low prop density on a large interior,
+// a shell copied from another set, people left at the origin or inside each other, a closed room without a lamp, every
+// surface the same clay. Each issue is a sentence the agent can act on; the director (director.mjs) sends them back as
+// a correction turn, video_dress_set returns them. The light settings themselves follow director-light.mjs lightGuide
+// (a bright, readable picture) and are not judged here: whether a shot reads is measured on its picture (exposure.mjs, video_check_shots).
 import { GREY_BOX } from "../../src/object-colors.js";
 import { isOpenAir, openAirIssues } from "./open-air.mjs";
+import { cameraFrustums, isSculptShell, roomBox, seenFloor } from "./room-bounds.mjs";
 
 export const MIN_SET_OBJECTS = 15;
+export const MIN_SET_DENSITY = 0.8; // target non-structural objects per m² of seen floor in closed interiors
+const MIN_DENSITY_AREA = 30; // m²: small rooms at or below 30 m² are checked by MIN_SET_OBJECTS alone
+const FALLBACK_DENSITY_AREA = 40; // m²: fallback threshold when a scene has no cameras yet
+const MIN_SEEN_FLOOR = 4; // m²: minimum seen floor area to measure seen density rather than total room density
 const SHELL_SHARE = 0.6; // share of one set's primitives found at the same place and size in another set
 const PRIMITIVES = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "plane"]);
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const round1 = (value) => Math.round(num(value) * 10) / 10;
+const fr = (value, digits = 2) => value.toFixed(digits).replace(".", ",");
 
 const OUTDOOR_PRESETS = new Set(["day", "overcast", "golden", "dusk"]);
+const isOutdoorHdr = (id) => typeof id === "string" && id !== "" && id !== "builtin:studio-softbox";
 
 /** A primitive taller than a person, thin on one side and wider than a door: a wall. */
 export function isWallLike(object) {
@@ -22,11 +29,23 @@ export function isWallLike(object) {
 	return num(object.scaleY, 1) >= 1.8 && Math.min(sx, sz) <= 0.35 && Math.max(sx, sz) >= 1.5;
 }
 
+/** A flat floor or ceiling slab covering a large share of the room (excluded from prop counts). */
+function isSlabLike(object, roomArea) {
+	if (object?.renderer !== "cube" && object?.renderer !== "plane") return false;
+	const sx = Math.abs(num(object.scaleX, 1)), sy = Math.abs(num(object.scaleY, 1)), sz = Math.abs(num(object.scaleZ, 1));
+	const area = sx * sz;
+	if (object.renderer === "plane") return area >= 4;
+	if (sy > 0.45 || area < 4) return false;
+	if (roomArea > 0 && area >= roomArea * 0.4) return true;
+	return (num(object.y) <= 0.25 || num(object.y) >= 2.2) && area >= 6;
+}
+
 /** A closed room: walls around it and neither a sky map nor a daylight look. */
 function isInterior(scene) {
 	const lighting = scene?.stage?.lighting ?? {};
 	if (lighting.hdr || OUTDOOR_PRESETS.has(lighting.preset)) return false;
-	return (scene?.objects ?? []).filter(isWallLike).length >= 2;
+	return (scene?.objects ?? []).filter((o) => !o.hidden && (isWallLike(o) || isSculptShell(o))).length >= 1
+		&& (scene?.objects ?? []).reduce((n, o) => n + (o.hidden ? 0 : isWallLike(o) ? 1 : isSculptShell(o) ? 4 : 0), 0) >= 2;
 }
 
 /** The set's primitives and practical lights by place and size, to find a shell copied between sets. */
@@ -86,22 +105,54 @@ function lookIssues(scene, characters) {
 	return issues;
 }
 
+/** Measure interior prop density (seen floor density when cameras exist, else total room floor density) and flag sparse large rooms. */
+function densityCheck(scene, interior, { aspect = 9 / 16 } = {}) {
+	if (!interior) return { area: null, propCount: 0, density: null, seenArea: null, seenProps: null, seenDensity: null, issues: [] };
+	const box = roomBox(scene);
+	if (!box) return { area: null, propCount: 0, density: null, seenArea: null, seenProps: null, seenDensity: null, issues: [] };
+	const area = (box.x[1] - box.x[0]) * (box.z[1] - box.z[0]);
+	if (!(area > 0)) return { area: null, propCount: 0, density: null, seenArea: null, seenProps: null, seenDensity: null, issues: [] };
+	const props = (scene.objects ?? []).filter((o) => !o.hidden && o.renderer !== "light" && !isWallLike(o) && !isSlabLike(o, area) && !isSculptShell(o));
+	const density = props.length / area;
+	const cams = cameraFrustums(scene?.shotDocument?.shots, { aspect });
+	const issues = [];
+	let seenArea = null, seenProps = null, seenDensity = null;
+	if (cams.length) {
+		const vis = seenFloor(box, cams);
+		seenArea = vis.seenArea;
+		seenProps = props.filter((p) => vis.sees(num(p.x), num(p.y) + Math.min(1.5, Math.abs(num(p.scaleY, 1)) * 0.5), num(p.z))).length;
+		if (seenArea >= MIN_SEEN_FLOOR) {
+			seenDensity = seenProps / seenArea;
+			if (area > MIN_DENSITY_AREA && seenDensity < MIN_SET_DENSITY) {
+				issues.push(`décor peu dense (${Math.round(area)} m², ${seenProps} objets vus sur ${Math.round(seenArea)} m² vus = ${fr(seenDensity)} objet/m² vu, cible ≥ ${fr(MIN_SET_DENSITY, 1)}) : resserre d'abord, meuble ensuite (rapproche les murs de l'action et de ce que voit le plan le plus large, puis ajoute meubles, éléments en hauteur > 1,80 m et traces de vie là où regardent les plans)`);
+			}
+			return { area, propCount: props.length, density, seenArea, seenProps, seenDensity, issues };
+		}
+	}
+	if (area > FALLBACK_DENSITY_AREA && density < MIN_SET_DENSITY) {
+		issues.push(`décor peu dense (${Math.round(area)} m², ${props.length} objets hors structure = ${fr(density)} objet/m², cible ≥ ${fr(MIN_SET_DENSITY, 1)}) : resserre d'abord, meuble ensuite (rapproche les murs de l'action et de ce que voit le plan le plus large, puis ajoute meubles, éléments en hauteur > 1,80 m et traces de vie là où regardent les plans)`);
+	}
+	return { area, propCount: props.length, density, seenArea, seenProps, seenDensity, issues };
+}
+
 /**
- * assessSet(scene, otherScenes) -> { name, objectCount, lightCount, interior, issues: string[] }
+ * assessSet(scene, otherScenes) -> { name, objectCount, lightCount, interior, openAir, area, propCount, density, seenDensity, issues: string[] }
  * scene: one scene of a project document (objects, stage.characters, stage.keyLight). otherScenes: the project's other sets.
  * open: what the plan says of the set (open-air.mjs declaredOpenAir: true outdoors, false indoors, null not said). A set
  * read as open air is judged for its sky, ground, horizon and lamps instead of its walls and room lights (openAir in the answer).
  */
-export function assessSet(scene, otherScenes = [], { open = null, acting = true } = {}) {
+export function assessSet(scene, otherScenes = [], { open = null, acting = true, aspect = 9 / 16 } = {}) {
 	const objects = scene?.objects ?? [];
 	const characters = acting ? scene?.stage?.characters ?? [] : []; // acting: false for a set of B-roll only, where no character is judged
-	const walls = objects.filter(isWallLike).length;
+	const walls = objects.reduce((n, o) => n + (o.hidden ? 0 : isWallLike(o) ? 1 : isSculptShell(o) ? 4 : 0), 0);
 	const openAir = isOpenAir(scene, { open, interior: isInterior(scene), wallCount: walls });
-	const interior = !openAir && isInterior(scene);
+	const interior = !openAir && (isInterior(scene) || (walls >= 3 && !isOutdoorHdr(scene?.stage?.lighting?.hdr)));
 	const issues = [];
 	if (objects.length < MIN_SET_OBJECTS) {
 		issues.push(`seulement ${objects.length} objets : il en faut au moins ${MIN_SET_OBJECTS} (meubles, accessoires, détails du lieu) pour qu'aucun plan ne montre du vide`);
 	}
+	const dens = densityCheck(scene, interior, { aspect });
+	issues.push(...dens.issues);
 	const copy = copiedFrom(scene, otherScenes.filter((other) => other && other !== scene && other.id !== scene.id));
 	if (copy) issues.push(`même coquille que le décor « ${copy.name} » (${copy.shared} éléments identiques) : construis un lieu différent (forme, murs, meubles, couleurs)`);
 	issues.push(...castIssues(characters));
@@ -112,5 +163,8 @@ export function assessSet(scene, otherScenes = [], { open = null, acting = true 
 	if (prims.length >= 5 && prims.length >= objects.length * 0.6 && prims.every((o) => !o.material || o.material === "clay")) {
 		issues.push("toutes les surfaces sont en clay : varie les matières (wood, fabric, metal, glass, ceramic, brick, concrete, foliage)");
 	}
-	return { name: scene?.name || scene?.id || "", objectCount: objects.length, lightCount: objects.filter((o) => o.renderer === "light").length, interior, openAir, issues };
+	return {
+		name: scene?.name || scene?.id || "", objectCount: objects.length, lightCount: objects.filter((o) => o.renderer === "light").length,
+		interior, openAir, area: dens.area, propCount: dens.propCount, density: dens.density, seenDensity: dens.seenDensity, issues,
+	};
 }
