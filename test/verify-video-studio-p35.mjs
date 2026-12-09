@@ -61,7 +61,7 @@ try {
 	const accepted = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: at, spec: riding, accept: true, install: false });
 	assert.equal(accepted.ok, true, accepted.text);
 	assert.ok(accepted.accepted?.some((r) => r.kind === "ride"), "accept: true installs it and says what was accepted");
-	const chest = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: at, spec: { ...riding, Mug: [[0, "ride", { joint: "Spine2", of: who, at: [0, 0.05, 0.25] }]] }, install: false });
+	const chest = await animateEpisodeShot({ slug, shotId: "S1", rootDir: tmpRoot, scene: at, spec: { ...riding, Mug: [[0, "ride", { joint: "Spine2", of: who, at: [0, 0.05, 0.14] }]] }, install: false }); // against the chest: a ride off the body is refused (p41)
 	assert.ok(!(chest.refused ?? chest.accepted ?? []).some((r) => r.kind === "ride"), `a ride on the chest is no ride refusal: ${chest.text ?? ""}`);
 
 	// 3. What the MCP client is told: hold, release, never ride on a hand

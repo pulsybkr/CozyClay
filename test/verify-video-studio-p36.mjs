@@ -32,6 +32,8 @@ const scene = (character) => ({ id: "set-salon", objects: [bouquet], stage: { se
 const shot = (fields = {}) => ({ id: "S1", set: "salon", size: "MS", view: "front", subject: "Léo", action: "Léo offre un bouquet.", ...fields });
 /** The bouquet beside the right palm, its near side `gap` metres out along -x (centred on the palm's height). */
 const beside = (gap) => [HAND.x - gap - W / 2, HAND.y - 0.15, HAND.z];
+/** The bouquet against the chest at rest: its near side 1 cm in front of Spine2's drawn front (z 0.08), 70 cm from the palm. */
+const CHEST = [0, 1.19, 0.08 + 0.01 + W / 2];
 const motion = (joint) => ({ frameCount: FRAMES, scene: { studioIds: { bouquet_leo: "cube-bouquet" } }, spec: { char_a: [[0, "idle", {}]], bouquet_leo: [[0, "ride", { joint, of: "char_a", at: [0, 0.14, 0.18] }]] } });
 const fixOf = (take, { planned = shot(), m = null } = {}) => { const sc = scene(leo(take)); return actionViewIssues(sc, [{ shot: planned, row: sc.shotDocument.shots[0], motion: m }]).fix.filter((l) => /flotte/.test(l)); };
 
@@ -52,7 +54,7 @@ const rode = fixOf({ pos: beside(0.3) }, { m: motion("RightHand") });
 assert.equal(rode.length, 1, rode.join(" | "));
 assert.match(rode[0], /^S1 : « Bouquet » flotte à 3\d cm de la main droite de Léo \(accroché à la main par un ride, images .*\) : un ride garde une place fixe dans le repère de la main.*fais-le tenir par la main \(motion : hold sur « Bouquet », hand R, L ou both ; release pour le lâcher\) au lieu du ride/);
 assert.deepEqual(fixOf({ pos: beside(0.02) }, { m: motion("RightHand") }), [], "a ride that keeps it in the palm");
-assert.deepEqual(fixOf({ pos: beside(0.3) }, { m: motion("Spine2") }), [], "a ride on the chest is not measured");
+assert.deepEqual(fixOf({ pos: CHEST }, { m: motion("Spine2") }), [], "a ride on the chest is not measured from the palm (one off the body is: p41)");
 assert.deepEqual(fixOf({ pos: beside(0.3) }), [], "no hold, no ride: nothing to measure");
 // 4. an insert or a cutaway is never measured
 assert.deepEqual(fixOf({ pos: beside(0.3), bits: 2 }, { planned: shot({ kind: "insert", subject: undefined, focus: "bouquet" }) }), [], "an insert");

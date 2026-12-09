@@ -5,11 +5,19 @@
 // from the palm of that hand (the wrist and the knuckles): its surface further than HOLD_MM is a fix, the object floats
 // beside the hand on screen (a ride keeps a fixed place in the hand's frame, which turns with the wrist). The object is
 // its box (or its drawn parts) where its track puts it, turned as the track turns it. Only a character's scene shot is
-// measured (isCharacterShot), never a cutaway or an insert. Pure: nothing is read or written.
+// measured (isCharacterShot), never a cutaway or an insert. And every object the shot's motion makes ride a joint of the
+// body that is no hand (body-ride.mjs bodyRides: a pile of books on Spine2), on the frames it rides and no hand holds
+// it: its surface (its drawn parts as the motion file's scene has them, else its box) further than RIDE_GAP_MM from the
+// body around that joint (body-gap.mjs carrierSolids, the look's solids posed by the take) on most of them or on the
+// first is a fix, the object floats in front of the body. Pure: nothing is read or written.
 import { isCharacterShot } from "./shot-kind.mjs";
 import { bodyOf, num, poseAt } from "./shot-body.mjs";
-import { boxDistance, propObject } from "./action-target.mjs";
-import { apply, matFromQuat, sub, T } from "../../src/motion3/compiler/math.js";
+import { boxDistance, propObject, sidesOf } from "./action-target.mjs";
+import { bodyRides, objectBoxes, placeBoxes, RIDE_GAP_MM } from "./body-ride.mjs";
+import { apply, matFromQuat, mul, sub, T } from "../../src/motion3/compiler/math.js";
+import { INDEX, JOINTS } from "../../src/lowvis/rig17.js";
+import { bodyGap, carrierSolids, placeSolids, surfaceSolids } from "../../src/lowvis/pi/body-gap.mjs";
+import { figureOf } from "../../src/lowvis/studio/figure.js";
 
 export const HOLD_MM = 100; // the object's surface that far from the palm of the hand that has it: it floats
 const PALM = ["Hand", "HandMiddle1", "HandIndex1"];
@@ -40,8 +48,33 @@ function trackOf(characters, id) {
 	return null;
 }
 
+/** The French lines of a shot whose objects ride a joint of the body that is no hand without touching the body there. */
+function bodyRideLines(scene, { shot, row, motion }, frames, characters) {
+	const rows = scene.objects ?? [], start = Math.round(num(row.startFrame)), solids = surfaceSolids(figureOf()), lines = [];
+	for (const r of bodyRides(motion?.spec)) {
+		const who = castOf(characters, r.of), object = propObject(rows, { studioIds: motion?.scene?.studioIds }, r.prop), found = object && trackOf(characters, object.id);
+		if (!who || !found) continue;
+		const { track } = found, count = track.pos.length / 3, body = bodyOf(who), carrier = carrierSolids(solids, INDEX[r.joint]);
+		const drawn = (motion?.scene?.props ?? []).find((p) => p.id === r.prop), size = drawn?.size ?? sidesOf(object);
+		const boxes = objectBoxes(drawn, size).map((b) => ({ ...b, c: [b.c[0], b.c[1] + size[1] / 2, b.c[2]] })); // from its centre to its pivot, at its base
+		const measured = [];
+		for (const frame of frames) {
+			const k = Math.max(0, Math.min(count - 1, Math.round(frame)));
+			if (frame < start + r.frame || frame >= start + r.next || track.hand?.[k]) continue;
+			const { P, R } = poseAt(body, frame), turn = matFromQuat(Array.from(track.quat.subarray(k * 4, k * 4 + 4)));
+			const jointAt = (j) => { const b = body.sk.index[JOINTS[j]], m = mul(R[b], T(body.sk.restWorldRot[b])); return { c: P[b].map((v) => v * body.size), turn: (v) => apply(m, v) }; };
+			measured.push({ frame, d: bodyGap(placeSolids(carrier, jointAt, body.size), placeBoxes(boxes, Array.from(track.pos.subarray(k * 3, k * 3 + 3)), (v) => apply(turn, v))).d });
+		}
+		const far = measured.filter((m) => m.d * 1000 > RIDE_GAP_MM);
+		if (!far.length || !(far.length * 2 > measured.length || far[0] === measured[0])) continue;
+		const name = `« ${object.name || object.id} »`, whoName = who.subject || who.name || who.id;
+		lines.push(`${shot.id} : ${name} est accroché à ${whoName} (ride sur ${r.joint}) mais flotte à ${cm(far[0].d)} de son corps (images ${far.map((m) => m.frame).join(", ")}) : rien ne le tient ; fais-le porter dans les bras (motion : carry sur ${name}, ou hold sur ${name} avec hand both) au lieu du ride, ou rapproche son at pour qu'il touche le corps`);
+	}
+	return lines;
+}
+
 /**
- * The French lines of a shot whose held objects float off the hand: (scene, { shot, row, motion }, frames) -> [sentences].
+ * The French lines of a shot whose held objects float off the hand (or off the body they ride): (scene, { shot, row, motion }, frames) -> [sentences].
  * frames: the scene frames measured (action-view.mjs sampleFrames).
  */
 export function heldReachLines(scene, { shot, row, motion = null }, frames) {
@@ -79,5 +112,5 @@ export function heldReachLines(scene, { shot, row, motion = null }, frames) {
 			? `${shot.id} : ${name} flotte à ${cm(worst.d)} ${hand} de ${who} (accroché à la main par un ride, images ${far.map((s) => s.frame).join(", ")}) : un ride garde une place fixe dans le repère de la main, qui tourne avec le poignet ; fais-le tenir par la main (motion : hold sur ${name}, hand R, L ou both ; release pour le lâcher) au lieu du ride`
 			: `${shot.id} : ${name} flotte à ${cm(worst.d)} ${hand} de ${who} alors qu'il le tient (images ${far.map((s) => s.frame).join(", ")}) : l'objet n'est pas dans la main ; reprends la prise (hold sur ${name}, la main sur l'objet) et vérifie la taille de l'objet`);
 	}
-	return lines;
+	return [...lines, ...bodyRideLines(scene, { shot, row, motion }, frames, characters)];
 }

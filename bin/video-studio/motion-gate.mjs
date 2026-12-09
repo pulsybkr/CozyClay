@@ -3,10 +3,13 @@
 // action aims it at an object and that ends far from its target (a mime beside the object), a body deep inside a prop
 // (through the sofa), a prop the motion moves that the set does not have (a hand holding nothing), a prop that rides a
 // joint of a hand (its fixed place in the hand's frame turns with the wrist: the object floats off the visible hand; a
-// hold puts it in the hand). Each refusal says what to change. accept: true on the call installs the motion all the same.
+// hold puts it in the hand), a prop that rides a joint of the body that is no hand and does not touch the body there
+// (body-ride.mjs: it floats in front of the chest). Each refusal says what to change. accept: true on the call installs the motion all the same.
 import { INDEX, JOINTS, JOINT_COUNT } from "../../src/lowvis/rig17.js";
 import { BODY as ENGINE_BODY } from "../../src/lowvis/engine-simple/spec-layers.js";
 import { heldInsideText, heldOn } from "../../src/lowvis/pi/inside-held.mjs";
+import { figureOf } from "../../src/lowvis/studio/figure.js";
+import { bodyRideRefusals } from "./body-ride.mjs";
 
 /** A hand aimed at an object that ends further than this from its target (mm) is refused. */
 export const HAND_MISS_MM = 150;
@@ -132,12 +135,12 @@ function latestAim(spec, who, frame, props, hips) {
 }
 
 /**
- * refusals({ rows, spec, scene, clip, missing, action }) -> [{ kind: "hand" | "inside" | "hinge" | "ride" | "missing", text, ... }]: why the motion
+ * refusals({ rows, spec, scene, clip, missing, action, look }) -> [{ kind: "hand" | "inside" | "hinge" | "ride" | "missing", text, ... }]: why the motion
  * is not installed, each with what to change. rows: the compile's measured rows (compile-tool.mjs result.rows); spec and
  * scene: as compiled (result.spec, result.scene); clip: the compiled clip; missing: the props the motion moves that the
- * set does not have (motion-objects.mjs shotTakes).
+ * set does not have (motion-objects.mjs shotTakes); look: the look the bodies are drawn in (figure.js figureOf).
  */
-export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missing = [], action = "" }) {
+export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missing = [], action = "", look = figureOf() }) {
 	const props = new Map((scene.props ?? []).filter(p => Array.isArray(p.size) && Array.isArray(p.at) && !p.hollow).map(p => [p.id, p]));
 	const bodies = new Map((clip?.characters ?? []).map(c => [c.id, c])), out = [];
 	for (const row of rows) {
@@ -188,9 +191,10 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 		out.push({ kind: "ride", prop: r.prop, who: r.of, joint: r.joint, frame: r.frame,
 			text: `${r.prop} rides ${r.of}'s ${r.joint} (the ride at f${r.frame}): a ride keeps a fixed place in the hand's frame, which turns with the wrist, so the object floats off the visible hand. Put it in the hand instead: [${r.frame}, "hold", {prop: "${r.prop}", hand: "${side}"}] in ${r.of}'s actions (hand: "L", "R" or "both"; the object follows the hand and settles on the visible hand), and [<frame>, "release", {prop: "${r.prop}"}] to let go. A ride on the chest or the back (Spine2) stays allowed.` });
 	}
+	out.push(...bodyRideRefusals({ spec, scene, clip, look }));
 	for (const id of missing) out.push({ kind: "missing", prop: id, text: `the spec moves ${id}, which is not an object of the set: add it to the set first (video_dress_set), then use the id video_shot_scene gives it. A prop added to the scene alone is never drawn.` });
 	return out;
 }
 
 /** The answer's text for refusals: what keeps the motion out and what to do. */
-export const refusalText = list => [`Not installed: ${list.length} problem${list.length === 1 ? "" : "s"} (a hand more than ${HAND_MISS_MM} mm off an object it aims at, a body more than ${BODY_INSIDE_MM} mm inside a prop, a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist, a moved prop the set lacks, a prop riding a hand).`, ...list.map(r => `- ${r.text}`), "Fix the spec and call again. accept: true installs it as it is: only for a case you mean."].join("\n");
+export const refusalText = list => [`Not installed: ${list.length} problem${list.length === 1 ? "" : "s"} (a hand more than ${HAND_MISS_MM} mm off an object it aims at, a body more than ${BODY_INSIDE_MM} mm inside a prop, a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist, a moved prop the set lacks, a prop riding the body without touching it, a prop riding a hand).`, ...list.map(r => `- ${r.text}`), "Fix the spec and call again. accept: true installs it as it is: only for a case you mean."].join("\n");
