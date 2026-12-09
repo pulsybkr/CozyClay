@@ -22,11 +22,11 @@ export function exposureIssues(frames, { measure = meanLuma } = {}) {
 	for (const { id, png } of frames) {
 		const luma = Math.round(measure(png));
 		if (luma >= BURNT_LUMA) {
-			issues.push(`${id} est trop clair, brûlé (luminosité moyenne ${luma}/255, au plus ${BURNT_LUMA} ; vise 100 à 190) : baisse d'abord l'intensité des lampes les plus fortes (light.intensity), puis stage.lighting.exposure vers 1,2 ; ne descends pas ambient sous 0,7 ; garde l'image claire et lisible, sans blanc écrasé`);
+			issues.push(`${id} est trop clair, brûlé (luminosité moyenne ${luma}/255, au plus ${BURNT_LUMA} ; vise 100 à 190) : baisse d'abord l'intensité des lampes les plus fortes (light.intensity), puis règle stage.lighting.exposure vers 1,2 à 1,3 et garde ambient neutre (0,4 à 0,5) ; garde l'image claire, colorée et lisible, sans blanc écrasé`);
 			continue;
 		}
 		if (luma >= DARK_LUMA) continue;
-		issues.push(`${id} est trop sombre (luminosité moyenne ${luma}/255, au moins ${DARK_LUMA} ; vise 100 à 130) : relève stage.lighting.exposure (1,2 à 1,4) et ambient (0,7 à 0,9), éclaircis les murs et le sol s'ils sont sombres, et éclaire le sujet de face ou de trois quarts (une lumière douce de face, point-light à 2-3 m, range 0 ; toute lampe : range 0 ou au moins 1,5 fois sa distance à sa cible) ; garde le contraste avec les couleurs, pas avec le noir`);
+		issues.push(`${id} est trop sombre (luminosité moyenne ${luma}/255, au moins ${DARK_LUMA} ; vise 110 à 160) : règle stage.lighting.exposure vers 1,3 (1,2 à 1,4) avec ambient neutre (0,4 à 0,5), hemiSky blanc chaud (#fff6ea) et hemiGround clair (#d9ccb8), et ajoute ou relève une clé spot-light (shadow: true, intensité 80 à 120, angle 45 à 50°, aim sur le sol où jouent les personnages ; point-light toujours shadow: false, intensité 1,5 à 2 ; toute lampe : range 0 ou au moins 1,5 fois sa distance à sa cible) sur une palette à teintes franches (saturation 0,25 à 0,50, valeur 0,60 à 0,88) ; garde le contraste avec les couleurs et la clé, pas avec le noir`);
 	}
 	return issues;
 }

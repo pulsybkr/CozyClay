@@ -13,6 +13,7 @@ import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { assessSet } from "./set-quality.mjs";
 import { placementFacts } from "./placement-facts.mjs";
+import { guardPracticalLight } from "./light-guard.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -91,6 +92,7 @@ function addPrimitives(scene, primitives) {
 
 function addPracticalLights(scene, lights) {
 	const added = [];
+	const warnings = [];
 	for (const spec of lights) {
 		if (!spec || typeof spec !== "object") continue;
 		const rawKind = String(spec.kind || spec.type || "point-light").toLowerCase();
@@ -100,11 +102,14 @@ function addPracticalLights(scene, lights) {
 		if (spec.name) obj.name = String(spec.name);
 		if (spec.y != null && Number.isFinite(Number(spec.y))) obj.y = Number(spec.y);
 		const typeHint = kind.replace("-light", "");
-		obj.light = normalizeObjectLight({ ...(obj.light ?? {}), ...spec, type: typeHint }, typeHint);
+		const rawLight = normalizeObjectLight({ ...(obj.light ?? {}), ...(spec.light && typeof spec.light === "object" ? spec.light : {}), ...spec, type: typeHint }, typeHint);
+		const guarded = guardPracticalLight(rawLight, { id: obj.id, name: obj.name });
+		obj.light = guarded.light;
+		if (guarded.warning) warnings.push(guarded.warning);
 		scene.objects.push(obj);
-		added.push({ id: obj.id, name: obj.name, kind });
+		added.push({ id: obj.id, name: obj.name, kind, shadow: obj.light.shadow });
 	}
-	return added;
+	return { added, warnings };
 }
 
 async function addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) {
@@ -174,7 +179,7 @@ export async function dressEpisodeSet({
 	applyLightingConfig(scene.stage, lighting);
 	if (Array.isArray(characters) && characters.length) applyCharacterUpdates(scene, characters);
 	const addedPrimitives = Array.isArray(primitives) ? addPrimitives(scene, primitives) : [];
-	const addedLights = Array.isArray(lights) ? addPracticalLights(scene, lights) : [];
+	const { added: addedLights, warnings: lightWarnings } = Array.isArray(lights) ? addPracticalLights(scene, lights) : { added: [], warnings: [] };
 	const addedLibrary = Array.isArray(libraryAssets) ? await addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) : [];
 
 	const nextDoc = createProjectDocument({
@@ -193,7 +198,7 @@ export async function dressEpisodeSet({
 		ok: true, slug: paths.slug, set, sceneId: scene.id,
 		lighting: scene.stage.lighting?.preset ?? "studio",
 		characterCount: scene.stage.characters.length, objectCount: scene.objects.length,
-		addedPrimitives, addedLights, addedLibrary, ...(placement.length ? { placement } : {}),
+		addedPrimitives, addedLights, addedLibrary, ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
 		quality: { interior: quality.interior, issues: quality.issues, ...(quality.issues.length ? { next: "Corrige chaque point de quality.issues avant de passer à la suite." } : {}) },
 	};
 }

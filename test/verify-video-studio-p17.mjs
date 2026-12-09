@@ -174,7 +174,7 @@ try {
 
 	// 7 ter. Burnt pictures are flagged, clear readable ones are not, dark ones still are.
 	const burnt = (await decorOf(["MS", "CU"], "0xf8f8f8")).file.fix;
-	assert.ok(burnt.some((line) => line.startsWith("D1 est trop clair") && line.includes("light.intensity") && line.includes("0,7")), `burnt: ${burnt.join(" | ")}`);
+	assert.ok(burnt.some((line) => line.startsWith("D1 est trop clair") && line.includes("light.intensity") && line.includes("0,4 à 0,5")), `burnt: ${burnt.join(" | ")}`);
 	assert.deepEqual((await decorOf(["MS", "CU"], "0xa0a0a0")).file.fix, [], "a clear, readable picture is not flagged");
 	assert.ok((await decorOf(["MS", "CU"], "0x141414")).file.fix.some((line) => line.startsWith("D1 est trop sombre")), "a dark one still is");
 
