@@ -69,7 +69,7 @@ function specPropIds(acts, start, end) {
 }
 
 /** The set's object a take's prop id stands for: its tie, else an object of that name (the take's ids are names with _). */
-function propObject(rows, lowvis, id) {
+export function propObject(rows, lowvis, id) {
 	const tied = lowvis?.ties?.[id] ?? lowvis?.studioIds?.[id] ?? Object.entries(lowvis?.given ?? {}).find(([, prop]) => prop === id)?.[0];
 	const idOf = (name) => String(name ?? "").trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
 	return rows.find((row) => row.id === tied) ?? rows.find((row) => row.id === id || idOf(row.name) === id) ?? null;

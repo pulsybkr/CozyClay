@@ -5,7 +5,9 @@
 // - the body in a piece of furniture (deeper than INSIDE_MM; not the seat it sits on, not the action's own object): a fix;
 // - the head out of the picture at the contact, or on more than OUT_SHARE of the shot once an entrance at its start or an
 //   exit at its end that the action says is left out: a fix;
-// - the chest bent past BEND_DEG, the contact after LATE_SHARE of the shot: notes.
+// - the chest bent past BEND_DEG, the contact after LATE_SHARE of the shot: notes;
+// - on every scene shot with a character, an object held or riding a hand further than HOLD_MM from its palm: a fix
+//   (held-reach.mjs).
 // Only scene shots with a subject and an action are measured: never a cutaway, an insert or a shot without a character.
 // The plan's size, view and move stand: no sentence asks for a closer or centred shot; a close-up on the face (CU, ECU)
 // has no hand to show, an over-the-shoulder shot may cut the head it looks past. Pure: nothing is read or written.
@@ -13,6 +15,7 @@ import { normalizeSizeKey } from "./framing.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
 import { actingCharacter, bodyOf, cameraTrack, num, poseAt, shotCast } from "./shot-body.mjs";
 import { actionObjects, boxDistance, furnitureOf, inObject, objectAt, sidesOf } from "./action-target.mjs";
+import { heldReachLines } from "./held-reach.mjs";
 import { add, apply, scale } from "../../src/motion3/compiler/math.js";
 import { shotAspectRatio } from "../../src/shot.js";
 
@@ -78,6 +81,12 @@ function sampleAt(ctx, frame) {
 	return { frame, reach, inside, out: seen ? !seen.some(inPicture) : null, bend: Math.acos(Math.max(-1, Math.min(1, chest[1] / Math.hypot(...chest)))) * DEG };
 }
 
+/** The scene frames measured on a shot row: SAMPLES spread over it, the first and the last included. */
+const sampleFrames = (row) => {
+	const start = Math.round(num(row.startFrame)), end = Math.max(start, Math.round(num(row.endFrame, start))), count = Math.min(SAMPLES, end - start + 1);
+	return [...new Set(Array.from({ length: count }, (_, i) => Math.round(start + ((end - start) * i) / Math.max(1, count - 1))))];
+};
+
 /** Why a shot's action is not measured ("" when it is): not a character's scene shot, no subject, no action. */
 const notMeasured = (shot) => (!isCharacterShot(shot) ? "plan de coupe" : !shot.subject ? "sans sujet" : !String(shot.action ?? "").trim() ? "sans action" : "");
 
@@ -91,10 +100,9 @@ export function shotAction(scene, { shot, row, motion = null }, { at = [] } = {}
 	if (!body || !row) return null;
 	const start = Math.round(num(row.startFrame)), end = Math.max(start, Math.round(num(row.endFrame, start)));
 	const cast = shotCast(scene, end), target = actionObjects(scene, shot, character, start, end, { motion });
-	const own = new Set(target?.rows ?? []), count = Math.min(SAMPLES, end - start + 1);
+	const own = new Set(target?.rows ?? []);
 	const ctx = { body, cast, close: FACE_SIZES.has(normalizeSizeKey(shot.size)), cam: cameraTrack(scene, row, cast), aspect: shotAspectRatio(scene.stage?.shotAspect), targets: target?.rows ?? null, furniture: furnitureOf(scene).filter((r) => !own.has(r)) };
-	const frames = [...new Set(Array.from({ length: count }, (_, i) => Math.round(start + ((end - start) * i) / Math.max(1, count - 1))))];
-	const samples = frames.map((frame) => sampleAt(ctx, frame));
+	const samples = sampleFrames(row).map((frame) => sampleAt(ctx, frame));
 	const nearest = target ? Math.min(...samples.map((s) => s.reach)) : null;
 	const contact = target && target.mode !== "toward" && nearest !== null && nearest * 1000 <= REACH_MM ? samples.find((s) => s.reach <= nearest + CONTACT_SLACK) : null;
 	return { name: shot.subject, target, samples, nearest, contact, start, end, at: at.map((frame) => sampleAt(ctx, frame)) };
@@ -174,9 +182,8 @@ export function actionViewIssues(scene, items) {
 	const fix = [], notes = [];
 	for (const item of items) {
 		try {
-			const m = shotAction(scene, item);
-			if (!m) continue;
-			const lines = shotLines(item.shot, m);
+			const m = shotAction(scene, item), lines = m ? shotLines(item.shot, m) : { fix: [], notes: [] };
+			if (item.row) lines.fix.push(...heldReachLines(scene, item, sampleFrames(item.row)));
 			fix.push(...lines.fix.map((line) => `${line} (mesure géométrique)`));
 			notes.push(...lines.notes);
 		} catch (error) {
