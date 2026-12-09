@@ -8,6 +8,7 @@ import { computeShotFraming } from "./framing.mjs";
 import { focusCameraKeys, wallBoxes } from "./focus.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
 import { applyScenePresenceVis } from "./presence-vis.mjs";
+import { guardSceneLights } from "./light-guard.mjs";
 
 export { computeShotFraming };
 
@@ -137,6 +138,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 	const syncedScenes = [];
 	const usedIds = new Set();
 	const summarySets = [];
+	const lightWarnings = [];
 
 	for (const setId of setOrder) {
 		const setMeta = timeline.sets?.[setId] ?? {};
@@ -158,6 +160,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 		const setShots = shotsBySet.get(setId) ?? [];
 		const syncedShots = syncShotsForScene(scene, setShots, { aspect: timeline.aspect || "9:16", resetCameras });
 		applyScenePresenceVis(timeline, scene);
+		lightWarnings.push(...guardSceneLights(scene));
 		syncedScenes.push(scene);
 		usedIds.add(scene.id);
 		summarySets.push({
@@ -181,5 +184,5 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 		workflow: existingProject?.workflow,
 	});
 	writeFileSync(paths.projectFile, `${JSON.stringify(projectDoc, null, 2)}\n`, "utf8");
-	return { ok: true, slug: paths.slug, projectFile: paths.projectFile, aspect: timeline.aspect, sets: summarySets, totalShots: timeline.shots.length };
+	return { ok: true, slug: paths.slug, projectFile: paths.projectFile, aspect: timeline.aspect, sets: summarySets, totalShots: timeline.shots.length, ...(lightWarnings.length ? { warnings: lightWarnings } : {}) };
 }

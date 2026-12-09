@@ -22,3 +22,19 @@ export function guardPracticalLight(light, { id = null, name = null } = {}) {
 		},
 	};
 }
+
+/**
+ * Guard every point-light already in a scene (existing projects, lights placed live in the Studio): the same correction
+ * as guardPracticalLight, applied in place at episode sync so stills and clips never render a shadowed point-light.
+ * Returns the receipt warnings (empty when the scene is clean).
+ */
+export function guardSceneLights(scene) {
+	const warnings = [];
+	for (const object of scene?.objects ?? []) {
+		const guarded = guardPracticalLight(object?.light, { id: object?.id ?? null, name: object?.name ?? null });
+		if (!guarded.warning) continue;
+		object.light = guarded.light;
+		warnings.push(guarded.warning);
+	}
+	return warnings;
+}

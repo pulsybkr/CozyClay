@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { guardPracticalLight } from "../bin/video-studio/light-guard.mjs";
+import { guardPracticalLight, guardSceneLights } from "../bin/video-studio/light-guard.mjs";
 import { lightGuide } from "../bin/video-studio/director-light.mjs";
 import { exposureIssues } from "../bin/video-studio/exposure.mjs";
 import { videoManual } from "../bin/video-studio/manual.mjs";
@@ -135,5 +135,19 @@ assert.match(skill, /#fff6ea.*#d9ccb8/, "SKILL: hemiSky & hemiGround");
 assert.match(skill, /shadow: true.*reserved for `spot-light`.*`point-light` is always `shadow: false`/, "SKILL: shadow rule");
 assert.match(skill, /saturation `0\.25–0\.50`/, "SKILL: palette saturation");
 assert.doesNotMatch(skill, /`ambient` `0\.7–0\.9`/, "SKILL: old ambient 0.7–0.9 removed");
+
+// Existing scenes (old projects, lights placed live): guardSceneLights corrects them in place at sync.
+{
+	const scene = { objects: [
+		{ id: "pt", name: "Lampe", light: { type: "point", shadow: true, intensity: 2 } },
+		{ id: "sp", light: { type: "spot", shadow: true, intensity: 90 } },
+		{ id: "cube", kind: "cube" },
+	] };
+	const warnings = guardSceneLights(scene);
+	assert.equal(scene.objects[0].light.shadow, false, "existing point-light shadow corrected in place");
+	assert.equal(scene.objects[1].light.shadow, true, "existing spot-light keeps its shadow");
+	assert.deepEqual(warnings.map((w) => w.code + ":" + w.id), ["POINT_LIGHT_SHADOW:pt"], "one receipt warning per corrected light");
+	assert.deepEqual(guardSceneLights(scene), [], "a clean scene gives no warning");
+}
 
 console.log("PASS verify-video-studio-p42 (Lot 1 Couleurs A: point-light shadow guard, spot key, neutral ambient, distinct-hue palette)");
