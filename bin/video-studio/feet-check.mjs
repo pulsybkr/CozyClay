@@ -7,7 +7,7 @@
 // - standing character floating above the floor by more than FLOAT_M (3 cm), excluding running/jumping airborne phases.
 import { createSkeleton, fk } from "../../src/motion3/compiler/skeleton.js";
 import { add, apply, mul, quatFromMat, ry, scale, T } from "../../src/motion3/compiler/math.js";
-import { solePoints } from "../../src/motion3/qa/geometry.js";
+import { applyLegIk, footSolePoints } from "../../src/figure-leg-ik.js";
 import { TIMELINE_FPS } from "../../src/timeline-defaults.js";
 import { floorSampler } from "./floor-height.mjs";
 import { normalizeKind } from "./shot-kind.mjs";
@@ -53,7 +53,7 @@ function posedSkeleton(from, carry, quats, hips) {
 		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
 	});
 	const dst = fk(to, local, [hips[0], yTo + (hips[1] - yFrom) * (yTo / yFrom), hips[2]]);
-	return { sk: to, pose: dst };
+	return { sk: to, pose: applyLegIk(from, to, src, dst) };
 }
 
 /** Frame indices sampled over a shot row (every frame up to MAX_SAMPLES, evenly stepped past that). */
@@ -96,7 +96,7 @@ function measureCharacterShot(character, body, row, floorAt) {
 		const { sk, pose } = posedSkeleton(from, carry, quats, hips);
 		const restHipsY = sk.restWorldPos[sk.index.Hips][1];
 		const localPts = ["Left", "Right"].flatMap((side) => {
-			const sp = solePoints(sk, pose, side);
+			const sp = footSolePoints(sk, pose, side);
 			return [sp.heel, sp.ball, sp.tip];
 		});
 		const lowLocalY = Math.min(...localPts.map((pt) => pt[1]));

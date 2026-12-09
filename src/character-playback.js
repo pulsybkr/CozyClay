@@ -15,6 +15,7 @@ import { mul, T, quatFromMat } from "./motion3/compiler/math.js";
 import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
 import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
+import { applyLegIk } from "./figure-leg-ik.js";
 import { canonicalPalmFrames } from "./figure-hand-frames.js";
 import { cleanElbowPose } from "./figure-elbow.js";
 import { applyHandPoses, handCurlsAt } from "./figure-hands.js";
@@ -43,7 +44,8 @@ function carryState(from, to, quats, hips, opts = null) {
 		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
 	});
 	const dst = fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
-	let out = opts?.ikWeights ? applyArmIk(from, to, src, dst, opts.ikWeights) : dst;
+	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, dst, opts);
+	if (opts?.ikWeights) out = applyArmIk(from, to, src, out, opts.ikWeights);
 	if (opts?.handCurls) out = applyHandPoses(to, out, opts.handCurls);
 	return { carry, src, out };
 }
