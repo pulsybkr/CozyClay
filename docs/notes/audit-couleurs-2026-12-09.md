@@ -259,11 +259,9 @@ Mesures sans rendu : étalonnages du master (tableau 3.7), matrice d'encodage (t
 
 ## 6. Ce que je n'ai pas pu vérifier
 
-- L'essai « occlusion rallumée » et l'essai « réglage cible complet » (R7, R8) : non lancés. Aucun réglage cible n'est validé à l'œil.
-- Pourquoi une lampe qui porte une ombre n'en dessine aucune au sol (R4, R5).
 - Les repères « anime coloré » : aucune image de référence mesurée. Seule l'échelle Hasler est publiée.
 - Les matériaux des GLB de bibliothèque.
-- Les extérieurs : un seul plan mesuré (ep767-S14, le plus coloré). Brouillard et préréglages `golden`, `dusk`, `night`, `overcast`, `stage` non testés.
+- Les extérieurs : brouillard et préréglages `golden`, `dusk`, `night`, `stage` non testés (un essai `overcast` → jour fait en complément).
 - Le rendu GPU (Modal) : supposé identique au rendu local, non comparé. `modal_render.py` non lu.
 - Le comportement des lecteurs face à un fichier sans étiquette de couleur.
 - L'effet de la conversion MToon → standard sur la plainte.
@@ -273,3 +271,97 @@ Mesures sans rendu : étalonnages du master (tableau 3.7), matrice d'encodage (t
 ## 7. État du dépôt
 
 Aucun fichier suivi modifié par cet audit, `dist/` non touché (les essais sur le rendu utilisent une copie dans le scratchpad). Seul ce fichier est créé. `git status` montre aussi `src/lowvis/engine-simple/engine.js` modifié et deux fichiers neufs (`first-grip.js`, `test/lowvis/verify-carry-first-frame.mjs`) : ils ne viennent pas de cet audit.
+
+## Complément (2026-12-09, suite)
+
+Audit seul, aucun fichier suivi modifié hors cette note, `dist/` non touché (occlusion : copie `fake/dist` du scratchpad). Outils de la suite : `/private/tmp/claude-502/s/394124409802/scratchpad/audit-couleurs/suite/` (`variante2.mjs`, `variante2-a.mjs` = version finale, `variante-rue.mjs`, `cadres.mjs` = images fixes d'un plan par Studio headless, `sonde-*.mjs`, `rendu2.sh`, `m.mjs`/`m2.mjs` = mesure avec `mesure.mjs`). 5 rendus de clips (R7 à R10, R9b) sous verrou, plus 9 sessions de sonde (images fixes) sous le même verrou. Copies d'épisode remises à l'état d'origine (vérifié par `cmp`).
+
+### C.1 Cause de l'absence d'ombre : une lampe ponctuelle à ombre n'éclaire rien
+
+Mesures (sondes `sonde-lampes.mjs`, `sonde-point.mjs`, `sonde-mini.mjs`, couloir de h99, même cadre, luma du sol par bandes) :
+
+| Lampe d'essai (1,9 · 2,75 · 3,4) | luma du sol (8 bandes) | ombres des personnages |
+|---|---|---|
+| éteinte (intensité 0) | 169 181 181 180 177 178 177 175 | — |
+| point-light 14, `shadow: true` | **169 181 181 180 177 178 177 175** (pixels identiques à éteinte) | aucune |
+| point-light 14, `shadow: false` | 174 187 190 196 197 200 200 199 | aucune (pas d'ombre demandée) |
+| spot-light 60, angle 40, `shadow: true` | 185 204 211 217 218 221 218 189 | **oui, au sol, nettes** |
+| point-light 14, `shadow: true`, look toon coupé (`window.__cozyFinish("off")`) | identique à éteinte | aucune |
+| idem avec `shadow.bias` 0 / +0,002, `near` 0,1 | identique à éteinte | aucune |
+
+- **Cause.** Une lampe ponctuelle qui porte une ombre est entièrement « dans l'ombre » dans une pièce fermée : elle n'ajoute aucun photon. Dans une scène minimale (sol + cube, rien autour), la même lampe éclaire mais le cube ne projette rien. Les deux cas disent la même chose : la lecture de la carte d'ombre en cube renvoie le mauvais occultant (en pièce : un mur ou le plafond, donc tout est ombré ; à vide : rien, donc tout est éclairé). Les spots (carte d'ombre 2D) marchent.
+- **Hors de cause** (vérifié) : le look toon (même résultat look coupé), les drapeaux du sol et des meubles (`src/props.jsx:51-94` `castShadow`/`receiveShadow` sur toutes les primitives, `src/imported-mesh.jsx:66-67`, `src/imported-rig-root.js:58-59` ; sonde : 172 meshes portent, 174 reçoivent), la shadow map (allouée, 512², near 0,03, far 40), le biais, le plafond de 4 ombres (`src/object-look.js:44`, non atteint).
+- **Où.** Création : `src/scene-lights.jsx:31-47` (`makeLight` : `castShadow` sur une `PointLight`, carte 512, near 0,03, far `SHADOW_FAR`), far mis à jour `src/scene-light-place.js:67-73`. Mode d'ombre : `src/App.jsx:4440` (`shadows="percentage"` = PCF, donc chemin `samplerCubeShadow`). Rendu : three 0.187, `node_modules/three/src/renderers/webgl/WebGLShadowMap.js:246-263` (cube de profondeur + `LessEqualCompare`) et `getPointShadow` dans `node_modules/three/src/renderers/shaders/ShaderChunk/shadowmap_pars_fragment.glsl.js`. Moteur WebGL du rendu local : `ANGLE (Intel, ANGLE Metal Renderer: Intel Iris Plus Graphics 655)`. La ligne fautive dans three ou ANGLE n'est pas isolée.
+- **Ce qui le déclenche.** La consigne : `bin/video-studio/manual.mjs:13` et `bin/video-studio/director-light.mjs:9` demandent « point-light ou spot-light, shadow: true ». Sur 21 épisodes : **89 lampes ponctuelles sur 174 ont `shadow: true`** (14 épisodes) ; 3 spots seulement. Dans h99, la lampe `key_couloir_1` (3,4) était donc éteinte de fait, pas seulement « enfermée dans le néon » (§3.3), et la lampe d'essai de R5/R6 (intensité 14) n'a rien éclairé : R5 et R6 ont été faits sans lampe clé.
+
+Images : `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-couleurs/suite-lampes_point-ombre_point-sans-ombre_spot-ombre_spot-sans-ombre.png` (ombres des personnages visibles sur le 3e panneau seulement), `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-couleurs/suite-scene-minimale_point_sans-ombre_ombre_ombre-stock_look-coupe-ombre_look-coupe-sans-ombre.png`.
+
+### C.2 Essai « occlusion rallumée » (`occlusion: true` dans la copie de `dist/`, `src/stage-finish.js:32`, appliqué `:175`)
+
+| Image | C\* | neutre | luma | écart |
+|---|---|---|---|---|
+| h99 S3 base / occlusion | 19,4 / 18,8 | 38 % / 39 % | 163 / 158 | 150 / **166** |
+| h99 S18 base / occlusion | 18,5 / 18,1 | 27 % / 28 % | 181 / 177 | 153 / **163** |
+| clip S3 variante finale R7 / R10 (occlusion) | 26,3 / 25,6 | 8 % / 9 % | 138 / 133 | 123 / **137** |
+| clip S18 variante finale R8 / R10 (occlusion) | 32,5 / 32,0 | 7 % / 7 % | 148 / 146 | 125 / **134** |
+
+Lecture : l'occlusion ajoute une ombre de contact douce sous les chaises, les tables et les pieds, et assombrit les coins (contraste +9 à +16). Elle ne colore rien (C\* −0,5). Gain réel mais secondaire, et il demande du code (look toon validé par le propriétaire). Image : `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-couleurs/suite-occlusion_S3-base_S3-occl_S18-base_S18-occl.png`.
+
+### C.3 Variante réussie en intérieur : oui pour S3 (couloir), oui à l'œil pour S18 (cafétéria)
+
+Tout est réglable aujourd'hui par MCP, sans code : couleurs des objets, `video_dress_set lighting {…}` (le champ passe par `normalizeLighting`, `bin/video-studio/dress-set.mjs:29-53`, donc `hemiSky`, `hemiGround`, `fill` sont acceptés), `lights [{ kind: "spot-light", …, softness, shadow, aim }]` (`dress-set.mjs:92-108`), étalonnage `neon` du master (`bin/video-studio/fx-grades.mjs`). L'étalonnage est **émulé** ici par ffmpeg avec les filtres exacts de `neon` à 0,3 (`eq=saturation=1.15:contrast=1.03,colorbalance=rs=0.018:bs=0.024`), pas passé par le master.
+
+| Clip (540×960) | C\* | neutre | vif | luma | écart | colorful | teintes |
+|---|---|---|---|---|---|---|---|
+| S3 base (R1) | 19,5 | 38 % | 1 % | 162 | 149 | 54,9 | orange 85 % |
+| **S3 variante finale (R7)** | **26,3** | **8 %** | 9 % | 138 | 123 | 65,5 | rouge 48 %, orange 38 % (+ vert, jaune, bleu des casiers) |
+| S3 variante + `neon` 0,3 | 31,2 | 7 % | 39 % | 137 | 126 | 74,1 | idem |
+| S18 base (R1) | 18,6 | 26 % | 1 % | 179 | 152 | 38,2 | orange 94 % |
+| S18 essai sol bleu (R7) | 18,8 | 8 % | 11 % | 150 | 127 | 55,8 | vert-cyan 40 %, rouge 31 % |
+| **S18 variante finale, sol miel (R8)** | **32,5** | **7 %** | 57 % | 148 | 125 | 62,1 | orange 80 %, rouge 18 % (+ menthe, bleu des chaises) |
+| S18 variante + `neon` 0,3 | 38,4 | 5 % | 60 % | 147 | 128 | 71,7 | idem |
+
+À l'œil (planches ci-dessous) : S3 a quatre couleurs lisibles (murs sauge, mur du fond jaune, sol terre cuite, casiers bleus), un plafond crème au lieu du gris, une flaque de lumière qui entre par la droite et les ombres des personnages au sol. S18 : mur corail, murs menthe, sol miel, chaises bleues, ombres des chaises au sol. Le contraste de luma baisse (150 → 125) parce que les murs ne sont plus blancs ; l'image ne paraît pas plus plate pour autant, l'ombre et la flaque la structurent. Défauts restants : sur S18 la lampe `key_cafe_center`, rallumée (ombre retirée) et pendue à 0,6 m du plafond, dessine sur le plafond le bord de sa nappe (dessins en escalier) ; le sol terre cuite de S3 reste très présent (caméra basse, sol = 40 % de l'image).
+
+Essais intermédiaires (images fixes, `cadres.mjs`) : palette seule S3 C\* 32,3 mais sol rouge envahissant ; palette + lumière neutre sans clé 30,2 ; sol cafétéria bleu-gris `#abbdd6` C\* 14,4 et neutre 56 % (à éviter : un bleu très pâle sort gris) ; sol bleu `#7eb2cc` trop cyan.
+
+**Réglages exacts de la variante finale** (`suite/v7a.cclayproject`, script `suite/variante2-a.mjs`, réglages `suite/t5.json`) :
+- `lighting` (on garde `preset: "interior"` et ses autres champs) : `ambient 0.4`, `exposure 1.3`, `fill 0.4`, `hemiSky "#fff6ea"`, `hemiGround "#d9ccb8"` (rebond clair : le plafond sort crème, pas gris-brun).
+- Lampes ponctuelles existantes : `shadow: false` partout, intensité ×0,6 (couloir 2,04 / 1,56 / 1,5 / 1,5 / 1,68 ; cafétéria 1,86 / 1,44 / 1,44 / 1,44).
+- Lampe clé ajoutée : `spot-light`, `shadow: true`, `color "#fff1d6"`, `intensity 110`, `angle 50`, `softness 0.5`, `range 0`, placée côté fenêtre, à 0,4-0,5 m sous le plafond, visant le sol où jouent les personnages : couloir (2,6 · 3,2 · 1,6) → aim (−0,8 · 0 · 0) ; cafétéria (4,2 · 3,3 · 1,0) → aim (−1,0 · 0 · 0,6).
+- Palette (teinte°, saturation, valeur HSV → hex) : couloir murs latéraux 95/0,22/0,84 `#bbd6a7`, murs fond/avant 46/0,40/0,88 `#e0cb87`, lambris 165/0,40/0,56 `#568f81`, sol 14/0,32/0,76 `#c29284`, plafond 40/0,12/0,92 `#ebe1ce` ; cafétéria murs latéraux 146/0,30/0,82 `#92d1ae`, murs fond/avant 16/0,40/0,88 `#e09f87`, sol 36/0,36/0,80 `#ccaf83`, plafond 42/0,12/0,92 `#ebe2ce`.
+- Master : `grades` look `neon`, force 0,3 (le seul look existant qui ajoute de la couleur sans virer).
+
+Images et clips :
+- `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-couleurs/suite-S3_base_v6_v6-occl_v6-occl-neon03.png` (base, finale, finale + occlusion, + `neon` 0,3)
+- `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-couleurs/suite-S18_base_v6-sol-bleu_v7a-sol-miel_v7a-neon03.png`
+- `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-couleurs/suite-essai1-S3_base_teintes_teintes+neutre+sansombre_teintes+neutre+spot.png`
+- Clips, même dossier : `suite-r7-v6-S3.mp4`, `suite-r7-v6-neon03-S3.mp4`, `suite-r7-v6-S18.mp4`, `suite-r8-v7a-S18.mp4`, `suite-r8-v7a-S18-neon03.mp4`, `suite-r10-v7a-occl-S3.mp4`, `suite-r10-v7a-occl-S18.mp4`.
+
+### C.4 Extérieur (épisode `7708080951171026207`, décor `rue`, plan S32) : une variante, réussie
+
+| Clip | C\* | neutre | vif | luma | écart | colorful |
+|---|---|---|---|---|---|---|
+| S32 base (R9b) | 9,6 | 72 % | 2 % | 99 | 165 | 24,3 |
+| S32 variante (R9) | **17,5** | **15 %** | 5 % | 137 | 155 | 43,4 |
+| S32 variante + `neon` 0,3 | 19,0 | 14 % | 6 % | 136 | 159 | 49,4 |
+
+Réglages (`suite/variante-rue.mjs`) : `lighting { preset "day", sky "#bcd2e8", skyTop "#4f86c6", ambient 0.8, hemiSky "#dbe8ff", hemiGround "#9a8f78", fill 0.6, fog 0.12, exposure 1.2, shadowSoftness 0.15, envLight 1, ao 0.8, keyLight { x -4, y 10, z -6, intensity 2.1, color "#fff1da" } }` au lieu d'`overcast` (clé 0,55, brouillard 0,24, rebond `#5c5f64`) ; terrain `#a9a69b` → herbe `#7a9e5c`, chaussée `#343942` → `#515762`, trottoir `#bdbbb4` → sable rosé `#d6b9a6`. À l'œil : ciel bleu, herbe verte, trottoir rosé, ombre portée du personnage au sol ; la chaussée reste grise, c'est voulu. La « voiture rouge » (`#bb3038`) sort brun foncé : un GLB garde ses matériaux, la couleur de l'objet ne s'y applique pas.
+Images : `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-couleurs/suite-rue-S32_base_v2_v2-neon03.png` ; clips `suite-r9b-rue-base-S32.mp4`, `suite-r9-rue-v2-S32.mp4`, `suite-r9-rue-v2-S32-neon03.mp4`, même dossier.
+
+### C.5 Pistes mises à jour
+
+- **Nouvelle piste 0 — plus d'ombre sur les lampes ponctuelles (gain fort, coût très faible, P1).** Consigne : `shadow: true` réservé aux `spot-light` ; une `point-light` reste `shadow: false`. Fichiers : `bin/video-studio/manual.mjs:13`, `bin/video-studio/director-light.mjs:9`, `plugins/cozyclay/skills/cozyclay-video/SKILL.md`. Garde-fou côté code (à choisir) : avertissement dans le reçu de `video_dress_set` comme `SHADOW_CAP` (`src/object-look.js` `withShadowCapWarnings`), ou ne plus poser `castShadow` sur une `PointLight` dans `src/scene-lights.jsx:36` tant que le défaut n'est pas corrigé. Les 89 lampes existantes (14 épisodes) se rallument au prochain rendu : vérifier l'exposition des plans concernés. La correction de fond (three / ANGLE) est une tâche à part.
+- **Piste 1 (palette) — confirmée.** Ajouter à la consigne la règle des teintes différentes et un exemple chiffré (tableau C.3). Avertir : un bleu ou un gris très pâle (S < 0,2, V > 0,8) sort neutre à l'image.
+- **Piste 2 (éclairage intérieur) — atteignable sans code pour l'essentiel.** Consigne proposée (à mettre dans `manual.mjs:13` et `director-light.mjs:9`, donc servie par MCP) : « Intérieur : une lampe clé `spot-light` à `shadow: true` près d'une fenêtre ou d'une source, 0,4 à 0,6 m sous le plafond, `aim` sur le sol où jouent les personnages, `angle` 45 à 50, intensité 80 à 120 ; les autres lampes en `point-light` sans ombre, faibles (1,5 à 2), à plus d'un mètre du plafond ; `ambient` 0,4 à 0,5, `exposure` 1,3, `hemiSky` blanc chaud, `hemiGround` clair (`#d9ccb8`) ». Retirer « ambient 0,7 à 0,9 » et « ne descends pas ambient sous 0,7 » (`exposure.mjs:25`). L'occlusion (`stage-finish.js:32`) reste une piste de code, gain secondaire (C.2).
+- **Piste 3 (étalonnage)** : `neon` 0,3 donne +4 à +6 de C\* sans dérive visible ; à proposer en consigne tout de suite, l'étalonnage de base par défaut reste une piste de code.
+- **Seuils du contrôle « fade »** : le critère « au moins 2 teintes au-dessus de 20 % » échoue sur S18 final (orange 80 %), jugé réussi à l'œil : l'histogramme pondéré par la chroma est dominé par le sol. Compter la part neutre et le C\* moyen, et la teinte dominante seulement au-delà de 90 %, ou par zone.
+
+### C.6 Ce qui reste non vérifié
+
+- La ligne fautive (three 0.187 ou ANGLE Metal sur GPU Intel) ; le comportement des ombres de lampes ponctuelles sur le rendu GPU Modal (NVIDIA) : si elles y marchent, rendu local et Modal diffèrent déjà.
+- L'étalonnage `neon` 0,3 passé par le vrai master (émulé par ffmpeg ici).
+- Les réglages de C.3 sur d'autres décors et d'autres caméras (deux plans d'un épisode) ; les plans serrés.
+- Validation à l'œil par Pulsy des planches C.3 et C.4.
+- Les points de §6 restants (références anime, GLB, MToon, lecteurs, Modal, master).
+- Outil : rouvrir un projet dans la même page du Studio headless ne recharge pas le décor (constaté avec `cadres.mjs`, contourné par une page par projet) ; sans incidence sur `render-clips` qui n'ouvre qu'un projet.

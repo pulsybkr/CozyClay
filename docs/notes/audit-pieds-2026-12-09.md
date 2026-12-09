@@ -125,11 +125,9 @@ Ordre conseillé : 1 et 2 ensemble, puis 3, puis 4.
 
 ## 7. Non vérifié
 
-- Aucune image du défaut (voir § 5).
 - Si le moteur, avant `c127ce13`, montait correctement sur une dalle de 6 cm : déduit du cas « tapis 18 cm », pas recompilé.
+- Image du défaut à genoux (ep-77) : non obtenue (voir Complément). Les images assis (h99 S8) et debout sur sol surélevé (7708 S35) sont faites.
 - ep77 : dalles à −2 cm sous le plateau visible. Rendu réel du sol (plateau ou dalle) non regardé de près.
-- 7708 appartement : aucune prise installée, non mesuré.
-- Glissement des pieds en marche (la figure fait les pas du X Bot avec des jambes plus courtes) : non mesuré.
 - Parties de sculpt tournées et objets inclinés : écartés de la détection du sol.
 - Numéro `p<N>` libre pour les tests : non relevé.
 
@@ -140,3 +138,34 @@ En coupant court, j'ai retiré `render.lock` alors qu'un autre audit (audit-coul
 ## 9. Outils de l'audit (hors dépôt)
 
 `/private/tmp/claude-502/s/394124409802/scratchpad/audit-pieds/` : `lib.mjs`, `measure-feet.mjs`, `summary.mjs`, `vrm-info.mjs`, `where.mjs`, résultats `mesures-<épisode>.json` et `out-<épisode>.txt`.
+
+
+## Complément (2026-12-09, suite)
+
+### Images (rendu local 540 x 960, image extraite puis agrandie, crop + scale x4)
+
+Dossier : `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-pieds/`
+
+- `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-pieds/7708-S35-pieds-dans-le-sol.png` : 7708 hôpital S35, Emma debout (image 25). Les deux chaussures blanches sont tronquées par le sol : seule la partie haute dépasse, la semelle n'existe pas, la pointe se perd dans le dallage de même teinte. Cohérent avec −5,5 cm mesuré.
+- `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-pieds/h99-S8-pieds-assis-dans-le-sol.png` : h99 salon S8, Katie assise sur le canapé (image 20). Le talon et la semelle de la chaussure sont coupés par le parquet : le pied entre dans le sol, la cheville touche presque le sol. Cohérent avec −5 cm assis (cause B).
+- Plans complets (non agrandis) : `/private/tmp/claude-502/s/394124409802/scratchpad/audit-pieds/img/7708-S35-f25.png` et `/private/tmp/claude-502/s/394124409802/scratchpad/audit-pieds/img/h99-S8-f20.png`.
+- **ep-77 à genoux (pieds en l'air) : échec.** Troisième et dernier rendu autorisé (couloir_course S16, caméra copie posée en (0,6 ; 0,3 ; −2,1), yaw 1,5708) : l'image ne montre qu'un pantalon sombre à quelques centimètres de l'objectif, pas les pieds. Position réelle de Theo à l'image 15 mesurée après coup : (−0,85 ; z −1,49), Lucas (0,15 ; z −2,04). Cause probable : je n'ai pas vérifié le sens de `yaw` (0 = vers +z ; le signe de π/2 n'a pas été confirmé), donc la caméra est tournée ou placée au contact d'un autre corps. À refaire avec une caméra testée en image fixe. La mesure (§ 3 : pieds +4,6 à +5,1 cm à genoux) reste la seule preuve.
+
+### Glissement des pieds en marche (mesure, prises installées, figure visible et moteur)
+
+Méthode : pour chaque pied, suites d'au moins 3 images consécutives en marche où le point le plus bas du pied est à moins de 3 cm du sol ; déplacement horizontal (cm) entre première et dernière image de la suite, par pas. Script : `/private/tmp/claude-502/s/394124409802/scratchpad/audit-pieds/slide.mjs`.
+
+| Épisode | Pas mesurés (figure) | Figure visible : moyenne / médiane / max | Moteur (X Bot) : moyenne / médiane / max |
+|---|---|---|---|
+| ep-77 | 50 | 14,9 / 8,7 / 52,5 cm | 21,3 / 24,5 / 58,9 cm |
+| h99 | 38 | 18,5 / 13,0 / 52,6 cm | 19,7 / 16,7 / 48,0 cm |
+
+Lecture : le glissement mesuré est du même ordre sur la figure et sur le moteur (la figure plutôt moindre, car ses jambes sont plus courtes). Aucun excès dû à la figure. Les valeurs de 15 à 25 cm par pas contiennent le déroulé talon-pointe (le point le plus bas se déplace de la longueur du pied, 15 à 20 cm) et les courses lentes ; **cette mesure ne sépare pas le roulé du pied du vrai glissement**. Un pied planté qui glisse réellement n'est pas démontré ni écarté ; le plus de 40 cm (max 48 à 59) correspond à des suites où la vitesse dépasse la marche (démarrage, course Lina S18). Pour trancher : mesurer la position de la cheville (pas du point bas) pendant le contact.
+
+### 7708 appartement
+
+Impossible : aucune prise. Le décor `set-appartement` (S1 à S29, sol à +1 cm) n'a aucun plan compilé installé dans la copie ni dans l'épisode. Le sol à +1 cm donnerait au plus −1 cm (sous le seuil de 2 cm proposé).
+
+### Pistes
+
+Inchangées. Les deux images confirment les causes A (sol surélevé, 7708) et B (assis, h99). Piste 1 (contrôle pied/sol dans `video_check_shots`) reste la plus rentable ; pour le glissement, aucune action justifiée par cette mesure.

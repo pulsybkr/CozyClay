@@ -205,12 +205,9 @@ Ordre conseillé : 1 et 2 d'abord (détection, effets), puis 3 avec 5, puis 6. L
 
 ## 7. Non vérifié
 
-- Relance des mesures après correction du test d'occultation : lancée, résultat non lu. Les tableaux viennent de la première passe (plus stricte, donc sans faux positif connu).
-- Prototype du contrôle sur h99, 0jjs, 7708.
-- Occultation par un autre corps ; pancarte en S22.
+- Occultation par un autre corps (seuls murs et gros meubles sont testés) ; pancarte en S22.
 - Aucun rendu vidéo fait. Seules 2 planches existantes ont été regardées (`ep77-S03.png`, `h99-S1.png`).
 - Voie Studio : effet d'un `hide` écrit par le rédacteur de mouvement sur les épisodes réels (pas de spec par plan à lire).
-- 7708, décor appartement : sans animation.
 - Risques des pistes 3a et 3b (cheveux, peau VRoid, rendu distant).
 - Écart entre 35 specs et 9 appels `video_animate_shot` au journal d'ep-77 (34 et 5 pour h99) : non expliqué.
 
@@ -219,3 +216,73 @@ Ordre conseillé : 1 et 2 d'abord (détection, effets), puis 3 avec 5, puis 6. L
 **Fait** : ce rapport. Aucun code modifié, aucun commit.
 **Validation** : `vis-carry.mjs` → 62/62 images montrées en S19 sans `hide` répété ; `specs.mjs` → ep-77 `hide` 124, `show` 8 ; h99 0 / 0 ; `hold-carry.mjs` → téléphone en main de S1 à S42.
 **À surveiller** : choix produit pour Pulsy — forme du champ (`present` par plan ou entrée / sortie), et voie 3a ou 3b pour les personnages.
+
+## 9. Complément (2026-12-09, suite)
+
+Relance de `measure.mjs` (test d'occultation corrigé) puis `heuristic.mjs` sur les 4 épisodes. Sorties : `/private/tmp/claude-502/s/394124409802/scratchpad/audit-presence/` (`m-*.json`, `h-<slug>.txt`). Géométrie seule, aucun rendu. Seuil « cadré » du prototype : 3 images sur 5 dans le champ, 2 dégagées, corps >= 15 % de la hauteur.
+
+### 9.1 Cas mis à jour (26 signalements)
+
+| Épisode | Signalés | Détail |
+|---|---|---|
+| ep-77 | 8 | S02 Chloé, Lucas ; **S03 Noah** (absent de la 1re passe, apparu avec le test corrigé) ; S20 Chloé, Theo, Lucas, Noah ; S22 Chloé. Confirme §3.1 |
+| h99 | 11 | Alice S1, S2, S3, S26, S30 ; Katie et Jacob S18 (B-roll) ; Alice S18-S19 et Katie S25 « non annoncés » ; Alice S42 après sortie. S38, S40 non signalés (faible) |
+| 0jjs | 4 | Père S1 et S10 ; Noé S2 (B-roll) ; Lucas S10 (insert) |
+| 7708 | 3 | Julie S31, S34 ; Emma S35 (B-roll hôpital). Rue et hôpital seulement |
+
+7708, appartement (29 plans, prise refusée) : positions du décor, identiques sur les 29 plans (déplacement 0 m). Charles (-0,5 ; -1,1), Emma (-1,6 ; -0,95). Au moins un des deux est cadré dans 24 plans sur 29. Seul S2 (B-roll large) les cache : 5/5 dans le champ mais derrière le mur « Entrée gauche », donc **non signalé, à juste titre**. Les deux sont donc à l'image dès le premier plan, sans entrée ni sortie : la plainte vaut pour tout l'appartement, mais sans animation on ne peut pas dire si l'agent voulait une entrée. Non jugeable comme cas.
+
+### 9.2 Vérification à la main et faux positifs
+
+Recalcul à la main depuis les positions et la hauteur du plan :
+- **0jjs S1** (gros plan sur Lucas, `at` 0 ; -1,15) : Père en (1,00 ; -1,37), à 1,0 m de Lucas, 0,99 de hauteur. Dans le champ sans doute possible ; il n'est nommé qu'en S8. **Vrai positif.**
+- **h99 S30** : Alice en (-1,75 ; -0,89), à 1,35 m de la caméra et 0,6 m de Katie (-2,29 ; -0,74), qui est le sujet ; révélée en S32. **Vrai positif.**
+- **ep-77 S03** : second garçon aux roses derrière Theo vu sur la planche `ep77-S03.png` (déjà regardée, §3.1). **Vrai positif.**
+- **7708 S2** : 5/5 dans le champ mais `clear` 0 : mur « Entrée gauche ». **Faux positif évité** par le test d'occultation.
+
+Faux positifs :
+- **Certains (2)** : 7708 S31 et S34. Le sujet est « Julie », le personnage s'appelle `lowvis-Julie` : la comparaison de noms échoue, alors que Julie est le sujet. Défaut du prototype, à corriger par un appariement sur l'id ou un nom normalisé.
+- **Discutables (4)** : 7708 S35 (Emma sur un B-roll d'établissement de l'hôpital, avant S36), 0jjs S2 (Noé dans sa chambre, B-roll), 0jjs S10 (Lucas, insert sur son bureau), h99 S18 (Katie et Jacob sur un B-roll de la cafétéria). Un plan d'établissement qui montre les personnages du lieu est un choix de réalisation valable : à traiter en **note**, pas en défaut.
+- Taux : **2 sur 26 = 8 %** certains ; **6 sur 26 = 23 %** en bornant haut. Le taux est une estimation sur 3 vérifications manuelles et 4 lectures de positions, pas un échantillon aléatoire.
+- **Faux négatif** : Jacob S3 (h99, 3/5, taille 0,27) n'est pas signalé car S1 le nomme dans son action. Le prototype raisonne par visite : un nom dans la visite suffit à « autoriser » les plans suivants. Avec `present` par plan, ce cas devient visible.
+- Hors sujet vu au passage : 7708 S31, Emma à 0,08 m de la caméra (taille 36), la caméra est dans le corps. Autre défaut, non traité ici.
+
+### 9.3 Choix 1 — forme du champ
+
+**Option A : `present` par plan** (`shots[].present: ["lina","theo"]`, héritage du plan précédent du décor).
+- Coût : fichier neuf `bin/video-studio/presence.mjs` ; `bin/video-studio/plan.mjs:233-241` (passage du champ, 272 lignes, helper dans un fichier neuf) ; `mcp/video-studio.mjs:112` ; `bin/agent/video-studio-tools.mjs:97` ; `manual.mjs` ; `director-messages.mjs`.
+- Pour : la présence est lisible plan par plan, au même endroit que le casting ; le contrôle compare directement ce qui est annoncé et ce qui est cadré ; l'héritage limite la saisie à 2 ou 3 plans par visite ; seul moyen de voir le cas Jacob S3.
+- Contre : l'agent doit penser à le mettre à jour à chaque changement de casting ; un oubli est silencieux (hérité).
+
+**Option B : entrée / sortie par personnage** (`cast.<nom>: { enters: "S08", leaves: "S41" }`).
+- Coût : même nombre de fichiers, plus la résolution plan -> intervalle et la gestion des retours (Alice sort en S41 puis revient : plusieurs intervalles) ; `cast.mjs:37-47` en plus.
+- Pour : colle à l'histoire (« Alice entre en S4 ») ; une seule déclaration par personnage, peu de bruit.
+- Contre : un retour ou une visite multiple demande une liste d'intervalles ; l'intervalle est en plans du montage, qui bougent quand on insère un plan (références cassées) ; le contrôle doit résoudre les intervalles avant de comparer.
+
+**Recommandation (à trancher par Pulsy)** : A. Avec les inserts de B-roll fréquents et les retours (Alice h99, Chloé ep-77), la forme par plan survit à un montage modifié ; B reste plus simple à écrire mais fragile. Ajouter `extras` (piste 5) quel que soit le choix, pour garder les plans larges vivants.
+
+### 9.4 Choix 2 — masquage d'un personnage
+
+**Option 3a : « garer » hors décor** dans la prise.
+- Coût : P2. `stitchSceneMotions` (`bin/video-studio/motion-shots.mjs`, 256 lignes : la logique va dans un fichier neuf, ex. `bin/video-studio/presence-park.mjs`) ; aucun fichier du Studio ni du format.
+- Pour : fonctionne tout de suite sur tous les rendus, y compris distant ; retour arrière simple.
+- Contre : saut de plusieurs dizaines de mètres entre deux plans (cheveux, vêtements à ressort qui fouettent : non vérifié) ; une caméra qui suit un personnage garé filme le vide ; l'ombre ou la lumière portée peut trahir ; la prise change de contenu.
+
+**Option 3b : piste `vis` de personnage.**
+- Coût : P3. `src/motion-v4/track/codec.js` (format), `src/character-playback.js:92` (`playTakeFrame`), côté lowvis `src/lowvis/studio/install.js:223-231`, tests de format existants, et le rendu distant `modal_render.py` (non vérifié).
+- Pour : propre, une même mécanique pour objets et personnages, aucun déplacement fictif.
+- Contre : touche le format de prise (compatibilité des projets déjà enregistrés) et le rendu du Studio ; la peau VRoid suit-elle la visibilité du squelette : non vérifié.
+
+**Recommandation (à trancher par Pulsy)** : 3a d'abord, sur le seul plan où l'absence compte, avec un test de saut (pose avant / après), puis 3b si le saut abîme les cheveux. 3a se livre vite et valide `present` ; 3b peut venir plus tard sans changer la déclaration (la forme du champ est identique dans les deux cas).
+
+### 9.5 Pistes ajustées
+
+- **Piste 1** : le prototype est utilisable mais passe de défaut à **note**, et reste une note tant que `present` n'existe pas. Corrections avant livraison : appariement des noms par id (`lowvis-Julie`) ; ne pas signaler un B-roll d'établissement ou un insert qui montre les personnages du lieu ; aucune phrase qui pousse à resserrer sur les personnages. Test p42 inchangé, ajouter le cas `lowvis-` (nom préfixé : 0 note).
+- **Piste 3** : prioritaire dès que le choix 1 est tranché (cas Jacob S3 invisible sans lui).
+- **Piste 5** : à livrer avec la piste 1, car 4 des 6 faux positifs discutables sont des figurants ou plans d'établissement.
+- **Piste 4** : reste valable, la plus rapide. Elle ne couvre pas 7708, dont l'appartement n'a pas d'animation.
+- Autres pistes inchangées.
+
+### 9.6 Reste non vérifié
+- Occultation par un autre corps ; pancarte en S22 ; rendu vidéo (aucun) ; risques de 3a et 3b (cheveux, peau VRoid, rendu distant) ; effet d'un `hide` du rédacteur de mouvement sur la voie Studio ; écart 35 specs / 9 appels (ep-77).
+- 7708, appartement : si l'agent voulait une entrée de Charles et Emma : non jugeable sans animation.

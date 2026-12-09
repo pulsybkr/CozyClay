@@ -173,11 +173,57 @@ Le grand sol est voulu (horizon). Le défaut est ailleurs : les accessoires sont
 
 ## 6. Non vérifié
 
-- **L'essai A/B sur ep77 n'a pas abouti** : la variante B (murs resserrés, plafond baissé, `ab.mjs`) n'a pas de résultat. Le gain d'un resserrage n'est pas mesuré.
-- Aucun rendu, aucune image regardée. Le juge de richesse n'a pas tourné.
+- Le juge de richesse n'a pas tourné. Un seul plan rendu par variante (voir complément) : pas de jugement sur un plan serré ni sur un épisode entier.
 - Le fichier A de l'essai diffère un peu de `out-all.txt` (caméras ré-ensemencées : enveloppe du couloir de la course 35,3 contre 39,1 m²). Les tableaux suivent `out-all.txt` / `measures2.json`.
 - `mcp/video-studio-check.mjs` non lu. Non vérifié comment `video_dress_set` signale une « caméra derrière un mur » (le manuel l'annonce, `roomIssues` n'y est pas importé).
 - Figurants et mouvements de décor : non mesurés.
 - Seuils proposés (0,4 objet/m², 35 % de sol vu) : calibrés sur 29 décors de 7 épisodes seulement.
+
+## Complément (2026-12-09, suite)
+
+Palier : audit seul. Copies dans `/private/tmp/claude-502/s/394124409802/scratchpad/audit-decors/ab/{A,B}/` (rien dans `episodes/` du dépôt). Script `ab.mjs` relancé tel quel : B resserre les murs autour de la zone jouée avec 1,2 m de marge sur la largeur et 2,5 m sur la longueur, plafond à 2,8 m, objets gardés et recalés, caméras ré-ensemencées par `syncEpisodeScene` dans A comme dans B.
+
+### A contre B (couloir_entree, ep77)
+
+| Mesure | A (construit) | B (murs resserrés) |
+|---|---|---|
+| Taille | 5,8 × 12,6 × 3,4 = 73,1 m² | 4,9 × 8,3 × 2,7 = 40,6 m² |
+| Accessoires | 36 | 36 (même liste) |
+| Densité (accessoires / m² de sol) | 0,49 | **0,89** |
+| Meubles sur le sol | 13 % | 23 % |
+| Sol vu | 48,5 m² (66 %) | 22,3 m² (55 %) |
+| Accessoires vus par m² de sol vu | 31 / 48,5 = 0,64 | 26 / 22,3 = **1,17** |
+| Visibles (>= 1 % d'image) | 26/36 | 25/36 |
+| Jamais vus | 5 | **10** (+ banc, extincteur, panneau de sortie, 2 lambris d'angle) |
+| Temps d'écran : objets / personnages | 27 % / 33 % | **34 %** / 32 % |
+| Temps d'écran : mur + sol + plafond | 40 % | 33 % |
+| Plans < 10 % d'objets | 3/15 (23 % du temps) | 1/15 (6 %) |
+| Haut de mur nu / objets hauts | 18 % / 5 % | 13 % / 7 % |
+| Mur avant vu | 68 % | 86 % |
+
+Même lecture sur les deux autres décors du même épisode (B contre A) : impasse 68 -> 35 m², objets à l'image 10 -> 34 %, plans < 10 % d'objets 67 -> 25 % du temps ; couloir de la course 79 -> 60 m², objets 50 -> 51 % (déjà plein, peu de gain).
+
+Réserves : la caméra n'est pas la même dans A et B (ré-ensemencée sur la pièce, FOV du plan S11 47,8 contre 42,6 et S10 80 contre 78). B perd 5 accessoires de vue (banc, extincteur, panneau, lambris) : le recalage les a collés derrière les personnages ou hors axe. Il faudrait les replacer, pas seulement resserrer.
+
+### Images fixes (plan S02, plan large B-roll, image à 0,8 s du clip, rendu local 540 × 960)
+
+- A : `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-decors/couloir-S02-A.png`
+- B : `/Users/parwezamini/Desktop/cliking/test/CozyClay-rendus/2026-12-09-audit-decors/couloir-S02-B.png`
+
+Jugement à l'oeil : B est un peu mieux, pas transformé. Le plafond plus bas et les casiers plus proches remplissent le haut et le fond ; la plante, la porte, l'horloge et les casiers occupent mieux l'image. Mais le sol beige reste le plus gros aplat à gauche, et l'affiche rose a disparu du cadre. A garde un fond clair, vaste et un peu vide ; B se lit plus serré, avec un personnage au premier plan qui masque une partie des casiers (effet de la caméra ré-ensemencée, pas des murs). Gain réel mais modeste sur le décor ; la vie vient surtout de ce qu'on ajoute (voir densité cible et pistes).
+
+### Densité cible
+
+Cible 0,8 objet/m² :
+- sur le sol entier : A 58 objets (+22) ; B 32 (déjà 36, rien à ajouter) ;
+- sur le sol vu : A 39 (+8) ; B 18 (rien à ajouter).
+B dépasse donc 0,8 sans rien ajouter. Pour viser 1,2 sur le sol vu de B : 27 objets vus, soit +1 à +2 seulement. Le manque de richesse tient plus à la taille (resserrer vaut +22 objets) qu'au nombre.
+
+### Pistes ajustées
+
+- Piste 1 (taille dictée par les plans) : gagne le plus. Resserrer de 73 à 41 m² donne l'équivalent de 22 objets ajoutés, sans rien meubler, et fait passer les plans pauvres en objets de 23 % à 6 % du temps. Ajouter : garder la marge de 1,1 m de longueur derrière les caméras, sinon les accessoires de fond sortent du cadre.
+- Piste 2 (densité) : seuil 0,4 objet/m² correct (A 0,49 est juste au-dessus, donc ne sonne pas sur le couloir des casiers). Pour le couloir, viser plutôt 0,6 ou combiner avec la part de sol vu. Resserrer d'abord, meubler ensuite.
+- Nouvelle piste, après resserrage : replacer les accessoires qui sortent de l'axe des caméras (10 jamais vus dans B contre 5), donc la piste 4 passe de « moyen » à utile même après la piste 1.
+- Le plan large reste permis : B garde S02 et S10 en large (FOV 80), la taille se calcule sur le plan le plus large.
 
 Sources : `/private/tmp/claude-502/s/394124409802/scratchpad/audit-decors/out-all.txt`, `measures2.json`, `ab-ep-7707761003336895775-A.json`, scripts `measure2.mjs`, `ab.mjs`.
