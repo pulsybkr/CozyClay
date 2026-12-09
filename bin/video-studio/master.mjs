@@ -10,6 +10,7 @@ import { BT709_ENCODE_ARGS } from "./bt709.mjs";
 import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames } from "./overlay-composite.mjs";
 import { shotLifts } from "./exposure-lift.mjs";
 import { finalLight } from "./master-luma.mjs";
+import { writeEpisodeTiming } from "./timing.mjs";
 import { requireFfmpegFilters, requirePython } from "./preflight.mjs";
 import { phaseJournal } from "../agent/video-journal.mjs";
 
@@ -235,7 +236,9 @@ export function masterEpisode({
 		};
 		writeFileSync(paths.reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
 		phase("contrôle du MP4 et rapport", lap());
-		return { ok: true, ...report, reportFile: paths.reportFile };
+		let timing = null;
+		try { timing = writeEpisodeTiming({ slug: paths.slug, rootDir }); } catch { /* the timing never fails the master */ }
+		return { ok: true, ...report, reportFile: paths.reportFile, ...(timing ? { timing } : {}) };
 	} finally {
 		rmSync(scratch, { recursive: true, force: true });
 	}
