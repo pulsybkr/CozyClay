@@ -25,9 +25,9 @@ export function loadOverlayFrames(paths, timeline) {
 	const overlays = timeline.overlays ?? [];
 	if (!overlays.length) return null;
 	const file = overlayManifestPath(paths);
-	if (!existsSync(file)) throw new Error(`Overlay frames missing for "${paths.slug}" (${overlays.length} overlays planned). Run video_render_clips (or video_overlays) first.`);
+	if (!existsSync(file)) throw new Error(`Overlay frames missing for "${paths.slug}" (${overlays.length} overlays planned). Run video_render_clips first.`);
 	const manifest = JSON.parse(readFileSync(file, "utf8"));
-	if (manifest.hash !== overlayHash(overlays, manifest)) throw new Error(`Overlay frames are out of date for "${paths.slug}": the overlays changed after they were drawn. Run video_render_clips (or video_overlays) again.`);
+	if (manifest.hash !== overlayHash(overlays, manifest)) throw new Error(`Overlay frames are out of date for "${paths.slug}": the overlays changed after they were drawn. Run video_render_clips again.`);
 	return manifest;
 }
 

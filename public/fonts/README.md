@@ -12,6 +12,8 @@ precaches `inter-latin.woff2`.
 | `jetbrains-mono-400-latin.woff2`, `jetbrains-mono-500-latin.woff2` | JetBrains Mono | [`v2.304`](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304) ([asset](https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip)) | Copyright 2020 The JetBrains Mono Project Authors | [OFL-1.1](JetBrains-Mono-OFL.txt) |
 | `inter-latin.woff2` | [Inter](https://github.com/rsms/inter) | existing bundle | Copyright (c) 2016 The Inter Project Authors | [OFL-1.1](Inter-OFL.txt) |
 | `instrument-serif-latin.woff2`, `instrument-serif-italic-latin.woff2` | [Instrument Serif](https://github.com/Instrument/instrument-serif) | existing bundle | Copyright 2022 The Instrument Serif Project Authors | [OFL-1.1](InstrumentSerif-OFL.txt) |
+| `caveat-latin.woff2` | [Caveat](https://github.com/googlefonts/caveat) | Google Fonts `v23` latin (`Wnz6HAc5bAfYB2Q7ZjYY.woff2`) | Copyright 2014 The Caveat Project Authors | [OFL-1.1](Caveat-OFL.txt) |
+| `noto-emoji-faces.woff2`, `noto-emoji-symbols.woff2` | [Noto Emoji](https://github.com/googlefonts/noto-emoji) | Google Fonts `v65` subsets (`9.woff2`, `2.woff2`) | Copyright 2013 Google LLC | [OFL-1.1](Noto-Emoji-OFL.txt) |
 
 The IBM Plex Sans files are the upstream Latin1 webfont subsets. Korean text
 continues through the Pretendard and Noto Sans KR fallbacks in `--sans`.

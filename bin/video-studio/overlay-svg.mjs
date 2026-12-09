@@ -7,8 +7,11 @@ export const PAL = Object.freeze({
 	cool: "#7FD4FF", gold: "#FFE08A", ink: "#1A1230", ground: "#0F1B2B", grid: "#1B2D45", dim: "#7F8FA8",
 });
 export const FONT = Object.freeze({
-	ui: "'CCMono','DejaVu Sans Mono',monospace",
-	title: "'CCTitle','Inter','DejaVu Sans',sans-serif",
+	ui: "'CCMono','CCEmoji','DejaVu Sans Mono',monospace",
+	title: "'CCTitle','CCEmoji','Inter','DejaVu Sans',sans-serif",
+	hand: "'CCHand','CCEmoji','Caveat',cursive",
+	serif: "'CCSerif','CCEmoji','Instrument Serif',Georgia,serif",
+	emoji: "'CCEmoji','DejaVu Sans',sans-serif",
 });
 
 /** The animation clock: every element times its beats in frames at this rate, whatever the video's fps. */

@@ -153,7 +153,7 @@ export function masterEpisode({
 		phase("sous-titres", lap());
 	}
 
-	const overlayFrames = loadOverlayFrames(paths, timeline); // the on-screen layer, drawn by video_render_clips / video_overlays
+	const overlayFrames = loadOverlayFrames(paths, timeline); // the on-screen layer, drawn by video_render_clips
 	const scratch = join(tmpdir(), `cozyclay-master-${paths.slug}-${Date.now()}`);
 	mkdirSync(scratch, { recursive: true });
 	try {

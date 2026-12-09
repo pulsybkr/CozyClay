@@ -1,6 +1,6 @@
 // On-screen elements, part 2: the marks. A tag (a value with a cross or a tick drawn on), a floating label, a marquee
 // with marching ants, a toast, and pop-in rings. Same contract as overlay-ui.mjs: { defaults, state, draw }.
-import { PAL, FONT, backOut, clamp, easeOut, envelope, esc, num, place, r2, rnd } from "./overlay-svg.mjs";
+import { PAL, FONT, backOut, clamp, easeOut, envelope, esc, num, place, r2, rnd, wrapWords } from "./overlay-svg.mjs";
 
 export const tag = {
 	defaults: { position: { x: 0.5, y: 0.4 }, half: (p) => [Math.max(148, String(p.text ?? "").length * 34 + 70) / 2 + (p.mark ? 90 : 10), 52] },
@@ -53,13 +53,28 @@ export const marquee = {
 	},
 };
 
+function toastLines(text, maxChars) {
+	const raw = wrapWords(text, maxChars);
+	if (raw.length <= 3) return raw.length ? raw : [""];
+	const tail = raw.slice(2).join(" ");
+	return [raw[0], raw[1], tail.length > maxChars ? `${Array.from(tail).slice(0, Math.max(1, maxChars - 1)).join("")}…` : tail];
+}
+
 export const toast = {
-	defaults: { position: { x: 0.5, y: 0.14 }, half: (p) => [(String(p.text ?? "").length * 28 + 90) / 2, 38] },
+	defaults: { position: { x: 0.5, y: 0.14 }, half: (p) => [Math.min(470, (String(p.text ?? "").length * 30 + 116) / 2), 68] },
 	state(props, t, d) { return envelope(t, d, 6, 6); },
 	draw(props, st, ctx) {
-		const text = String(props.text ?? ""), w = text.length * 28 + 90;
-		const body = `<rect x="${-w / 2}" y="-34" width="${w}" height="68" rx="34" fill="${PAL.pill}" opacity="0.8"/><circle cx="${-w / 2 + 34}" cy="0" r="9" fill="${props.color ?? PAL.live}"/><text x="14" y="12" text-anchor="middle" font-family="${FONT.ui}" font-size="32" font-weight="500" letter-spacing="4" fill="${PAL.text}">${esc(text)}</text>`;
-		return place(ctx.cx, ctx.cy, st.scale * ctx.u, body, st.alpha);
+		const maxW = ctx.portrait ? 940 : 1320;
+		const fontSize = 48, charW = 30, padL = 78, padR = 42;
+		const maxChars = Math.max(14, Math.floor((maxW - padL - padR) / charW));
+		const lines = toastLines(String(props.text ?? ""), maxChars);
+		const longest = Math.max(1, ...lines.map((l) => Array.from(l).length));
+		const w = Math.min(maxW, Math.max(220, longest * charW + padL + padR));
+		const lineH = 58, h = lines.length === 1 ? 88 : 34 + lines.length * lineH;
+		const topY = -h / 2 + 22 + fontSize * 0.78;
+		const tspans = lines.map((line, i) => `<text x="${r2(-w / 2 + padL)}" y="${r2(lines.length === 1 ? 16 : topY + i * lineH)}" font-family="${FONT.ui}" font-size="${fontSize}" font-weight="500" letter-spacing="1.5" fill="${PAL.text}">${esc(line)}</text>`).join("");
+		const body = `<rect x="${r2(-w / 2)}" y="${r2(-h / 2)}" width="${r2(w)}" height="${r2(h)}" rx="${lines.length === 1 ? 44 : 30}" fill="${PAL.pill}" opacity="0.86"/><circle cx="${r2(-w / 2 + 40)}" cy="0" r="11" fill="${props.color ?? PAL.live}"/>${tspans}`;
+		return place(ctx.cx, ctx.cy, st.scale, body, st.alpha);
 	},
 };
 

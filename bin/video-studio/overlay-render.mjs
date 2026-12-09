@@ -11,12 +11,21 @@ import { frameSvg } from "./overlay-frame.mjs";
 
 const FONT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../public/fonts");
 const CHROME_CANDIDATES = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].filter(Boolean);
-const FACES = [["CCMono", "jetbrains-mono-400-latin.woff2", "400"], ["CCMono", "jetbrains-mono-500-latin.woff2", "500"], ["CCTitle", "inter-latin.woff2", "100 900"]];
+const FACES = [
+	["CCMono", "jetbrains-mono-400-latin.woff2", "400", "normal"],
+	["CCMono", "jetbrains-mono-500-latin.woff2", "500", "normal"],
+	["CCTitle", "inter-latin.woff2", "100 900", "normal"],
+	["CCHand", "caveat-latin.woff2", "400 700", "normal"],
+	["CCSerif", "instrument-serif-latin.woff2", "400", "normal"],
+	["CCSerif", "instrument-serif-italic-latin.woff2", "400", "italic"],
+	["CCEmoji", "noto-emoji-symbols.woff2", "400", "normal"],
+	["CCEmoji", "noto-emoji-faces.woff2", "400", "normal"],
+];
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The page the frames are drawn in: the bundled faces inline (offline), a transparent body, one slot for the SVG. */
 function overlayPageHtml(fontDir = FONT_DIR) {
-	const css = FACES.filter(([, file]) => existsSync(join(fontDir, file))).map(([family, file, weight]) => `@font-face{font-family:'${family}';font-weight:${weight};src:url(data:font/woff2;base64,${readFileSync(join(fontDir, file)).toString("base64")}) format('woff2');}`).join("");
+	const css = FACES.filter(([, file]) => existsSync(join(fontDir, file))).map(([family, file, weight, style = "normal"]) => `@font-face{font-family:'${family}';font-weight:${weight};font-style:${style};src:url(data:font/woff2;base64,${readFileSync(join(fontDir, file)).toString("base64")}) format('woff2');}`).join("");
 	return `<!doctype html><meta charset="utf-8"><style>${css}html,body{margin:0;background:transparent;overflow:hidden}svg{display:block}</style><div id="s"></div>`;
 }
 
@@ -108,5 +117,21 @@ export async function renderOverlayRuns({ overlays, width, height, fps, outDir, 
 			done.push({ start: run.start, end: run.end, dir, frames: run.end - run.start });
 		}
 		return { runs: done };
+	} finally { await close(); }
+}
+
+/** Renders a single SVG string to a PNG Buffer using the same offline headless Chrome & bundled fonts pipeline. */
+export async function renderSvgPng(svg, { width, height }) {
+	const { cdp, close } = await openChrome(width, height);
+	try {
+		await cdp.call("Page.enable");
+		await cdp.call("Runtime.enable");
+		const { frameTree } = await cdp.call("Page.getFrameTree");
+		await cdp.call("Page.setDocumentContent", { frameId: frameTree.frame.id, html: overlayPageHtml() });
+		await cdp.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+		await cdp.call("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
+		const res = await cdp.call("Runtime.evaluate", { expression: `document.getElementById('s').innerHTML = ${JSON.stringify(String(svg ?? ""))}; document.fonts.ready.then(() => true)`, awaitPromise: true, returnByValue: true });
+		if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || "evaluate failed");
+		return Buffer.from((await cdp.call("Page.captureScreenshot", { format: "png", fromSurface: true })).data, "base64");
 	} finally { await close(); }
 }

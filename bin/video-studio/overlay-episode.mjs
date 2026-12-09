@@ -1,5 +1,5 @@
 // Draws an episode's on-screen layer: reads timeline.overlays, renders the frames (cached by content hash) into
-// out/overlays/ and writes the manifest the master reads. Run by video_render_clips and by video_overlays.
+// out/overlays/ and writes the manifest the master reads. Run by video_render_clips.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

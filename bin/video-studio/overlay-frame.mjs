@@ -3,11 +3,13 @@
 import { chip, dial, gauge, title } from "./overlay-ui.mjs";
 import { float, marquee, rings, tag, toast } from "./overlay-marks.mjs";
 import { schematic } from "./overlay-schematic.mjs";
+import { screen } from "./overlay-screen.mjs";
+import { paper } from "./overlay-paper.mjs";
 import { placeFraction, REF_FPS } from "./overlay-svg.mjs";
 
-const ELEMENTS = Object.freeze({ title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic });
+const ELEMENTS = Object.freeze({ title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic, screen, paper });
 /** Full-frame sheets go under the small elements. */
-const LAYER = Object.freeze({ schematic: 0 });
+const layerOf = (ov) => (ov.type === "schematic" || ((ov.type === "screen" || ov.type === "paper") && ov.props?.full) ? 0 : 1);
 
 /** The drawing space: the format at 1080 on its short side, whatever the video's pixel size. */
 export function drawingSpace(width, height) {
@@ -22,7 +24,7 @@ export function describeFrame(overlays, frame, { fps = REF_FPS } = {}) {
 	const k = REF_FPS / fps;
 	return overlays.filter((ov) => live(ov, frame))
 		.map((ov, order) => ({ ov, order }))
-		.sort((a, b) => (LAYER[a.ov.type] ?? 1) - (LAYER[b.ov.type] ?? 1) || a.order - b.order)
+		.sort((a, b) => layerOf(a.ov) - layerOf(b.ov) || a.order - b.order)
 		.map(({ ov }) => {
 			const el = ELEMENTS[ov.type], t = (frame - ov.startFrame) * k, d = ov.durationFrames * k;
 			return { id: ov.id, type: ov.type, t: Number(t.toFixed(3)), duration: Number(d.toFixed(3)), state: el.state(ov.props, t, d) };
