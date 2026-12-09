@@ -73,7 +73,7 @@ function writeRecord(paths, name, record) {
 export function createVideoCheckTool({ fn, rootDir, live }) {
 	return fn(
 		"video_check_shots",
-		"Check the set open in the Studio with a fast picture judge; saves the project first and returns issues as text. Default: captures each shot at its still frame (cached for video_stills) and flags foreground bodies hiding the view, subjects cut, too close or seen from behind, and empty frames (a kind broll or insert shot is judged on its focus: visible, not hidden, not lost or cut); the acting character's face is also measured on the 3D scene, judge or not (from behind, in profile, or head bowed under the camera), and so is its action on a scene shot (the hand far from the object it touches, the body inside a piece of furniture, the head out of the picture); two shots in a row that frame the same two characters from both sides of the line between them are a note (180-degree rule); a character framed in a scene shot before entering or after leaving within a visit is also a note (never a fix, B-roll and inserts exempt); call it after framing a set's shots, fix what it reports with frame_shot, then call it again. decor: true (end of a set's build): judges how furnished the place looks on the set's widest shots.",
+		"Check the set open in the Studio with a fast picture judge; saves the project first and returns issues as text. Default: captures each shot at its still frame (cached for video_stills) and flags foreground bodies hiding the view, subjects cut, too close or seen from behind, and empty frames (a kind broll or insert shot is judged on its focus: visible, not hidden, not lost or cut); the acting character's face is also measured on the 3D scene, judge or not (from behind, in profile, or head bowed under the camera), and so is its action on a scene shot (the hand far from the object it touches, the body inside a piece of furniture, the head out of the picture); two shots in a row that frame the same two characters from both sides of the line between them are a note (180-degree rule); a character framed in a scene shot before entering or after leaving within a visit is also a note (B-roll, inserts and sets.<id>.extras exempt); call it after framing a set's shots, fix what it reports with frame_shot, then call it again. decor: true (end of a set's build): judges how furnished the place looks on the set's widest shots.",
 		{ slug: { type: "string" }, decor: { type: "boolean", description: "Judge the set's dressing on its widest shots instead of the shots' framing" } },
 		["slug"],
 		async ({ slug, decor }) => {
@@ -122,14 +122,15 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 		const motionOf = (id) => { const f = join(paths.dir, "motions", `${id}.json`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
 		const shotItems = rows.map((row) => ({ shot: planned.get(row.id), row, motion: motionOf(row.id) }));
 		const action = actionViewIssues(shaped, shotItems);
-		fix.push(...face.fix, ...action.fix, ...props, ...room);
-		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs), presence (presence-check.mjs), foot contact (feet-check.mjs) and stale compiled shots (stale-shots.mjs): notes
 		const setId = String(scene.id).replace(/^set-/, "");
+		const presence = presenceIssues(timeline, [scene], { set: setId });
+		fix.push(...face.fix, ...action.fix, ...presence.fix, ...props, ...room);
+		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs), presence (presence-check.mjs), foot contact (feet-check.mjs) and stale compiled shots (stale-shots.mjs): notes
 		notes.push(
 			...face.notes,
 			...action.notes,
 			...axisIssues(timeline, [scene], { set: setId }).notes,
-			...presenceIssues(timeline, [scene], { set: setId }).notes,
+			...presence.notes,
 			...feetIssues(scene, shotItems).notes,
 			...staleShotIssues(scene, shotItems).notes,
 		);

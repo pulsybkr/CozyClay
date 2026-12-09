@@ -1,15 +1,18 @@
 // The presence check of video_check_shots, by geometry alone (no picture, no judge): within each visit (consecutive shots
-// of the edit in one set), a visible character framed in a scene shot before the first shot of the visit that names it,
-// never named in that visit, or still framed after a shot whose action says it leaves, draws a note in French proposing
-// to park or move the character out of frame. Always a note, never a fix, and never pushes toward tighter framing.
-// B-roll, inserts and establishing shots (non-scene kinds) are exempt. Character matching normalizes case, accents and
-// the lowvis- prefix so lowvis-Julie matches "Julie". Occlusion tests walls and large static furniture only (never small
-// or handheld props). Pure: nothing is read or written.
+// of the edit in one set), a visible non-extra character framed in a scene shot before the first shot of the visit that
+// names it, never named in that visit, or still framed after a shot whose action says it leaves, draws a note in French
+// proposing to park or move the character out of frame. When the caller supplies an explicit schema-agnostic
+// `expectedPresent` resolver for a scene shot, an unexpected framed character is promoted to a blocking defect (`fix`),
+// while expected characters draw neither fix nor note. Background extras (`sets.<id>.extras`), B-roll, inserts and
+// establishing shots are always exempt. Never pushes toward tighter framing. Character matching normalizes case, accents
+// and the lowvis- prefix so lowvis-Julie matches "Julie". Occlusion tests walls and large static furniture only (never
+// small or handheld props). Pure: nothing is read or written.
 import { castAimPoint } from "../../src/camera-direction.js";
 import { bodyScale } from "../../src/lowvis/studio/figure.js";
 import { shotAspectRatio, SUBJECT_HEIGHT_M } from "../../src/shot.js";
 import { inObject, sidesOf } from "./action-target.mjs";
 import { castKey } from "./cast.mjs";
+import { extraKeysForSet, isExtraCharacter } from "./presence-extras.mjs";
 import { isWallLike } from "./set-quality.mjs";
 import { bodyOf, cameraTrack, num, shotCast } from "./shot-body.mjs";
 import { isCharacterShot, isFocusShot } from "./shot-kind.mjs";
@@ -147,23 +150,50 @@ function noteText(name, shotId, framed, reason, refShotId) {
 	return `${shotId} : ${name} est à l'image dans ${shotId} (${framed} images sur ${SAMPLES}) mais n'est pas annoncé dans cette visite : s'il ne doit pas être là, ${tail}`;
 }
 
+function fixText(name, shotId, framed) {
+	return `${shotId} : ${name} est à l'image dans ${shotId} (${framed} images sur ${SAMPLES}) alors qu'il n'est pas attendu dans ce plan : place-le hors du décor ou masque-le pour ce plan`;
+}
+
+/** Normalize an explicit expected-present entry for one shot into a Set of castKeys, or null to fall back to heuristics. */
+function expectedKeysForShot(expectedPresent, shot, visit) {
+	if (!expectedPresent || !shot?.id) return null;
+	let raw;
+	if (typeof expectedPresent === "function") raw = expectedPresent(shot, visit);
+	else if (expectedPresent instanceof Map) raw = expectedPresent.has(shot.id) ? expectedPresent.get(shot.id) : null;
+	else if (typeof expectedPresent === "object" && Object.prototype.hasOwnProperty.call(expectedPresent, shot.id)) raw = expectedPresent[shot.id];
+	else return null;
+	if (raw == null) return null;
+	const items = typeof raw === "string" ? [raw] : typeof raw[Symbol.iterator] === "function" ? raw : [];
+	const keys = new Set();
+	for (const item of items) {
+		const key = castKey(typeof item === "string" ? item : item?.name ?? "");
+		if (key) keys.add(key);
+	}
+	return keys;
+}
+
+const isExpected = (c, expectedKeys) => charKeys(c).some((k) => expectedKeys.has(k)) || expectedKeys.has(castKey(stripLowvis(c?.id)));
+
 /**
- * presenceIssues(timeline, scenes, { set }?) -> { notes: [French sentences] } for characters framed in a scene shot
- * before entering or after leaving within a visit (never blocking fixes, never on broll/insert/establishing shots).
+ * presenceIssues(timeline, scenes, { set, expectedPresent }?) -> { fix: [...], notes: [...] } for non-extra visible
+ * characters framed in a scene shot unexpectedly (blocking `fix` when `expectedPresent` supplies an explicit list for
+ * that shot; visit-level heuristic `notes` otherwise; extras, broll, inserts and establishing shots are always exempt).
  */
-export function presenceIssues(timeline, scenes = [], { set = null } = {}) {
-	const notes = [], shots = timeline?.shots ?? [], targetSet = set ? String(set).replace(/^set-/, "") : null;
+export function presenceIssues(timeline, scenes = [], { set = null, expectedPresent = null } = {}) {
+	const fix = [], notes = [], shots = timeline?.shots ?? [], targetSet = set ? String(set).replace(/^set-/, "") : null;
 	const visits = groupVisits(shots);
 	const sceneCache = new Map();
 	for (const visit of visits) {
 		if (targetSet && visit.set !== targetSet && visit.set !== set) continue;
 		const scene = sceneOf(scenes, timeline, visit.set);
 		if (!scene) continue;
-		const chars = (scene.stage?.characters ?? []).filter((c) => !c.hidden);
+		const extras = extraKeysForSet(timeline, visit.set);
+		const chars = (scene.stage?.characters ?? []).filter((c) => !c.hidden && !isExtraCharacter(c, extras));
 		if (!chars.length) continue;
 		const rowsById = new Map((scene.shotDocument?.shots ?? []).map((r) => [r.id, r]));
 		if (!sceneCache.has(scene)) sceneCache.set(scene, occludersOf(scene));
 		const occluders = sceneCache.get(scene), measured = new Map(), failed = new Set();
+		const expectedByShot = visit.shots.map((s) => (!isCharacterShot(s) || isFocusShot(s) ? null : expectedKeysForShot(expectedPresent, s, visit)));
 		const statsFor = (shot, row) => {
 			if (failed.has(shot.id)) return null;
 			if (!measured.has(shot.id)) {
@@ -185,20 +215,28 @@ export function presenceIssues(timeline, scenes = [], { set = null } = {}) {
 			for (let i = 0; i < visit.shots.length; i++) {
 				const s = visit.shots[i], row = rowsById.get(s.id);
 				const exempt = !isCharacterShot(s) || isFocusShot(s);
-				let reason = null, refShot = null;
+				const expected = expectedByShot[i];
 				if (!exempt && row) {
-					if (firstIdx >= 0 && i < firstIdx) { reason = "before"; refShot = visit.shots[firstIdx]; }
-					else if (firstIdx < 0) { reason = later ? "before" : "unannounced"; refShot = later; }
-					else if (leftShot && !mentioned[i]) { reason = "after"; refShot = leftShot; }
-				}
-				if (reason) {
-					const stat = statsFor(s, row)?.get(c.id);
-					if (stat && stat.framed >= MIN_FRAMED && stat.clear >= MIN_CLEAR) notes.push(noteText(nameOf(c), s.id, stat.framed, reason, refShot?.id));
+					if (expected) {
+						if (!isExpected(c, expected)) {
+							const stat = statsFor(s, row)?.get(c.id);
+							if (stat && stat.framed >= MIN_FRAMED && stat.clear >= MIN_CLEAR) fix.push(fixText(nameOf(c), s.id, stat.framed));
+						}
+					} else {
+						let reason = null, refShot = null;
+						if (firstIdx >= 0 && i < firstIdx) { reason = "before"; refShot = visit.shots[firstIdx]; }
+						else if (firstIdx < 0) { reason = later ? "before" : "unannounced"; refShot = later; }
+						else if (leftShot && !mentioned[i]) { reason = "after"; refShot = leftShot; }
+						if (reason) {
+							const stat = statsFor(s, row)?.get(c.id);
+							if (stat && stat.framed >= MIN_FRAMED && stat.clear >= MIN_CLEAR) notes.push(noteText(nameOf(c), s.id, stat.framed, reason, refShot?.id));
+						}
+					}
 				}
 				if (leaves[i]) leftShot = s;
 				else if (mentioned[i]) leftShot = null;
 			}
 		}
 	}
-	return { notes };
+	return { fix, notes };
 }
