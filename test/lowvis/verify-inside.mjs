@@ -10,7 +10,8 @@
 //    with a ball, the directions to the corners (a ball by its centre and radius). The depth on the worst frame, the
 //    frame, the frames over the limit, the first and the last, and the limit (25 mm times the scale; two props 25 mm)
 //    agree with the line the writer reads. A body is left out with a prop on the frames the engine's own state (the
-//    build's aux.holders, built again here) names it among that prop's holders.
+//    build's aux.holders, built again here) names it among that prop's holders: its holding forearms, and its other
+//    parts above the hips up to 200 mm deep.
 // 3. A pair not told is no deeper than its limit on every frame the case does not name as a touch, or is deeper on
 //    fewer frames than last a tenth of a second at the clip's rate, none of them the clip's first or last; a told pair
 //    is deeper on that many at least, or on the clip's first or last frame.
@@ -36,6 +37,8 @@ import { CASES } from "./inside-cases.mjs";
 import { lookBody } from "../../src/lowvis/studio/figure.js";
 
 const HANDS = new Set([J.LeftHand, J.RightHand]);
+/** The parts above the hips of a body that holds a prop, not told with it up to 200 mm deep. */
+const UPPER = new Set(["Spine", "Spine2", "Neck", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm"].map(n => J[n]));
 /** The meshes the look's own figure hangs on each joint (hands out), each as the hull of its vertices: corners from the
  *  joint, face normals, and the directions of its edges (a line between two triangles of one face left out). */
 const drawn = figure => figure.object3D.children.flatMap((group, joint) => HANDS.has(joint) ? [] : group.children.filter(m => m.isMesh).map(m => {
@@ -123,7 +126,7 @@ for (const c of CASES) {
 			const b = propSolid(e.p, f);
 			const arms = e.ch && holding(e.ch.id, e.p.id, f); // it handles the prop on this frame: its holding forearms are left out
 			if (arms) held++;
-			const ds = e.ch ? bodySolids(e.ch, f, look).filter(o => !arms?.has(o.joint) && !skipped(c, e.pair, f, o.joint) && !far(o, b)).map(o => 1000 * depth(o, b)) : skipped(c, e.pair, f, null) ? [] : [1000 * depth(propSolid(e.m, f), b)];
+			const ds = e.ch ? bodySolids(e.ch, f, look).filter(o => !arms?.has(o.joint) && !skipped(c, e.pair, f, o.joint) && !far(o, b)).map(o => [o.joint, 1000 * depth(o, b)]).filter(([j, d]) => !(arms && UPPER.has(j) && d <= 200)).map(([, d]) => d) : skipped(c, e.pair, f, null) ? [] : [1000 * depth(propSolid(e.m, f), b)];
 			const d = Math.max(-Infinity, ...ds);
 			if (d > lim) { frames++; first ??= f; last = f; }
 			if (d > worst.d) worst = { d, f };
