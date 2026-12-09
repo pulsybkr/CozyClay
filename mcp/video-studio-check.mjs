@@ -16,6 +16,7 @@ import { checkFrames, figureLook, frameOf, nextStep, setsToCheck, stillLines, st
 import { faceViewIssues } from "../bin/video-studio/face-view.mjs";
 import { actionViewIssues } from "../bin/video-studio/action-view.mjs";
 import { propIssues } from "../bin/video-studio/action-props.mjs";
+import { axisIssues } from "../bin/video-studio/axis-check.mjs";
 import { withDrawnParts } from "../bin/video-studio/motion-shapes.mjs";
 import { generateCast, markCastUnavailable, plannedNames, readCast } from "../bin/video-studio/cast.mjs";
 import { applyCastSkins } from "../bin/video-studio/cast-skins.mjs";
@@ -51,7 +52,9 @@ async function checkSet({ entry, paths, manifest, slug, decor, timeline, assets 
 	const shaped = decor ? entry.scene : { ...entry.scene, objects: await withDrawnParts(entry.scene.objects ?? [], assets) };
 	const action = decor ? { fix: [], notes: [] } : actionViewIssues(shaped, entry.shots.map((it) => ({ ...it, motion: readJson(join(paths.dir, "motions", `${it.shot.id}.json`), null) })));
 	// a prop an action takes or carries and that no object of the set is named after (action-props.mjs), said at both checks
-	const fix = [...verdict.fix, ...face.fix, ...action.fix, ...propIssues(timeline, [entry.scene], { set: entry.setId }), ...stills], notes = [...verdict.notes, ...face.notes, ...action.notes];
+	// two shots in a row of this set filming the same two characters from both sides of the line between them (axis-check.mjs): a note
+	const axis = decor ? { notes: [] } : axisIssues(timeline, [entry.scene], { set: entry.setId });
+	const fix = [...verdict.fix, ...face.fix, ...action.fix, ...propIssues(timeline, [entry.scene], { set: entry.setId }), ...stills], notes = [...verdict.notes, ...face.notes, ...action.notes, ...axis.notes];
 	const file = checksFile(paths, decor ? `${entry.scene.id}.decor` : entry.scene.id);
 	const record = { at: new Date().toISOString(), sceneId: entry.scene.id, shots: frames.map((f) => f.id), judged: verdict.judged, unjudged: verdict.unjudged, ...(decor ? {} : { model: verdict.model }), verdicts: verdict.verdicts, fix, notes };
 	mkdirSync(join(paths.outDir, "checks"), { recursive: true });
@@ -132,7 +135,7 @@ export function videoCheckTools({ tool, text }) {
 			{
 				title: "Check the episode's shot stills (brightness and picture judge)",
 				description:
-					"Check the stills video_stills drew (out/stills) with a fast picture judge and a brightness measure; returns issues as text (never the pictures) and writes out/checks/<sceneId>.json. Default: each timeline shot is judged on its framing (foreground bodies hiding the view, subjects cut, too close or seen from behind, empty frames; a broll or insert shot on its focus), and the acting character's face is measured on the 3D project, judge or not (seen from behind, in profile, or head bowed under the camera: the face must be visible), and so is its action on a scene shot (the hand far from the object it touches, the body inside a piece of furniture, the head out of the picture; a late contact and a deeply bent chest are notes; cutaways and inserts are never measured); decor: true judges how furnished each set looks on its widest shots. A missing or stale still, or a shot the judge did not answer for, is an issue, never a pass. Without TYPESAFE_API_KEY only the brightness is measured. Call it after a set's decor (decor: true) and after its cameras, fix what it reports (video_dress_set for light and decor, video_sync_scene { resetCameras: true } or frame_shot for framing), run video_stills again and check again until it passes.",
+					"Check the stills video_stills drew (out/stills) with a fast picture judge and a brightness measure; returns issues as text (never the pictures) and writes out/checks/<sceneId>.json. Default: each timeline shot is judged on its framing (foreground bodies hiding the view, subjects cut, too close or seen from behind, empty frames; a broll or insert shot on its focus), and the acting character's face is measured on the 3D project, judge or not (seen from behind, in profile, or head bowed under the camera: the face must be visible), and so is its action on a scene shot (the hand far from the object it touches, the body inside a piece of furniture, the head out of the picture; a late contact and a deeply bent chest are notes; cutaways and inserts are never measured); two shots in a row of a set that frame the same two characters from both sides of the line between them are a note (180-degree rule); decor: true judges how furnished each set looks on its widest shots. A missing or stale still, or a shot the judge did not answer for, is an issue, never a pass. Without TYPESAFE_API_KEY only the brightness is measured. Call it after a set's decor (decor: true) and after its cameras, fix what it reports (video_dress_set for light and decor, video_sync_scene { resetCameras: true } or frame_shot for framing), run video_stills again and check again until it passes.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					set: z.string().optional().describe("Check one set only (its timeline id, set-<id> or name)"),
