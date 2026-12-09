@@ -14,6 +14,7 @@ import { isFocusShot, normalizeKind } from "./shot-kind.mjs";
 import { isWallLike } from "./set-quality.mjs";
 import { cameraTrack, num, shotCast } from "./shot-body.mjs";
 import { frameShotCamera, SIZE_SLACK } from "./shot-camera.mjs";
+import { clearView } from "./frame-clear-view.mjs";
 
 const SAME_M = 0.5, SAME_DEG = 15; // two cameras this close, looking this alike, make the same picture
 const DEG = 180 / Math.PI;
@@ -21,7 +22,7 @@ const pct = (share) => `${Math.round(share * 100)} %`;
 const r2 = (n) => Number(n.toFixed(2));
 const forward = (f) => [-Math.sin(f.yaw) * Math.cos(f.pitch), Math.sin(f.pitch), -Math.cos(f.yaw) * Math.cos(f.pitch)];
 
-export const FRAME_SHOT_HELP = `Frame one episode shot's camera on the whole shot, in episodes/<slug>/project.cclayproject (camera keys, as the Studio's frame_shot writes them). With no setting it lays the plan's size, view and move (timeline.json) round where the shot's subject really is during its take, from the side its body faces, then turns the camera, and widens its lens ${Math.round((SIZE_SLACK - 1) * 100)} % at most, so the whole head, and the hands and the action's object from a medium shot outward, stay in the picture from the first frame to the last. It moves the camera: it never changes the size, the view or the move, and it does not centre the subject. Settings, to vary the shots: size and view in the plan's words (view: front, front three-quarter left/right, profile left/right, rear three-quarter left/right for over the shoulder, back, high, low, overhead), height (camera metres over the floor: above the eyes looks down, below them looks up), offset (metres sideways, + to the camera's right: the subject moves off-centre to the left). A cutaway or an insert is never framed on a character: it is left as it is, or aimed at focus (a set object, in words). A wall or furniture between the camera and the head is reported with the clear side, and nothing is written. The answer gives the camera set (position, height, aim, lens), the share of the shot the head is in the picture before and after, and the next or previous shot of the set left with the same framing. Call it again after video_animate_shot moves a subject.`;
+export const FRAME_SHOT_HELP = `Frame one episode shot's camera on the whole shot, in episodes/<slug>/project.cclayproject (camera keys, as the Studio's frame_shot writes them). With no setting it lays the plan's size, view and move (timeline.json) round where the shot's subject really is during its take, from the side its body faces, then turns the camera, and widens its lens ${Math.round((SIZE_SLACK - 1) * 100)} % at most, so the whole head, and the hands and the action's object from a medium shot outward, stay in the picture from the first frame to the last. It moves the camera: it never changes the size, the view or the move, and it does not centre the subject. Settings, to vary the shots: size and view in the plan's words (view: front, front three-quarter left/right, profile left/right, rear three-quarter left/right for over the shoulder, back, high, low, overhead), height (camera metres over the floor: above the eyes looks down, below them looks up), offset (metres sideways, + to the camera's right: the subject moves off-centre to the left). A cutaway or an insert is never framed on a character: it is left as it is, or aimed at focus (a set object, in words). A wall or furniture hiding the head makes it try the nearby views itself (the view asked lower and higher, then front three-quarter, front, the other three-quarter, high, low; the size and the move kept, never the same size and view as the shot before or after when another is clear) and write the first clear one, told in the answer's changed field; with none clear it writes nothing and lists the views tried and what blocks each. The answer gives the camera set (position, height, aim, lens), the share of the shot the head is in the picture before and after, and the next or previous shot of the set left with the same framing. Call it again after video_animate_shot moves a subject.`;
 
 function load(slug, rootDir) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
@@ -51,15 +52,17 @@ function change(before, after) {
 }
 
 /** One scene shot framed on its subject: the row's new fields and what is told, or a status that writes nothing. */
-function sceneShot(scene, shot, row, settings, dry, planShot = shot) {
-	const r = frameShotCamera(scene, { shot, row, settings });
+function sceneShot(scene, shot, row, asked, dry, planShot = shot, avoid) {
+	let r = frameShotCamera(scene, { shot, row, settings: asked }), settings = asked, changed = null, tried = null;
+	if (r.blocked) { const found = clearView(scene, { shot, row, settings: asked }, r, avoid); if (found.r) ({ r, settings, changed } = found); else tried = found.tried; }
 	if (r.why) return { status: "skipped", why: r.why };
 	const planView = planShot?.view ?? shot.view ?? "front", planSize = planShot?.size ?? shot.size ?? "MS";
 	const viewChanged = Boolean(settings.view && normalizeViewKey(settings.view) !== normalizeViewKey(shot.view));
 	const sizeChanged = Boolean(settings.size && normalizeSizeKey(settings.size) !== normalizeSizeKey(shot.size));
 	const view = settings.view && normalizeViewKey(settings.view) !== normalizeViewKey(planView) ? ` The plan says view "${planView}": ${dry ? "set it in the plan too (video_plan)" : `updated in timeline.json to "${settings.view}"`} so the checks measure the face for it.` : "";
-	if (r.blocked) return { status: "blocked", text: `A ${isWallLike(r.blocked) ? "wall" : "piece of furniture"} ("${r.blocked.name || r.blocked.id}") stands between the camera and ${r.character.id}'s head on most of the shot: nothing written.${r.other ? ` The other side is clear: view "${r.other}".` : " Move the camera (height, offset), the object or the character."}` };
+	if (r.blocked) return { status: "blocked", text: `A ${isWallLike(r.blocked) ? "wall" : "piece of furniture"} ("${r.blocked.name || r.blocked.id}") stands between the camera and ${r.character.id}'s head on most of the shot: nothing written.${tried ? ` Views tried, size and move kept: ${tried.map((t) => `${t.view}${t.height !== undefined ? ` at ${t.height} m` : ""} (${t.obstacle})`).join("; ")}. Move the object or the character that hides the head.` : r.other ? ` The other side is clear: view "${r.other}".` : " Move the camera (height, offset), the object or the character."}`, ...(tried ? { tried } : {}) };
 	const notes = [], check = r.keptAfter ?? r.after;
+	if (changed) notes.push(`The ${changed.from.view} view was blocked (${changed.because}): framed from the ${changed.to.view} view${changed.to.height !== undefined ? ` at ${changed.to.height} m` : ""} instead, the size and the move kept.`);
 	if (check.head < 1) notes.push(`The head still leaves the picture on ${pct(1 - check.head)} of the shot: it travels ${r2(r.travel)} m, more than a still ${r.size} keeps; widen the size in the plan, shorten the travel, or plan a move that goes with it.`);
 	else if (r.entryExit && r.after.head < 1) notes.push(`Entry/exit allowed by the action (${r.entryExit.enters && r.entryExit.leaves ? "entrance and exit" : r.entryExit.enters ? "entrance" : "exit"}): the head stays in the picture on 100 % of the interior of the shot (${pct(r.after.head)} overall).`);
 	else if (check.all < 1) notes.push(`The hands or the action's object leave the picture on ${pct(1 - check.all)} of the shot (the head stays in).`);
@@ -69,7 +72,7 @@ function sceneShot(scene, shot, row, settings, dry, planShot = shot) {
 	const planPatch = !dry && (viewChanged || sizeChanged) ? { ...(viewChanged ? { view: settings.view } : {}), ...(sizeChanged ? { size: settings.size } : {}) } : null;
 	return {
 		status: "framed", character: r.character.id, row: { cameraKeys: r.keys, camera: { ...(row.camera ?? {}), mode: "keys" }, subjectIds: [r.character.id] }, planPatch,
-		told: { subject: r.character.id, size: r.size, view: r.view, move: shot.move ?? "static", camera: cameraOf(r.keys, r.ref, scene.stage), ...(r.widened > 1.01 ? { lensWidened: r2(r.widened) } : {}),
+		told: { subject: r.character.id, size: r.size, view: r.view, move: shot.move ?? "static", camera: cameraOf(r.keys, r.ref, scene.stage), ...(changed ? { changed } : {}), ...(r.widened > 1.01 ? { lensWidened: r2(r.widened) } : {}),
 			...(planPatch ? { timelineUpdated: planPatch } : {}),
 			headInPicture: { before: pct(r.before.head), after: pct(r.after.head) }, allInPicture: { before: pct(r.before.all), after: pct(r.after.all) },
 			headTravel: r2(r.travel), ...(before ? { moved: change(before, r.keys[0].framing) } : {}), ...(row.camera?.mode && row.camera.mode !== "keys" ? { replaced: `${row.camera.mode} camera` } : {}), ...(notes.length ? { notes } : {}) },
@@ -83,6 +86,13 @@ function focusShot(scene, shot, row, settings, aspect) {
 	const keys = focusCameraKeys(scene, aimed, { startFrame: num(row.startFrame), endFrame: num(row.endFrame), aspect });
 	const unused = ["height", "offset"].filter((k) => settings[k] !== undefined);
 	return { status: "framed", row: { cameraKeys: keys, camera: { ...(row.camera ?? {}), mode: "keys" } }, told: { focus: aimed.focus, size: normalizeSizeKey(aimed.size), view: normalizeViewKey(aimed.view), keys: keys.length, ...(unused.length ? { notes: [`${unused.join(" and ")} not used on a cutaway or an insert.`] } : {}) } };
+}
+
+/** The "SIZE view" kinds of the scene shots just before and after `id` in the edit, in its set: a view should not repeat them. */
+function neighbourKinds(state, id) {
+	const shots = state.timeline.shots ?? [], i = shots.findIndex((s) => s.id === id), here = shots[i], kinds = new Set();
+	for (const n of [shots[i - 1], shots[i + 1]]) if (n && here && n.set === here.set && !isFocusShot(n)) kinds.add(`${normalizeSizeKey(n.size)} ${normalizeViewKey(n.view)}`);
+	return kinds;
 }
 
 /** The pairs of shots in a row of one set whose cameras make the same picture, one of them among `ids`: sentences. */
@@ -115,10 +125,10 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 		const shot = state.planned.get(id), at = state.where.get(id);
 		if (!shot || !at) { report.push({ id, status: "skipped", why: shot ? "not synced into the project (video_sync_scene)" : "not in timeline.json" }); continue; }
 		const planShot = (state.episode?.shots ?? []).find((s) => s.id === id) ?? shot;
-		const out = isFocusShot(shot) ? focusShot(at.scene, shot, at.row, settings, state.timeline.aspect || "9:16") : sceneShot(at.scene, shot, at.row, settings, dry, planShot);
+		const out = isFocusShot(shot) ? focusShot(at.scene, shot, at.row, settings, state.timeline.aspect || "9:16") : sceneShot(at.scene, shot, at.row, settings, dry, planShot, neighbourKinds(state, id));
 		if (out.row && !dry) Object.assign(at.row, out.row);
 		if (out.planPatch && !dry) { Object.assign(shot, out.planPatch); timelineChanged = true; }
-		report.push({ id, status: out.status, ...(out.why ? { why: out.why } : {}), ...(out.text ? { text: out.text } : {}), ...(out.told ?? {}) });
+		report.push({ id, status: out.status, ...(out.why ? { why: out.why } : {}), ...(out.text ? { text: out.text } : {}), ...(out.tried ? { tried: out.tried } : {}), ...(out.told ?? {}) });
 	}
 	const framed = report.filter((r) => r.status === "framed").map((r) => r.id), written = framed.length > 0 && !dry;
 	if (written) {

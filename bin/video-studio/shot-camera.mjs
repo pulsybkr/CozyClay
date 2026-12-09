@@ -201,9 +201,9 @@ function blockerOf(keys, ctx) {
  * The camera of a planned scene shot (shot: timeline.json; row: the scene's shot row) over its whole length, or { why }
  * when there is no character to frame. settings: { size, view, height, offset } (plan words, metres). Answers { keys,
  * character, size, view, widened (how much wider the lens is), before and after (seen), travel (metres the head goes), ref, facing (degrees) } or,
- * when a wall or a piece of furniture hides the head, { blocked: the row, other: a view of the other side that is clear }.
+ * when a wall or a piece of furniture hides the head, { blocked: the row, other: a view of the other side that is clear (not worked out when quick) }.
  */
-export function frameShotCamera(scene, { shot, row, settings = {} }) {
+export function frameShotCamera(scene, { shot, row, settings = {}, quick = false }) {
 	const character = subjectOf(scene, shot, row);
 	if (!character) return { why: "no visible character named by the shot's subject" };
 	const size = settings.size ?? shot.size, sizeKey = normalizeSizeKey(size);
@@ -230,7 +230,7 @@ export function frameShotCamera(scene, { shot, row, settings = {} }) {
 	if (!settings.view && from && normalizeViewKey(`${view} left`) !== normalizeViewKey(`${view} right`) && !sided(String(view ?? ""))) view = `${view} ${Math.sin(rel * DEG) < 0 ? "left" : "right"}`;
 	const build = (v) => settle(keysOf(computeShotFraming({ size, view: v, move: shot.move, target, aspect: scene.stage?.shotAspect, facingDeg: facing, obstacles: wallBoxes(scene), frames: end - start + 1, seed: shot.id }), start, end), settings, ref);
 	const fitted = fit(build(view), ctx), blocked = blockerOf(fitted.keys, ctx);
-	if (blocked) return { blocked, other: (OTHER_SIDE[normalizeViewKey(view)] ?? []).find((v) => !blockerOf(fit(build(v), ctx).keys, ctx)) ?? null, character, size: sizeKey, view: normalizeViewKey(view) };
+	if (blocked) return { blocked, other: quick ? null : (OTHER_SIDE[normalizeViewKey(view)] ?? []).find((v) => !blockerOf(fit(build(v), ctx).keys, ctx)) ?? null, character, size: sizeKey, view: normalizeViewKey(view), ref };
 	const travel = Math.max(...ctx.samples.map((s) => Math.hypot(s.head[0] - ctx.samples[0].head[0], s.head[2] - ctx.samples[0].head[2])));
 	const afterAll = enters || leaves ? seen(playing(ctx, fitted.keys), ctx, ctx.samples) : fitted.m;
 	const badOut = enters || leaves ? unexpectedOut(afterAll.flags, shot.action).length : ctx.samples.length - Math.round(afterAll.head * ctx.samples.length);

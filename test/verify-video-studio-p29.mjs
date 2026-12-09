@@ -160,24 +160,30 @@ try {
 	const keysOf = (id) => JSON.stringify(rowOf(projectOf(), id).cameraKeys);
 	const s6 = keysOf("S6");
 	const walled = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S6", offset: -2.2 });
-	assert.equal(walled.ok, false);
-	assert.equal(walled.shots[0].status, "blocked");
-	assert.match(walled.shots[0].text, /A wall \("Mur"\) stands between the camera and char-a's head/);
-	assert.equal(keysOf("S6"), s6, "nothing written behind the wall");
+	// the tool tries the nearby views itself (frame-clear-view.mjs; test/verify-video-studio-p34.mjs): a clear one is written and told
+	assert.equal(walled.ok, true);
+	assert.equal(walled.shots[0].status, "framed");
+	assert.equal(walled.shots[0].changed.from.view, "front");
+	assert.match(walled.shots[0].changed.because, /a wall \("Mur"\) hides char-a's head/);
+	assert.notEqual(keysOf("S6"), s6, "the clear view is written");
 	const furnished = projectOf();
 	sceneOf(furnished).objects.push(CABINET);
 	writeProject(furnished);
 	const s4 = keysOf("S4"), hidden = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S4" });
-	assert.equal(hidden.shots[0].status, "blocked");
-	assert.match(hidden.shots[0].text, /A piece of furniture \("Armoire"\).*The other side is clear: view "rear three-quarter (left|right)"/);
-	assert.equal(keysOf("S4"), s4, "nothing written behind the cabinet");
+	assert.equal(hidden.shots[0].status, "framed");
+	assert.match(hidden.shots[0].changed.because, /a piece of furniture \("Armoire"\) hides char-a's head/);
+	assert.notEqual(keysOf("S4"), s4, "the clear view is written");
 
 	// E. the tool on both sides: MCP (its answer, an error when blocked) and the Studio's agent
 	const mcp = new Map(createToolHandlers().map((h) => [h.name, h])).get("video_frame_shot");
 	const viaMcp = await mcp.handler({ slug, shotId: "S1", dry: true, rootDir: tmpRoot });
 	assert.equal(viaMcp.isError, undefined);
 	assert.equal(JSON.parse(viaMcp.content[0].text).shots[0].status, "framed");
+	const unringed = projectOf(), ringed = projectOf(); // four walls round the subject: no view is clear, so the answer is blocked, an error by MCP
+	sceneOf(ringed).objects.push(...[[0, 1.5, 6, 0.2], [0, -1.5, 6, 0.2], [1.5, 0, 0.2, 6], [-1.5, 0, 0.2, 6]].map(([x, z, w, d], i) => ({ ...WALL, id: `cube-ring${i}`, name: `Cloison ${i}`, x, z, scaleX: w, scaleZ: d })));
+	writeProject(ringed);
 	assert.equal((await mcp.handler({ slug, shotId: "S4", rootDir: tmpRoot })).isError, true, "blocked is an error by MCP");
+	writeProject(unringed);
 	const studio = createVideoStudioAgentTools({ rootDir: tmpRoot }).find((t) => t.name === "video_frame_shot");
 	assert.ok(studio, "the Studio's agent has video_frame_shot");
 	const viaStudio = await studio.handler({ slug, shotId: "S2", dry: true });
