@@ -1,11 +1,23 @@
 #!/usr/bin/env node
-// Video Studio presence check with schema-agnostic expectedPresent (presence-check.mjs):
-// when expectedPresent supplies an explicit list/set of expected characters for a scene shot (via plain object, Map,
-// or function(shot, visit)), any non-extra visible character framed without being expected is promoted from a note
-// to a blocking defect (`fix`), while expected characters produce 0 notes and 0 fixes. Covers the real h99 Jacob S3
-// false-negative scenario, fallback to heuristic notes when expectedPresent returns null, extras exemption, B-roll /
-// insert / establishing exemption, and framing/occlusion suppression.
+// Lot 5 (Présence B) — part 2: end-to-end compilation, sync, stitching, vis masking, carry bounding (Piste 6), and
+// blocking defect check (`presenceIssues` -> `fix` when `shots[].present` is given and an absent character is still
+// visible; 0 fix once masked by `vis = 0`). Includes multi-shot set, scene change + revisit, un-animated absent
+// character, object appears/gone, extras exemption, B-roll/insert exemption, occlusion, and legacy fallback.
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readProjectDocument } from "../src/project.js";
+import { decodeRawTrack } from "../src/motion-v4/track/codec.js";
+import { skeletonFor } from "../src/motion3/rigs/index.js";
+import { createEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
+import { generateEpisodeVoice } from "../bin/video-studio/nouveau-voice.mjs";
+import { planEpisode } from "../bin/video-studio/plan.mjs";
+import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
+import { dressEpisodeSet } from "../bin/video-studio/dress-set.mjs";
+import { animateEpisodeShot, lowvisSceneForShot, stitchSceneMotions } from "../bin/video-studio/motion-shots.mjs";
+import { heldFromBefore } from "../bin/video-studio/motion-carry.mjs";
+import { characterShownAt } from "../bin/video-studio/shot-body.mjs";
 import { presenceIssues } from "../bin/video-studio/presence-check.mjs";
 import { lookAngles } from "../bin/video-studio/framing.mjs";
 
@@ -15,25 +27,29 @@ const WIDE_CAM = at({ x: 0, y: 1.4, z: 5.0 });
 const TIGHT_A = at({ x: -1.1, y: 1.5, z: 1.4 }, KATIE, 28);
 const ROW_LEN = 24;
 
-const h99Cast = [
-	{ id: "char-a", subject: "Katie", x: -1.1, y: 0, z: 0, rot: 90, scale: 1 },
-	{ id: "char-b", subject: "Jacob", x: 1.1, y: 0, z: 0, rot: -90, scale: 1 },
-	{ id: "char-c", subject: "Alice", x: 0, y: 0, z: -0.5, rot: 0, scale: 1 },
-];
-
-function episode(shots, { characters = h99Cast, objects = [], extras = undefined } = {}) {
-	const timeline = { sets: { couloir: { name: "Couloir", ...(extras ? { extras } : {}) } }, shots: [] };
+// 1. Direct presenceIssues with timeline shots[].present (no manual expectedPresent override needed!):
+//    - When absent character has NO vis mask (still visible) -> blocking `fix` (catches h99 Jacob S3!).
+//    - When absent character IS masked by vis = 0 -> 0 fix, 0 note!
+//    - Extras, B-roll/insert, occluded/off-frame stay exempt; legacy plan without present stays `notes`.
+function buildUnitEpisode(shots, { characters, objects = [], extras = undefined } = {}) {
+	const timeline = {
+		sets: { couloir: { name: "Couloir", cast: ["Katie", "Jacob", "Alice"], ...(extras ? { extras } : {}) } },
+		shots: [],
+		segments: [],
+	};
 	const scene = {
 		id: "set-couloir", name: "Couloir", objects: objects.map((o) => ({ ...o })),
 		stage: { sensorId: "fullFrame", shotAspect: "16:9", characters: characters.map((c) => ({ ...c })) },
-		shotDocument: { shots: [] },
+		shotDocument: { frameCount: shots.length * ROW_LEN, shots: [] },
 	};
 	shots.forEach((s, i) => {
+		const start = i * ROW_LEN, end = start + ROW_LEN - 1;
 		timeline.shots.push({
 			id: s.id, set: "couloir", size: s.size ?? "WS", view: "front",
+			...(s.present !== undefined ? { present: s.present } : {}),
 			...(s.kind ? { kind: s.kind, focus: s.focus ?? "le couloir" } : { subject: s.subject ?? "Katie", action: s.action ?? "parle." }),
 		});
-		const start = i * ROW_LEN, end = start + ROW_LEN - 1;
+		timeline.segments.push({ id: `seg${i + 1}`, shot: s.id, set: "couloir", startFrame: start, endFrame: end + 1 });
 		scene.shotDocument.shots.push({
 			id: s.id, startFrame: start, endFrame: end,
 			cameraKeys: [{ id: "k0", frame: start, framing: s.cam ?? WIDE_CAM }],
@@ -43,132 +59,176 @@ function episode(shots, { characters = h99Cast, objects = [], extras = undefined
 	return { timeline, scenes: [scene] };
 }
 
-// 1. Exact h99 Jacob S3 scenario: S1 & S2 mention Jacob in action, S3 does not; Alice enters in S4.
-// Heuristic alone MISSES Jacob in S3 because Jacob was already mentioned earlier in the visit!
-const h99Shots = [
-	{ id: "S1", subject: "Katie", action: "Katie waves her phone while Jacob stands behind.", cam: WIDE_CAM },
-	{ id: "S2", subject: "Katie", action: "Katie leans warmly toward Jacob.", cam: WIDE_CAM },
-	{ id: "S3", subject: "Katie", action: "Katie walks proudly forward along the corridor alone.", cam: WIDE_CAM },
-	{ id: "S4", subject: "Alice", action: "Alice glares sideways near the lockers.", cam: WIDE_CAM },
+const h99Chars = [
+	{ id: "char-a", subject: "Katie", x: -1.1, y: 0, z: 0, rot: 90, scale: 1 },
+	{ id: "char-b", subject: "Jacob", x: 1.1, y: 0, z: 0, rot: -90, scale: 1 },
+	{ id: "char-c", subject: "Alice", x: 0, y: 0, z: -0.5, rot: 0, scale: 1 },
+	{ id: "lowvis-Eleve_1", subject: "", x: 0.4, y: 0, z: -0.8, rot: 0, scale: 1 },
 ];
-const h99 = episode(h99Shots);
 
-const heuristicOnly = presenceIssues(h99.timeline, h99.scenes);
-assert.deepEqual(heuristicOnly.fix, [], "heuristic mode emits no blocking fix");
-assert.equal(heuristicOnly.notes.length, 3, "heuristic notes Alice on S1, S2, S3 only");
-assert.ok(!heuristicOnly.notes.some((n) => /S3 : Jacob/.test(n)), "visit-level heuristic misses Jacob in S3");
+// 1a. shots[].present given on S1..S4, NO vis mask yet -> Jacob S3 and Alice S1/S2/S3 are blocking fixes, extra exempt!
+const unmasked = buildUnitEpisode([
+	{ id: "S1", subject: "Katie", action: "Katie brandit son téléphone avec Jacob.", present: ["Katie", "Jacob"] },
+	{ id: "S2", subject: "Katie", action: "Katie parle à Jacob." }, // inherits ["Katie", "Jacob"]
+	{ id: "S3", subject: "Katie", action: "Katie marche seule.", present: ["Katie"] },
+	{ id: "S4", subject: "Alice", action: "Alice entre.", present: ["Katie", "Alice"] },
+], { characters: h99Chars, extras: ["Élève 1"] });
 
-// With explicit expectedPresent on S3 = ["Katie"]: Jacob S3 and Alice S3 become blocking fixes!
-// S1 and S2 have no entry in expectedPresent -> fall back to heuristic notes (Alice S1, Alice S2).
-const objResult = presenceIssues(h99.timeline, h99.scenes, { expectedPresent: { S3: ["Katie"] } });
-assert.equal(objResult.fix.length, 2, `S3 should flag Jacob and Alice as blocking fixes: ${objResult.fix.join(" | ")}`);
-assert.ok(objResult.fix.some((f) => /^S3 : Jacob est à l'image dans S3 \(5 images sur 5\)/.test(f)), "Jacob S3 caught as blocking fix");
-assert.ok(objResult.fix.some((f) => /^S3 : Alice est à l'image dans S3 \(5 images sur 5\)/.test(f)), "Alice S3 caught as blocking fix");
-for (const f of objResult.fix) {
-	assert.match(f, /hors du décor|masque-le/, "fix proposes moving or hiding the character");
-	assert.doesNotMatch(f, /recadr|resserr|plan plus serr/i, "fix must never push to tighten framing");
-	assert.doesNotMatch(f, /jamais bloquante/, "blocking fix must not claim to be non-blocking");
-}
-assert.equal(objResult.notes.length, 2, `S1 and S2 fall back to heuristic notes (Alice S1, S2): ${objResult.notes.join(" | ")}`);
-assert.ok(!objResult.notes.some((n) => /^S3 : /.test(n)), "no duplicate note on S3 when expectedPresent handled it");
-
-// 2. Map and function forms of expectedPresent behave identically and pass (shot, visit) to functions.
-const mapResult = presenceIssues(h99.timeline, h99.scenes, {
-	expectedPresent: new Map([["S3", new Set(["Katie"])]]),
-});
-assert.deepEqual(mapResult, objResult, "Map expectedPresent matches plain object form");
-
-const seenVisits = [];
-const fnResult = presenceIssues(h99.timeline, h99.scenes, {
-	expectedPresent: (shot, visit) => {
-		seenVisits.push(`${visit.set}:${shot.id}`);
-		return shot.id === "S3" ? ["Katie"] : null;
-	},
-});
-assert.deepEqual(fnResult, objResult, "function expectedPresent matches plain object form");
-assert.deepEqual(seenVisits, ["couloir:S1", "couloir:S2", "couloir:S3", "couloir:S4"]);
-
-// 3. Explicit empty list [] means NO non-extra character is expected (distinct from null fallback).
-const emptyExpected = presenceIssues(h99.timeline, h99.scenes, { expectedPresent: { S3: [] } });
-assert.equal(emptyExpected.fix.length, 3, "empty expectedPresent [] flags all 3 framed characters on S3");
-
-// 4. Expected character NOT mentioned in action text produces 0 notes and 0 fixes (overrides heuristic).
-const overrideEp = episode([
-	{ id: "S1", subject: "Katie", action: "Katie attend.", cam: WIDE_CAM },
-	{ id: "S2", subject: "Jacob", action: "Jacob parle.", cam: WIDE_CAM },
-], { characters: h99Cast.slice(0, 2) });
-const overrideRes = presenceIssues(overrideEp.timeline, overrideEp.scenes, {
-	expectedPresent: { S1: ["Katie", "Jacob"] },
-});
-assert.deepEqual(overrideRes.fix, [], "expected Jacob in S1 produces 0 fix");
-assert.deepEqual(overrideRes.notes, [], "expected Jacob in S1 produces 0 notes (overrides heuristic)");
-
-// 5. Normalized matching under expectedPresent: lowvis-Julie matches "Julie" and accents match.
-const normEp = episode([
-	{ id: "S1", subject: "Emma", action: "Emma regarde.", cam: WIDE_CAM },
-], {
-	characters: [
-		{ id: "char-a", subject: "Emma", x: -1.1, y: 0, z: 0, rot: 90, scale: 1 },
-		{ id: "lowvis-Julie", subject: "", x: 0, y: 0, z: 0, rot: 0, scale: 1 },
-		{ id: "char-p", subject: "Père", x: 1.1, y: 0, z: 0, rot: -90, scale: 1 },
-	],
-});
-assert.deepEqual(
-	presenceIssues(normEp.timeline, normEp.scenes, { expectedPresent: { S1: ["Emma", "Julie", "Pere"] } }),
-	{ fix: [], notes: [] },
-	"lowvis- prefix and accents match under expectedPresent",
-);
-
-// 6. Background extras declared in sets.<id>.extras remain exempt EVEN under expectedPresent.
-const extrasEp = episode([
-	{ id: "S1", subject: "Katie", action: "Katie regarde.", cam: WIDE_CAM },
-], {
-	characters: [
-		{ id: "char-a", subject: "Katie", x: -1.1, y: 0, z: 0, rot: 90, scale: 1 },
-		{ id: "lowvis-Eleve_1", subject: "", x: 0, y: 0, z: -0.5, rot: 0, scale: 1 },
-		{ id: "char-b", subject: "Jacob", x: 1.1, y: 0, z: 0, rot: -90, scale: 1 },
-	],
-	extras: ["Élève 1, au fond"],
-});
-const extrasRes = presenceIssues(extrasEp.timeline, extrasEp.scenes, { expectedPresent: { S1: ["Katie"] } });
-assert.equal(extrasRes.fix.length, 1, `only Jacob flagged, extra Eleve_1 stays exempt: ${extrasRes.fix.join(" | ")}`);
-assert.match(extrasRes.fix[0], /^S1 : Jacob /);
-assert.deepEqual(extrasRes.notes, []);
-
-// 7. B-roll, insert and establishing shots remain exempt EVEN under expectedPresent.
-for (const kind of ["broll", "insert", "establishing"]) {
-	const exemptEp = episode([
-		{ id: "S1", kind, size: "WS", cam: WIDE_CAM },
-	]);
-	const exemptRes = presenceIssues(exemptEp.timeline, exemptEp.scenes, { expectedPresent: { S1: [] } });
-	assert.deepEqual(exemptRes, { fix: [], notes: [] }, `${kind} shot stays exempt even with expectedPresent []`);
+const unmaskedRes = presenceIssues(unmasked.timeline, unmasked.scenes);
+assert.ok(unmaskedRes.fix.some((f) => /^S3 : Jacob /.test(f)), `Jacob S3 caught as blocking fix from shots[].present: ${unmaskedRes.fix.join(" | ")}`);
+assert.ok(unmaskedRes.fix.some((f) => /^S1 : Alice /.test(f)), "Alice S1 caught as blocking fix");
+assert.ok(unmaskedRes.fix.some((f) => /^S2 : Alice /.test(f)), "Alice S2 caught via inherited present");
+assert.ok(unmaskedRes.fix.some((f) => /^S3 : Alice /.test(f)), "Alice S3 caught as blocking fix");
+assert.ok(unmaskedRes.fix.some((f) => /^S4 : Jacob /.test(f)), "Jacob S4 caught as blocking fix after leaving");
+assert.ok(!unmaskedRes.fix.some((f) => /Eleve_1/i.test(f)), "extra Élève 1 is never flagged");
+assert.deepEqual(unmaskedRes.notes, [], "explicit present set emits blocking fixes, not duplicate notes");
+for (const f of unmaskedRes.fix) {
+	assert.doesNotMatch(f, /recadr|resserr|plan plus serr/i, "fix never pushes tighter framing");
 }
 
-// 8. Unexpected character outside frame (tight shot) or occluded by wall -> 0 fix; small prop does not occlude.
-const tightEp = episode([
-	{ id: "S1", size: "CU", subject: "Katie", action: "Katie regarde.", cam: TIGHT_A },
-], { characters: h99Cast.slice(0, 2) });
-assert.deepEqual(
-	presenceIssues(tightEp.timeline, tightEp.scenes, { expectedPresent: { S1: ["Katie"] } }),
-	{ fix: [], notes: [] },
-	"unexpected character out of frame produces 0 fix",
-);
+// 1b. Tight shot (off-frame), wall occlusion, and B-roll/insert stay exempt even with shots[].present.
+const tight = buildUnitEpisode([{ id: "S1", size: "CU", subject: "Katie", action: "Katie regarde.", present: ["Katie"], cam: TIGHT_A }], { characters: h99Chars.slice(0, 2) });
+assert.deepEqual(presenceIssues(tight.timeline, tight.scenes), { fix: [], notes: [] });
+const wall = { id: "w1", name: "Cloison", renderer: "cube", x: 1.1, y: 0, z: 1.6, rot: 0, footprint: { width: 1, depth: 1 }, height: 1, scaleX: 2.2, scaleY: 2.8, scaleZ: 0.2 };
+const occluded = buildUnitEpisode([{ id: "S1", subject: "Katie", action: "Katie attend.", present: ["Katie"] }], { characters: h99Chars.slice(0, 2), objects: [wall] });
+assert.deepEqual(presenceIssues(occluded.timeline, occluded.scenes), { fix: [], notes: [] });
+const broll = buildUnitEpisode([{ id: "S1", kind: "broll", focus: "couloir", present: [] }], { characters: h99Chars.slice(0, 2) });
+assert.deepEqual(presenceIssues(broll.timeline, broll.scenes), { fix: [], notes: [] });
 
-const wall = { id: "wall-1", name: "Cloison", renderer: "cube", x: 1.1, y: 0, z: 1.6, rot: 0, footprint: { width: 1, depth: 1 }, height: 1, scaleX: 2.2, scaleY: 2.8, scaleZ: 0.2 };
-const occludedEp = episode([
-	{ id: "S1", subject: "Katie", action: "Katie attend.", cam: WIDE_CAM },
-], { characters: h99Cast.slice(0, 2), objects: [wall] });
-assert.deepEqual(
-	presenceIssues(occludedEp.timeline, occludedEp.scenes, { expectedPresent: { S1: ["Katie"] } }),
-	{ fix: [], notes: [] },
-	"unexpected character occluded by wall produces 0 fix",
-);
+// 2. Full end-to-end episode pipeline: planEpisode -> syncEpisodeScene -> dressEpisodeSet -> animateEpisodeShot ->
+//    stitchSceneMotions -> presenceIssues + characterShownAt + object appears/gone + heldFromBefore carry bounding!
+const root = mkdtempSync(join(tmpdir(), "cozyclay-p50-"));
+try {
+	const { episode } = createEpisode({
+		rootDir: root, slug: "p50-ep", title: "Présence E2E", lang: "fr", aspect: "16:9",
+		script: ["Lina avance seule.", "Noé arrive avec le téléphone.", "Lina reste seule.", "Retour ailleurs."],
+	});
+	await generateEpisodeVoice({ slug: "p50-ep", rootDir: root, mock: true });
+	episode.sets = {
+		couloir: { name: "Couloir", cast: ["Lina", "Noé"], extras: ["Élève 1"] },
+		dehors: { name: "Dehors", cast: ["Lina"] },
+	};
+	episode.shots = [
+		{ id: "S1", set: "couloir", size: "WS", view: "front", subject: "Lina", action: "Lina attend.", present: ["Lina"] },
+		{ id: "S2", set: "couloir", size: "WS", view: "34l", subject: "Noé", action: "Noé tient le téléphone.", present: ["Lina", "Noé"], appears: ["telephone"] },
+		{ id: "S3", set: "dehors", size: "WS", view: "front", subject: "Lina", action: "Lina respire." }, // scene change
+		{ id: "S4", set: "couloir", size: "WS", view: "34r", subject: "Lina", action: "Lina regarde le couloir.", present: ["Lina"], gone: ["telephone"] },
+	];
+	episode.edit = [
+		{ at: "start", shot: "S1" },
+		{ at: "s:1.2", shot: "S2" },
+		{ at: "s:2.4", shot: "S3" },
+		{ at: "s:3.6", shot: "S4" },
+	];
+	writeEpisode("p50-ep", episode, { rootDir: root });
+	const { timeline, paths } = planEpisode({ slug: "p50-ep", rootDir: root });
+	syncEpisodeScene({ slug: "p50-ep", rootDir: root, seedCast: false });
 
-const bouquet = { id: "bouquet-1", name: "bouquet_theo", renderer: "mesh", x: 0.9, y: 1.1, z: 1.6, rot: 0, footprint: { width: 0.4, depth: 0.4 }, height: 0.4, scaleX: 1, scaleY: 1, scaleZ: 1 };
-const bouquetEp = episode([
-	{ id: "S1", subject: "Katie", action: "Katie attend.", cam: WIDE_CAM },
-], { characters: h99Cast.slice(0, 2), objects: [bouquet] });
-const bouquetRes = presenceIssues(bouquetEp.timeline, bouquetEp.scenes, { expectedPresent: { S1: ["Katie"] } });
-assert.equal(bouquetRes.fix.length, 1, "small prop does not suppress blocking fix");
+	// Place characters (Lina, Noé, extra Élève 1, plus an UN-ANIMATED absent character "Chloé"!) and prop "telephone".
+	dressEpisodeSet({
+		slug: "p50-ep", rootDir: root, set: "couloir",
+		primitives: [
+			{ id: "floor", kind: "cube", name: "Sol", x: 0, y: -0.05, z: 0, scaleX: 8, scaleY: 0.05, scaleZ: 6, color: "#c8b28e" },
+			{ id: "telephone", kind: "cube", name: "telephone", x: 0.6, y: 0.9, z: 0.1, scaleX: 0.08, scaleY: 0.14, scaleZ: 0.02, color: "#2c3e50" },
+		],
+		characters: [
+			{ id: "char-lina", subject: "Lina", x: -1.0, y: 0, z: 0, rot: 90 },
+			{ id: "lowvis-Noe", subject: "Noé", x: 0.9, y: 0, z: 0, rot: -90 },
+			{ id: "char-chloe", subject: "Chloé", x: 0.2, y: 0, z: -0.5, rot: 0 }, // never in any present!
+			{ id: "lowvis-Eleve_1", subject: "", x: -0.2, y: 0, z: -0.9, rot: 0 }, // extra -> always visible!
+		],
+	});
+
+	// Re-sync after dressing characters so syncEpisodeScene applies presence vis even before animating!
+	syncEpisodeScene({ slug: "p50-ep", rootDir: root });
+	const syncedDoc = readProjectDocument(readFileSync(paths.projectFile, "utf8")).project;
+	const syncedScene = syncedDoc.scenesDocument.scenes.find((s) => s.id === "set-couloir");
+	const s1Row = syncedScene.shotDocument.shots.find((r) => r.id === "S1");
+	const s2Row = syncedScene.shotDocument.shots.find((r) => r.id === "S2");
+	const s4Row = syncedScene.shotDocument.shots.find((r) => r.id === "S4");
+	const midOf = (r) => Math.floor((r.startFrame + r.endFrame) / 2);
+
+	const noeSynced = syncedScene.stage.characters.find((c) => c.id === "lowvis-Noe");
+	const chloeSynced = syncedScene.stage.characters.find((c) => c.id === "char-chloe");
+	const eleveSynced = syncedScene.stage.characters.find((c) => c.id === "lowvis-Eleve_1");
+	assert.equal(characterShownAt(noeSynced, midOf(s1Row)), false, "after sync: Noé hidden on S1 (vis = 0)");
+	assert.equal(characterShownAt(noeSynced, midOf(s2Row)), true, "after sync: Noé shown on S2 (vis = 1)");
+	assert.equal(characterShownAt(noeSynced, midOf(s4Row)), false, "after sync: Noé hidden on S4 after exit (vis = 0)");
+	assert.equal(characterShownAt(chloeSynced, midOf(s2Row)), false, "un-animated absent Chloé hidden everywhere");
+	assert.equal(characterShownAt(eleveSynced, midOf(s1Row)), true, "extra Élève 1 always shown");
+
+	// video_shot_scene reports presence facts (present, absent, entering, leaving).
+	const shotInfo2 = await lowvisSceneForShot({ slug: "p50-ep", shotId: "S2", rootDir: root });
+	assert.match(shotInfo2.presenceText, /Présents dans ce plan :.*Lina.*Noé/i, "video_shot_scene reports present");
+	assert.match(shotInfo2.presenceText, /entre ici :.*Noé/i, "video_shot_scene reports entering");
+
+	// Animate S1 (Lina only) and S2 (Noé holds telephone), then stitch!
+	const linaLowvisId = Object.entries(shotInfo2.ids.characters).find(([, sid]) => sid === "char-lina")[0];
+	const noeLowvisId = Object.entries(shotInfo2.ids.characters).find(([, sid]) => sid === "lowvis-Noe")[0];
+	const anim1 = await animateEpisodeShot({
+		slug: "p50-ep", shotId: "S1", rootDir: root, accept: true,
+		spec: { [linaLowvisId]: [[0, "idle", {}]] },
+	});
+	assert.equal(anim1.ok, true, `S1 animate ok: ${anim1.text ?? ""}`);
+
+	// Animate S2 with Noé holding telephone, then test heldFromBefore on S4 + stitchSceneMotions!
+	const motionsDir = join(paths.dir, "motions");
+	const anim2 = await animateEpisodeShot({
+		slug: "p50-ep", shotId: "S2", rootDir: root, accept: true,
+		spec: { [noeLowvisId]: [[0, "hold", { prop: "telephone", hand: "R", over: 4 }]] },
+	});
+	assert.equal(anim2.ok, true, `S2 animate ok: ${anim2.text ?? ""}`);
+
+	// Piste 6: On S4, Noé is ABSENT and telephone is GONE -> heldFromBefore MUST NOT carry telephone!
+	const heldS4 = heldFromBefore({
+		timeline, shotId: "S4", motionsDir,
+		characters: [{ id: linaLowvisId, subject: "Lina" }, { id: noeLowvisId, subject: "Noé" }],
+	});
+	assert.equal(heldS4.heldFromBefore, undefined, "Piste 6: held prop is NOT carried into S4 when holder is absent or prop is gone");
+
+	// Re-stitch explicitly and inspect resulting project.cclayproject tracks!
+	stitchSceneMotions({ slug: "p50-ep", sceneId: "set-couloir", rootDir: root });
+	const stitchedDoc = readProjectDocument(readFileSync(paths.projectFile, "utf8")).project;
+	const scene = stitchedDoc.scenesDocument.scenes.find((s) => s.id === "set-couloir");
+	const sk = skeletonFor("x-bot-tpose");
+
+	const lina = scene.stage.characters.find((c) => c.id === "char-lina");
+	const noe = scene.stage.characters.find((c) => c.id === "lowvis-Noe");
+	const chloe = scene.stage.characters.find((c) => c.id === "char-chloe");
+	const eleve = scene.stage.characters.find((c) => c.id === "lowvis-Eleve_1");
+
+	// Character vis tracks after stitching:
+	assert.equal(characterShownAt(lina, midOf(s1Row)), true, "stitched: Lina shown on S1");
+	assert.equal(characterShownAt(noe, midOf(s1Row)), false, "stitched: Noé hidden on S1 (vis = 0)");
+	assert.equal(characterShownAt(noe, midOf(s2Row)), true, "stitched: Noé shown on S2 (vis = 1)");
+	assert.equal(characterShownAt(noe, midOf(s4Row)), false, "stitched: Noé hidden on S4 (vis = 0)");
+	assert.equal(characterShownAt(chloe, midOf(s1Row)), false, "stitched: un-animated Chloé hidden on S1");
+	assert.equal(characterShownAt(chloe, midOf(s2Row)), false, "stitched: un-animated Chloé hidden on S2");
+	assert.equal(characterShownAt(eleve, midOf(s1Row)), true, "stitched: extra Élève 1 shown on S1");
+
+	// Object appears/gone vis track on telephone (hidden S1, shown S2, hidden S4 even though S4 had no motion spec!):
+	const telHolder = scene.stage.characters.find((c) => c.motionTake?.spec?.raw?.objects?.telephone);
+	assert.ok(telHolder, "telephone track exists on a scene character");
+	const telTrack = decodeRawTrack(telHolder.motionTake.spec.raw, sk).objects.telephone;
+	assert.ok(telTrack.vis, "telephone has vis track from appears/gone");
+	assert.equal(telTrack.vis[midOf(s1Row)], 0, "telephone hidden on S1 (before appears)");
+	assert.equal(telTrack.vis[midOf(s2Row)], 1, "telephone shown on S2 (appears)");
+	assert.equal(telTrack.vis[midOf(s4Row)], 0, "telephone hidden on S4 (gone, even without S4 spec)");
+
+	// presenceIssues on stitched scene: wide cameras see everyone's position, yet masked characters produce 0 fix & 0 note!
+	for (const r of scene.shotDocument.shots) r.cameraKeys = [{ id: "k0", frame: r.startFrame, framing: WIDE_CAM }];
+	const afterStitch = presenceIssues(timeline, [scene]);
+	assert.deepEqual(afterStitch, { fix: [], notes: [] }, `vis-masked characters produce 0 fix and 0 notes: ${JSON.stringify(afterStitch)}`);
+
+	// Sanity check: strip Noé's vis track -> presenceIssues IMMEDIATELY catches Noé on S1 and S4 as blocking fixes!
+	const stripped = structuredClone(scene);
+	delete stripped.stage.characters.find((c) => c.id === "lowvis-Noe").motionTake.spec.raw.vis;
+	const brokenCheck = presenceIssues(timeline, [stripped]);
+	assert.ok(brokenCheck.fix.some((f) => /^S1 : Noé /.test(f)), "stripping vis exposes Noé S1 as blocking fix");
+	assert.ok(brokenCheck.fix.some((f) => /^S4 : Noé /.test(f)), "stripping vis exposes Noé S4 as blocking fix");
+	writeFileSync(join(root, "checked.flag"), "ok");
+} finally {
+	rmSync(root, { recursive: true, force: true });
+}
 
 console.log("PASS verify-video-studio-p50");

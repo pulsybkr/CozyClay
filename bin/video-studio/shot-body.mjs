@@ -7,6 +7,7 @@ import { skeletonFor } from "../../src/motion3/rigs/index.js";
 import { fk } from "../../src/motion3/compiler/skeleton.js";
 import { decodeRawTrack } from "../../src/motion-v4/track/codec.js";
 import { placedTake } from "../../src/motion-v4/track/literal.js";
+import { characterTakeShown } from "../../src/character-playback.js";
 import { castAimPoint } from "../../src/camera-direction.js";
 import { travelTrack } from "../../src/camera-travel.js";
 import { cameraMoveAt } from "../../src/camera-move.js";
@@ -29,6 +30,13 @@ export function bodyOf(character) {
 	}
 	bodies.set(character, body);
 	return body;
+}
+
+/** True when `character` is visible at scene `frame` (not hidden and its take's vis channel is not 0). */
+export function characterShownAt(character, frame) {
+	if (!character || character.hidden) return false;
+	const raw = bodyOf(character)?.raw;
+	return raw ? characterTakeShown(raw, frame) : true;
 }
 
 /** The posed bones at a scene frame (clamped to the take): { P, R }, P in the take's units (times body.size: metres). */

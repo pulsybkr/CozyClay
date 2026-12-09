@@ -7,6 +7,7 @@ import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { computeShotFraming } from "./framing.mjs";
 import { focusCameraKeys, wallBoxes } from "./focus.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
+import { applyScenePresenceVis } from "./presence-vis.mjs";
 
 export { computeShotFraming };
 
@@ -156,6 +157,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 
 		const setShots = shotsBySet.get(setId) ?? [];
 		const syncedShots = syncShotsForScene(scene, setShots, { aspect: timeline.aspect || "9:16", resetCameras });
+		applyScenePresenceVis(timeline, scene);
 		syncedScenes.push(scene);
 		usedIds.add(scene.id);
 		summarySets.push({

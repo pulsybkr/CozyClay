@@ -45,12 +45,16 @@ function handsClosed(fingers) {
 /** followBones(body, bones, scale, fingers) -> undo: body ({ object3D, setPose }, a look) poses from `bones` at each matrix
  *  update. scale: the character's (its rig is that large): the look is drawn that large about its joints. fingers
  *  (fingerBones, optional): each hand closes where its fingers are curled (handsClosed). */
-export function followBones(body, bones, scale = 1, fingers = null) {
+export function followBones(body, bones, scale = 1, fingers = null, rig = null) {
 	const pos = new Float32Array(JOINT_COUNT * 3), quat = new Float32Array(JOINT_COUNT * 4), p = new THREE.Vector3(), q = new THREE.Quaternion();
 	const fromRest = SOURCE_REST_QUAT.map(r => new THREE.Quaternion(r[0], r[1], r[2], r[3]).invert());
 	const root = body.object3D, update = root.updateMatrixWorld;
 	root.scale.setScalar(scale);
 	root.updateMatrixWorld = function poseFromBones(force) {
+		if (rig) {
+			root.visible = rig.visible !== false;
+			if (!root.visible) return update.call(this, force);
+		}
 		bones.forEach((bone, j) => {
 			if (!bone) return;
 			bone.getWorldPosition(p).divideScalar(scale).toArray(pos, j * 3); // the look's joints, which its own scale takes back to the bones' places

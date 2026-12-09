@@ -22,6 +22,8 @@ import { refusals, refusalText } from "./motion-gate.mjs";
 import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 import { staleShotIssues } from "./stale-shots.mjs";
+import { characterVisTrack, presenceSummary } from "./presence.mjs";
+import { applyObjectPresenceTracks, applyScenePresenceVis, restTrack } from "./presence-vis.mjs";
 
 const BONE_NAMES = xBot.bones.map((b) => b.name);
 const BONE_COUNT = BONE_NAMES.length;
@@ -73,7 +75,7 @@ async function shotScene({ slug, shotId, rootDir } = {}) {
 		durationSec: Number((frameCount / 24).toFixed(3)),
 		action: shotMeta.action ?? null,
 		scene: { frames: frameCount, ...studio.scene },
-		ids: told, ...heldFromBefore({ timeline, shotId, motionsDir: join(paths.dir, "motions"), characters: studio.scene.characters ?? [] }), // what a hand still holds from the shot before
+		ids: told, ...presenceSummary(timeline, shotId, scene.stage?.characters ?? []), ...heldFromBefore({ timeline, shotId, motionsDir: join(paths.dir, "motions"), characters: studio.scene.characters ?? [] }), // what a hand still holds from the shot before
 	};
 	return { info, ids: studio.ids, shotRow, aspect: shotAspectRatio(scene.stage?.shotAspect) };
 }
@@ -85,26 +87,6 @@ export async function lowvisSceneForShot({ slug, shotId, rootDir } = {}) {
 	return (await shotScene({ slug, shotId, rootDir })).info;
 }
 
-/** The rest pose over a scene; hips in units of a body of scale `size` (the take's, codec.js). */
-function defaultRestTrack(totalFrames, character, size = 1) {
-	const rot = new Float32Array(totalFrames * BONE_COUNT * 4);
-	const hips = new Float32Array(totalFrames * 3);
-	const cx = (Number(character.x) || 0) / size;
-	const cy = ((Number(character.y) || 0) + 0.94) / size;
-	const cz = (Number(character.z) || 0) / size;
-	for (let f = 0; f < totalFrames; f += 1) {
-		hips[f * 3] = cx;
-		hips[f * 3 + 1] = cy;
-		hips[f * 3 + 2] = cz;
-		for (let b = 0; b < BONE_COUNT; b += 1) {
-			const q = b === 0 ? xBot.bones[0].worldQuat : xBot.bones[b].localQuat;
-			const off = (f * BONE_COUNT + b) * 4;
-			rot[off] = q[0]; rot[off + 1] = q[1]; rot[off + 2] = q[2]; rot[off + 3] = q[3];
-		}
-	}
-	return { rot, hips };
-}
-
 /** Stitch all compiled per-shot lowvis tracks for a scene into each character's motionTake in project.cclayproject. */
 export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
@@ -113,6 +95,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 	const project = parsed.project;
 	const scene = project.scenesDocument.scenes.find((s) => s.id === sceneId);
 	if (!scene) throw new Error(`Scene "${sceneId}" not found in project.`);
+	const timeline = existsSync(paths.timelineFile) ? JSON.parse(readFileSync(paths.timelineFile, "utf8")) : null;
 
 	const mDir = motionsDirOf(paths);
 	const shots = scene.shotDocument?.shots ?? [];
@@ -125,18 +108,28 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 		if (!existsSync(file)) continue;
 		shotRecords.push({ shotRow, data: JSON.parse(readFileSync(file, "utf8")) });
 	}
-	if (!shotRecords.length) return { ok: true, sceneId, stitchedCharacters: [] };
+	if (!shotRecords.length) {
+		if (!applyScenePresenceVis(timeline, scene)) return { ok: true, sceneId, stitchedCharacters: [] };
+		const nextDoc = createProjectDocument({
+			scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout, name: episode.title || paths.slug,
+			castStyle: project.castStyle, assets: project.assets, savedAt: Date.now(), workflow: project.workflow,
+		});
+		writeFileSync(paths.projectFile, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
+		return { ok: true, sceneId, stitchedCharacters: [] };
+	}
 
-	const stitchedCharacters = [], objectTracks = sceneObjectTracks(scene, shotRecords, totalFrames, REST_SKEL), look = figureOf();
+	const stitchedCharacters = [], objectTracks = applyObjectPresenceTracks(timeline, scene, sceneObjectTracks(scene, shotRecords, totalFrames, REST_SKEL), totalFrames), look = figureOf();
 	for (const character of scene.stage?.characters ?? []) {
 		const hits = shotRecords.filter((r) => Boolean(r.data.tracks?.[character.id]));
-		if (!hits.length) continue;
+		const vis = characterVisTrack(timeline, scene, character, totalFrames);
+		const charObjects = objectTracks.get(character.id) ?? {};
+		if (!hits.length && !vis && !Object.keys(charObjects).length) continue;
 
 		// the take is of the body the Studio draws this character as (figure.js bodyScale, what motion.v4.install asks): its
 		// hips in units of that body, so the Studio, which plays it at that size about the placement, puts each frame's hips
 		// where the shot's clip has them in the world, whatever size each shot was compiled at (each track's own scale)
 		const scale = bodyScale({ ...character, model: TRACK_RIG }, look);
-		const { rot, hips } = defaultRestTrack(totalFrames, character, scale), covered = new Uint8Array(totalFrames);
+		const { rot, hips } = restTrack(totalFrames, character, scale), covered = new Uint8Array(totalFrames);
 		for (const { shotRow, data } of hits) {
 			const decoded = decodeRawTrack(data.tracks[character.id], REST_SKEL), k = (decoded.scale ?? 1) / scale;
 			const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
@@ -160,9 +153,10 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 			bones: BONE_NAMES,
 			rot,
 			hips,
-			objects: objectTracks.get(character.id) ?? {},
+			objects: charObjects,
 			...(Math.abs(scale - 1) > 1e-6 ? { scale } : {}),
-			...sceneHandChannels(hits, character.id, totalFrames, REST_SKEL),
+			...(vis ? { vis } : {}),
+			...(hits.length ? sceneHandChannels(hits, character.id, totalFrames, REST_SKEL) : {}),
 		});
 		character.motionTake = {
 			schema: "cozyclay.take.v3", rig: TRACK_RIG, takeId: `${sceneId}:${character.id}`,

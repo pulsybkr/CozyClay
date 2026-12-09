@@ -13,8 +13,9 @@ import { shotAspectRatio, SUBJECT_HEIGHT_M } from "../../src/shot.js";
 import { inObject, sidesOf } from "./action-target.mjs";
 import { castKey } from "./cast.mjs";
 import { extraKeysForSet, isExtraCharacter } from "./presence-extras.mjs";
+import { expectedPresentFor } from "./presence.mjs";
 import { isWallLike } from "./set-quality.mjs";
-import { bodyOf, cameraTrack, num, shotCast } from "./shot-body.mjs";
+import { bodyOf, cameraTrack, characterShownAt, num, shotCast } from "./shot-body.mjs";
 import { isCharacterShot, isFocusShot } from "./shot-kind.mjs";
 
 const DEG = Math.PI / 180;
@@ -114,6 +115,7 @@ function measureShot(scene, row, chars, occluders) {
 		if (!cam?.pos) continue;
 		const camPos = [cam.pos.x, cam.pos.y, cam.pos.z];
 		for (const c of chars) {
+			if (!characterShownAt(c, frame)) continue;
 			const chest = castAimPoint(c.id, frame, cast);
 			if (!chest) continue;
 			const s = bodyScale(c), head = { x: chest.x, y: chest.y + HEAD_UP * s, z: chest.z };
@@ -193,7 +195,8 @@ export function presenceIssues(timeline, scenes = [], { set = null, expectedPres
 		const rowsById = new Map((scene.shotDocument?.shots ?? []).map((r) => [r.id, r]));
 		if (!sceneCache.has(scene)) sceneCache.set(scene, occludersOf(scene));
 		const occluders = sceneCache.get(scene), measured = new Map(), failed = new Set();
-		const expectedByShot = visit.shots.map((s) => (!isCharacterShot(s) || isFocusShot(s) ? null : expectedKeysForShot(expectedPresent, s, visit)));
+		const resolver = expectedPresent ?? expectedPresentFor(timeline, visit.set);
+		const expectedByShot = visit.shots.map((s) => (!isCharacterShot(s) || isFocusShot(s) ? null : expectedKeysForShot(resolver, s, visit)));
 		const statsFor = (shot, row) => {
 			if (failed.has(shot.id)) return null;
 			if (!measured.has(shot.id)) {

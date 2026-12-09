@@ -13,6 +13,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { heldOn } from "../../src/lowvis/pi/inside-held.mjs";
+import { castKey } from "./cast.mjs";
+import { characterInSet, resolveSetPresence } from "./presence.mjs";
 
 const HANDLES = new Set(["hold", "carry", "release", "place", "give", "take"]);
 const SIDES = { L: ["L"], R: ["R"], both: ["L", "R"] };
@@ -39,8 +41,12 @@ export function heldFromBefore({ timeline, shotId, motionsDir, characters = [] }
 	const shots = timeline?.shots ?? [], k = shots.findIndex(s => s.id === shotId), here = new Set(characters.map(c => c.id));
 	const before = k < 0 ? null : shots.slice(0, k).reverse().find(s => s.set === shots[k].set && existsSync(join(motionsDir, `${s.id}.json`)));
 	if (!before) return {};
+	const presence = resolveSetPresence(timeline, shots[k].set), st = presence.byShot.get(shotId);
+	const byId = new Map(characters.map(c => [c.id, c]));
+	const holderPresent = who => !st?.explicit || characterInSet(byId.get(who) ?? { id: who, name: who }, st.presentKeys);
+	const propGone = prop => st?.objectVis?.get(castKey(prop)) === 0;
 	const spec = JSON.parse(readFileSync(join(motionsDir, `${before.id}.json`), "utf8")).spec ?? {};
-	const list = [...heldOn(spec)].filter(([, h]) => here.has(h.who)).map(([prop, { who, hand }]) => {
+	const list = [...heldOn(spec)].filter(([prop, h]) => here.has(h.who) && holderPresent(h.who) && !propGone(prop)).map(([prop, { who, hand }]) => {
 		const at = Object.fromEntries(SIDES[hand].map(side => [side, lastHandPoint(spec, who, side)]).filter(([, v]) => v));
 		return { prop, who, hand, from: before.id, ...(Object.keys(at).length ? { at } : {}) };
 	});

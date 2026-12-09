@@ -161,8 +161,12 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 		let grip = null;
 		holdGaps(covered, (to, from) => {
 			if (vis) vis[to] = vis[from];
-			if (hand) { hand[to] = hand[from]; holder[to] = holder[from]; }
-			const bits = hand?.[from], cid = bits ? holders[holder[from] - 1] : null;
+			if (hand) {
+				const shownNow = !vis || vis[to] === 1;
+				hand[to] = shownNow ? hand[from] : 0;
+				holder[to] = shownNow ? holder[from] : 0;
+			}
+			const bits = hand?.[to], cid = bits ? holders[holder[to] - 1] : null;
 			if (cid && grip?.from !== from) {
 				const h = handAt(cid, from, bits), p = Array.from(pos.subarray(from * 3, from * 3 + 3)), q = Array.from(quat.subarray(from * 4, from * 4 + 4));
 				grip = { from, rel: h && { pos: qRotate(qConj(h.quat), [p[0] - h.pos[0], p[1] - h.pos[1], p[2] - h.pos[2]]), quat: qMul(qConj(h.quat), q) } };

@@ -9,6 +9,7 @@ import { normToken, normalizedWords, wordsBetween } from "./plan-words.mjs";
 import { kindFields } from "./shot-kind.mjs";
 import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
 import { planProps } from "./action-props.mjs";
+import { planPresence } from "./presence.mjs";
 
 /** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
 export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {} } = {}) {
@@ -236,6 +237,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 				...(def.faces && typeof def.faces === "object" ? { faces: def.faces } : {}), // { <name>: "nervous > shy" }: the cast's expressions (cast-skins.mjs)
 				...(def.says && typeof def.says === "object" && !Array.isArray(def.says) ? { says: def.says } : {}), // { <name>: "a quoted line" | [lines] }: who mouths which words of this shot (cast-skins.mjs)
 				...planProps(def), // ["téléphone"]: the props the action takes or carries, which the built set must hold (action-props.mjs)
+				...planPresence(def), // present / appears / gone per shot (presence.mjs)
 				...kindFields(def), // kind "broll" | "insert" + focus: shots with no character as their subject (shot-kind.mjs)
 				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
 			});

@@ -87,11 +87,21 @@ export function restoreImportedBind(rig, model) {
 	return true;
 }
 
+/** True when `take` shows its character at `frame` (absent vis track = always shown). */
+export function characterTakeShown(take, frame) {
+	const vis = take?.vis;
+	if (!vis?.length) return true;
+	const f = Math.max(0, Math.min(vis.length - 1, Math.round(frame) || 0));
+	return vis[f] !== 0;
+}
+
 /**
  * applyTakeFrame for any character: frame `frame` of `take` onto `rig` (see the head of this file). A take of an
  * imported rig that is not registered (its entry was refused) leaves the bones as they are and answers null.
+ * A character take with a `vis` channel sets `rig.visible` (0 hidden, 1 shown; VroidSkin / LowvisSkin follow it).
  */
 export function playTakeFrame(rig, take, frame) {
+	if (rig && take) rig.visible = characterTakeShown(take, frame);
 	const own = rig && isTakeV3(take) ? planFor(take.rig) : null;
 	// a built-in body's take on an imported character (its body swapped after the motion was made): carried across below
 	const hit = own ?? (rig && isTakeV3(take) && !isImportedModel(take.rig) && rig.name?.startsWith(IMPORTED) ? planFor(rig.name.slice(IMPORTED.length)) : null);

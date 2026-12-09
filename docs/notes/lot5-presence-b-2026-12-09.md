@@ -1,61 +1,77 @@
-# Lot 5 — Présence B (parties indépendantes, 2026-12-09)
+# Lot 5 — Présence B (complet, 2026-12-09)
 
-Basé sur `docs/notes/audit-presence-2026-12-09.md` (§ 6 Piste 5 et § 9) et le lot 5 de `docs/notes/synthese-audits-2026-12-09.md`.
+Basé sur `docs/notes/audit-presence-2026-12-09.md` (§ 6 Pistes 3, 5, 6 et § 9) et le lot 5 de `docs/notes/synthese-audits-2026-12-09.md`.
 
-## 1. Décisions en suspens (validation utilisateur requise)
+## 1. Décisions validées par l'utilisateur (Pulsy)
 
-Deux choix produit de Pulsy étant donnés sous forme ambiguë, ils **n'ont pas été devinés** et restent volontairement ouverts :
+1. **Forme du champ** : Option A — **`shots[].present`** par plan (`["Nom1", "Nom2"]`, héritage du plan précédent du même décor ; `[]` pour aucun personnage hors figurants ; compatibilité totale sur les anciens plans sans `present`, qui restent sur `sets.<id>.cast` en notes heuristiques). Objets : `shots[].appears` / `shots[].gone`. Figurants voulus (Piste 5) : `sets.<id>.extras`.
+2. **Masquage d'un personnage absent** : Option 3b — **piste `vis` de personnage** dans le format brut (`codec.js`), lue par le Studio (`character-playback.js`, `VroidSkin`, `LowvisSkin`).
 
-1. **Choix 1 — Forme du champ de présence** (§ 9.3) :
-   - Option A : `shots[].present: ["lina", "theo"]` par plan (avec héritage du plan précédent dans le décor), ou
-   - Option B : entrée / sortie par personnage (`cast.<nom>: { enters, leaves }`).
-2. **Choix 2 — Traitement d'un personnage absent** (§ 9.4) :
-   - Option 3a : garer le personnage hors du décor dans sa prise à la couture (`stitchSceneMotions`), ou
-   - Option 3b : ajouter une piste `vis` de personnage (`src/motion-v4/track/codec.js`, `src/character-playback.js`).
+## 2. Ce qui est fait
 
-**Reste à brancher une fois les deux choix validés par Pulsy :**
-- Lecture/normalisation du champ retenu dans `video_plan` / `timeline.json` et passage du résolveur dans `presenceIssues(..., { expectedPresent })` ;
-- Application automatique du masquage retenu (3a ou 3b) à la couture, ainsi que le bornage d'objet tenu (`motion-carry.mjs`, Piste 6).
-
-## 2. Ce qui est livré (parties strictement indépendantes)
-
-- **Piste 5 — Figurants voulus (`sets.<id>.extras`)** :
-  - Neuf `bin/video-studio/presence-extras.mjs` (39 LOC pures) : `normalizeExtras(setDef)`, `extraKeysForSet(timeline, setId)`, `isExtraCharacter(character, extraKeys)`. Accepte un tableau de noms, d'objets `{ name }`, ou une chaîne séparée par `;`/`\n` (en retirant les descriptions après `,`, comme `cast.mjs`), et normalise accents, casse et préfixe `lowvis-` (`lowvis-Eleve_1` correspond à `« Élève 1 »`).
-  - `bin/video-studio/presence-check.mjs` (217 LOC pures ≤ 250) : tout personnage déclaré dans `sets.<id>.extras` est toujours exempté (0 note, 0 défaut), préservant la vie des plans larges et B-roll.
-- **Promotion du contrôle Lot 3 en défaut bloquant (`fix`) quand la présence explicite est fournie (neutre vis-à-vis du schéma)** :
-  - `presenceIssues(timeline, scenes, { set, expectedPresent })` retourne désormais `{ fix, notes }` (rétrocompatible avec `.notes`).
-  - L'option `expectedPresent` (`Map`, objet `{ [shotId]: iterable }` ou fonction `(shot, visit) => iterable | null`, `null` par défaut) ne suppose aucun champ public de `timeline.json`. Quand elle renvoie une liste explicite pour un plan scène non exempté, tout personnage non figurant cadré (`>= 3/5` images cadrées, `>= 2/5` dégagées) hors liste devient un défaut bloquant dans `fix` ; les figurants et les plans B-roll/insert restent exemptés.
-  - Branché dans `mcp/video-studio-check.mjs` et `bin/agent/video-check-tool.mjs` (`presence.fix` fusionné dans `fix`, `presence.notes` dans `notes`).
+- **Piste `vis` de personnage — Format et rendu Studio (Option 3b)** :
+  - `src/motion-v4/track/codec.js` (107 LOC pures) : encode/décode `raw.vis` (`Uint8Array(F)` de `0`/`1`, omis quand toutes les images valent `1` pour compatibilité bit-à-bit avec les prises existantes ; validation stricte `RAW_TRACK_INVALID`).
+  - `src/motion-v4/track/literal.js` (78 LOC pures) : `placedTake` propage `vis`.
+  - `src/character-playback.js` (124 LOC pures) : exporte `characterTakeShown(take, frame)` ; `playTakeFrame` règle `rig.visible = characterTakeShown(take, frame)` (X Bot et rigs importés).
+  - `src/vroid-skin.jsx` (103 LOC pures) : `followBody` synchronise `holder.visible` sur `clip.vis` / `rig.visible` (prouvé visuellement sur rendu headless réel : la peau VRoid disparaît sur `vis = 0` et réapparaît proprement sur `vis = 1` sans explosion de ressorts).
+  - `src/lowvis/studio/skin-pose.js` (58 LOC pures) et `src/lowvis/studio/skin.jsx` (29 LOC pures) : `LowvisSkin` suit `rig.visible`.
+  - `bin/video-studio/shot-body.mjs` (58 LOC pures) : exporte `characterShownAt(character, frame)`.
+  - `bin/video-studio/render-clips.mjs` : `CLIP_RENDER_VERSION` incrémenté `6 → 7`.
+- **Résolution `shots[].present`, `appears`/`gone` et `sets.<id>.extras` (Option A + Piste 5)** :
+  - Neuf `bin/video-studio/presence.mjs` (167 LOC pures) : `planPresence`, `characterInSet`, `resolveSetPresence`, `expectedPresentFor`, `presenceSummary`, `characterVisTrack`, `objectPresenceVis`. Suit l'ordre du montage (`timeline.segments`), gère l'héritage (y compris B-roll/inserts), les changements de décor et revisites, les entrées/sorties (`entering`, `leaving`), les noms normalisés (accents, casse, préfixe `lowvis-`), et les figurants `sets.<id>.extras` toujours présents et jamais masqués.
+  - Neuf `bin/video-studio/presence-vis.mjs` (103 LOC pures) : `restTrack`, `applyObjectPresenceTracks`, `applyScenePresenceVis`.
+  - `bin/video-studio/presence-extras.mjs` (39 LOC pures) : `normalizeExtras`, `extraKeysForSet`, `isExtraCharacter`.
+- **Intégration planification, synchronisation, couture, portage et contrôle** :
+  - `bin/video-studio/plan.mjs` (248 LOC pures ≤ 250) : propage `present`, `appears`, `gone` via `planPresence(def)`.
+  - `bin/video-studio/sync-scene.mjs` (166 LOC pures) : appelle `applyScenePresenceVis(timeline, scene)` dès la synchronisation (masque les absents même avant animation).
+  - `bin/video-studio/motion-shots.mjs` (222 LOC pures) : `video_shot_scene` renvoie `present`, `absent`, `entering`, `leaving`, `presenceText` (« Présents dans ce plan : … ; absents : … ; entre ici : … ») ; `stitchSceneMotions` écrit les pistes `vis` personnage (y compris pour un personnage absent sans aucun plan compilé) et les pistes `vis` objet (`appears`/`gone`, y compris sur les plans sans spec).
+  - `bin/video-studio/motion-carry.mjs` (62 LOC pures, Piste 6) et `bin/video-studio/motion-objects.mjs` (182 LOC pures) : borne le report d'objet tenu (ne reporte pas si le porteur est absent du plan ou si l'objet est marqué `gone` / `vis = 0`).
+  - `bin/video-studio/presence-check.mjs` (220 LOC pures) : `measureShot` ignore les images masquées (`!characterShownAt`) ; lit automatiquement `expectedPresentFor(timeline, visit.set)` → défaut bloquant (`fix`) quand `shots[].present` est donné et qu'un absent reste visible, note heuristique sinon (compatibilité anciens plans), B-roll/inserts/`extras` toujours exemptés.
 - **Consignes Studio + MCP + Skill** :
-  - `bin/video-studio/manual.mjs` (`PRESENCE`, deux surfaces `agent` et `mcp`), `mcp/video-studio-check.mjs`, `bin/agent/video-check-tool.mjs`, `plugins/cozyclay/skills/cozyclay-video/SKILL.md`.
-- **Tests neufs** : `test/verify-video-studio-p49.mjs` (125 LOC pures) et `test/verify-video-studio-p50.mjs` (140 LOC pures).
+  - `bin/video-studio/manual.mjs`, `mcp/video-studio.mjs`, `bin/agent/video-studio-tools.mjs`, `bin/video-studio/director-messages.mjs`, `mcp/video-studio-check.mjs`, `bin/agent/video-check-tool.mjs`, `plugins/cozyclay/skills/cozyclay-video/SKILL.md`.
+- **Tests réels RED → GREEN** : `test/verify-video-studio-p49.mjs` et `test/verify-video-studio-p50.mjs` (échouent avant implémentation `exit=1`, passent après `exit=0`).
 
-## 3. Commandes lancées et résultats
+## 3. Commandes lancées, tests et mutations
 
-- Lint ciblé :
-  - `npx eslint bin/video-studio/presence-extras.mjs bin/video-studio/presence-check.mjs bin/video-studio/manual.mjs mcp/video-studio-check.mjs bin/agent/video-check-tool.mjs test/verify-video-studio-p49.mjs test/verify-video-studio-p50.mjs` → **0 erreur, 0 avertissement**.
-- `node tools/check-loc.mjs` → **0 violation** ; `node tools/check-knip.mjs` → **0 nouveau**.
-- Tests ciblés :
-  - `node test/verify-video-studio-p45.mjs` → **PASS**
+- **RED (avant implémentation)** : `node test/verify-video-studio-p49.mjs` (`exit=1`), `node test/verify-video-studio-p50.mjs` (`exit=1`).
+- **GREEN (après implémentation)** :
   - `node test/verify-video-studio-p49.mjs` → **PASS**
   - `node test/verify-video-studio-p50.mjs` → **PASS**
-- **Tests de mutation (`p49` et `p50`)** :
-  1. `p49` — désactivation du retrait du préfixe `lowvis-` dans `bin/video-studio/presence-extras.mjs:41` → **ÉCHOUE** (`test/verify-video-studio-p49.mjs:47`, `lowvis-Eleve_1 matches Élève 1`). Restauré → **PASS**.
-  2. `p49` — retrait du filtre `!isExtraCharacter(c, extras)` dans `bin/video-studio/presence-check.mjs:191` → **ÉCHOUE** (`test/verify-video-studio-p49.mjs:116`, `3 !== 1`, le figurant fuit dans S1/S2). Restauré → **PASS**.
-  3. `p50` — court-circuit de la branche `expected` dans `bin/video-studio/presence-check.mjs:220` → **ÉCHOUE** (`test/verify-video-studio-p50.mjs:64`, `0 !== 2`, Jacob et Alice non signalés en `fix`). Restauré → **PASS**.
-  4. `p50` — suppression de `stat.clear >= MIN_CLEAR` dans `bin/video-studio/presence-check.mjs:223` → **ÉCHOUE** (`test/verify-video-studio-p50.mjs:161`, faux positif derrière un mur). Restauré → **PASS**.
+  - Régression ciblée : `p45`, `p46`, `p33`, `p40`, `p26`, `p41`, `p24`, `p52`, `verify-video-director.mjs`, `test/v4/verify-v4-track.mjs`, `test/lowvis/verify-gesture-held-hand.mjs` → **tous PASS**.
+- **Lint / LOC / Knip** :
+  - ESLint ciblé sur tous les fichiers touchés → **0 erreur, 0 avertissement**.
+  - `node tools/check-loc.mjs` → **0 violation** (69/69 baseline).
+  - `node tools/check-knip.mjs` → **0 nouveau** (40/40 baseline).
+  - `npm run build` → **PASS**.
+- **Tests de mutation (6/6 tués puis restaurés → PASS)** :
+  1. `M1` (`src/motion-v4/track/codec.js` : omission de `vis` à l'encodage) → `p49` **ÉCHOUE** (`character vis with 0s is encoded as base64`).
+  2. `M2` (`src/character-playback.js` : `rig.visible` désactivé) → `p49` **ÉCHOUE** (`playTakeFrame hides rig on vis 0 frame`).
+  3. `M3` (`bin/video-studio/presence.mjs` : héritage `inherited` désactivé) → `p49` **ÉCHOUE** (`S2 insert inherits S1 presence`).
+  4. `M4` (`bin/video-studio/presence-check.mjs` : `characterShownAt` désactivé) → `p50` **ÉCHOUE** (`vis-masked characters produce 0 fix and 0 notes`).
+  5. `M5` (`bin/video-studio/presence-check.mjs` : lecture auto de `expectedPresentFor` retirée) → `p50` **ÉCHOUE** (`Jacob S3 caught as blocking fix from shots[].present`).
+  6. `M6` (`bin/video-studio/motion-carry.mjs` : bornage `holderPresent && !propGone` retiré) → `p50` **ÉCHOUE** (`Piste 6: held prop is NOT carried into S4`).
 
-## 4. Preuve mesurée avant/après sur épisode réel (`episodes/h99oryz_7_g`, copie isolée)
+## 4. Preuve mesurée et visuelle avant/après sur épisodes réels (copies isolées)
 
-Copie isolée dans le dossier scratch (`episodes/` et `saves/` intacts). Images réelles de preuve (`540×960`, extraites de `out/stills/` dans la copie isolée et vérifiées visuellement) : `S3.png` (Katie au centre, Alice à gauche près des casiers, Jacob visible sur le bord droit) et `S19.png` (Jacob au premier plan, Alice en arrière-plan au comptoir).
+Copies isolées dans le dossier scratch (`lot5-final/`) ; `episodes/` et `saves/` strictement intacts.
 
-| Cas (`h99oryz_7_g`) | `fix` | `notes` | Effet mesuré |
-|---|---:|---:|---|
-| **Avant** (heuristique seule, sans `extras` ni `expectedPresent`) | 0 | 8 | `S1/S2/S3/S19/S26/S30/S42 Alice`, `S25 Katie` ; **Jacob S3 manqué** (faux négatif connu § 9.2) |
-| **Après A** — Piste 5 (`sets.cafeteria.extras = ["Alice"]`) | 0 | **6** | Notes cafétéria d'Alice (`S19`, `S26`) **2 → 0** ; les 6 autres notes hors cafétéria intactes |
-| **Après B** — `expectedPresent` explicite (`S1: [Katie]`, `S2: [Katie, Jacob]`, `S3: [Katie]`, `S18: []`) | **4** | 5 | **Jacob S3 capturé en défaut bloquant (`0 → 1`, 3/5 images)** ; Alice S1/S2/S3 promues `notes → fix` ; **S18 B-roll reste exempt (0 fix, 0 note)** |
+| Épisode | Mode | `fix` (bloquants) | `notes` | Détail |
+|---|---|---:|---:|---|
+| **`h99oryz_7_g`** | Avant (sans `present`, compatibilité) | 0 | 8 | Heuristique seule ; **Jacob S3 manqué** |
+| **`h99oryz_7_g`** (couloir) | `shots[].present` posé, **avant** piste `vis` | **8** | 0 | **Jacob S3** + Alice S1/S2/S3/S30/S38/S40/S42 en défauts bloquants |
+| **`h99oryz_7_g`** (couloir) | **Après** `syncEpisodeScene` (pistes `vis`) | **0** | **0** | 8/8 défauts éliminés |
+| **`h99oryz_7_g`** (entier + `cafeteria.extras: ["Alice"]`) | **Après** `vis` + `extras` | **0** | 1 | Seule la note heuristique `salon S25` (laissé sans `present` pour vérifier la compatibilité) reste |
+| **`ep-7707761003336895775`** | Avant (sans `present`) | 0 | 6 | 6 cas scène en notes |
+| **`ep-7707761003336895775`** | `shots[].present` posé, **avant** piste `vis` | **6** | 0 | `S03 noah`, `S20 chloe/theo/lucas/noah`, `S22 chloe` en défauts bloquants |
+| **`ep-7707761003336895775`** | **Après** `syncEpisodeScene` (pistes `vis`) | **0** | **0** | 6/6 défauts éliminés |
+
+### Preuves visuelles réelles (Studio headless `540×960` avec peaux VRoid `VroidSkin`, inspectées à l'œil)
+- **`h99` S3** (`h99-S3-before.png` → `h99-S3-after.png`) : Alice (à gauche) et Jacob (à droite) disparaissent intégralement sur `vis = 0`, seule Katie reste visible.
+- **`h99` S4** (`h99-S4-after.png`) : Alice réapparaît proprement sur le plan suivant (`vis = 1`), sans défaut de pose ni de cheveux.
+- **`ep-77` S03** (`ep77-S03-before.png` → `ep77-S03-after.png`) : Noah disparaît intégralement derrière Théo à genoux sur `vis = 0`.
 
 ## 5. Limites et non vérifié
 
-- Aucun schéma public (`shots[].present` ou `cast.enters/leaves`) ni masquage automatique à la couture (garer ou piste `vis`) tant que Pulsy n'a pas tranché les choix 1 et 2.
-- Occultation par un autre corps humain non mesurée (murs et gros meubles uniquement).
+- Le rendu GPU distant Modal (`modal_render.py`) embarque `dist/` (donc `codec.js`, `character-playback.js`, `vroid-skin.jsx`) après `npm run build`, mais n'a pas été exécuté sur Modal dans cette session (prouvé sur Studio headless local avec vrais modèles `.vrm`).
+- Sur `ep-77` S03, `bouquet_noah` est un objet distinct du personnage Noah : pour le masquer avant S10, il faut le déclarer dans `S10.appears: ["bouquet_noah"]` (mécanisme `appears`/`gone` testé dans `p49`/`p50`).
+- Occultation d'un personnage par un autre corps humain non mesurée dans `presence-check.mjs` (murs et gros meubles uniquement).

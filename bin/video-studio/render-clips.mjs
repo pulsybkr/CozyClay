@@ -27,8 +27,9 @@ const sceneBase = (scene) => {
 // would make an old clip wrong, so the cache renders every clip again: 2 = the figures' hair and clothes swing
 // (vrm-springs.js), in a light breath of air unless the set says wind 0; 3 = hair held within 40° and 2 m/s on a sudden move;
 // 5 = bounded skinned hair chains plus hand IK, held props, hand poses, and forearm twist cleanup;
-// 6 = VRM leg grounding and 2-bone leg IK for seated and kneeling postures (src/figure-leg-ik.js).
-export const CLIP_RENDER_VERSION = 6;
+// 6 = VRM leg grounding and 2-bone leg IK for seated and kneeling postures (src/figure-leg-ik.js);
+// 7 = per-shot character visibility tracks from shots[].present (src/motion-v4/track/codec.js, vroid-skin.jsx).
+export const CLIP_RENDER_VERSION = 7;
 
 export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION, occlusion = false) {
 	return createHash("sha256").update(JSON.stringify({

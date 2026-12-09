@@ -37,7 +37,8 @@ function shotLine(shot, { frames = false } = {}) {
 	const range = frames ? `images ${shot.start}–${shot.end} (${sec(shot.start)}–${sec(shot.end + 1)} s), ` : `${sec(shot.end - shot.start + 1)} s, `;
 	const framing = [shot.size, shot.view, shot.move].filter(Boolean).join(", ");
 	const props = shot.props?.length ? ` [accessoires : ${shot.props.join(", ")}]` : "";
-	return `- ${shot.id} (${range}${framing}) — ${shotWhat(shot)}${props}${quote(shot.words)}`;
+	const present = Array.isArray(shot.present) ? ` [présents : ${shot.present.length ? shot.present.join(", ") : "aucun"}]` : "";
+	return `- ${shot.id} (${range}${framing}) — ${shotWhat(shot)}${present}${props}${quote(shot.words)}`;
 }
 
 export function setupMessage({ slug, videoId, idea, aspect, voice, format = "short", targetSec = null }) {
@@ -52,7 +53,8 @@ export function setupMessage({ slug, videoId, idea, aspect, voice, format = "sho
    - Un décor par lieu que l'histoire visite vraiment. Un nouveau décor seulement quand on change de lieu : la même pièce vue sous un autre angle ou dans un autre coin reste le même décor, avec d'autres caméras. Pour chaque décor, sets.<id> = { name, environment, cast, light } :
      environment : 2 à 4 phrases concrètes : type de lieu, dimensions en mètres calculées sur la zone jouée + ce que voit le plan le plus large + 1,5 à 2,5 m de fond (avec ~1,1 m de marge derrière les caméras ; repères : couloir 8 à 10 m de long, salon 4 × 5 m, classe 7 × 7 m ; les plans larges et plans de coupe restent permis, taille calculée sur le plan le plus large et jamais sur les personnages seuls), ce qu'il y a contre chaque mur ou au fond, au moins ${MIN_SET_OBJECTS} meubles et accessoires (densité ~${MIN_SET_DENSITY.toFixed(1).replace(".", ",")} objet/m² vu), matières et couleurs, heure du jour, intérieur ou extérieur.
 ${EXTERIOR_PLAN}
-     cast : les personnages présents (nom court, âge, taille relative, couleur de tenue). light : l'ambiance lumineuse voulue.
+     cast : les personnages présents (nom court, âge, taille relative, couleur de tenue). extras (optionnel) : figurants de fond toujours visibles dans ce décor (ex. ["Élève 1"]). light : l'ambiance lumineuse voulue.
+     Pour les entrées/sorties dans un décor, précise shots[].present: ["Nom1", "Nom2"] sur les plans où le casting change (hérité sur les plans suivants du même décor ; les absents sont masqués automatiquement par piste vis) et shots[].appears / shots[].gone pour les objets qui apparaissent ou disparaissent.
 ${BROLL_PLAN}
    - L'ouverture (les 2 premières secondes, S1) est un hook visuel : l'image la plus forte ou la plus intrigante de l'histoire (l'action qui démarre, un gros plan qui pose la question, un plan bas et serré sur le conflit), cadrée serrée et en mouvement, sur les premiers mots. Jamais un plan large posé, jamais un titre.
    - Pour chaque plan de scène : subject = le nom d'un personnage du cast, action = UNE action physique, lisible en silhouette : écris ce qu'on voit (« tient son téléphone devant lui, assis sur le canapé »), pas une intention (« consulte ses messages ») ; verbe + main, objet ou direction (« pose le sac sur la chaise », « tend la tasse à Marc »), jamais seulement « réagir » ou « hocher la tête ». L'objet touché porte le nom qu'il aura dans le décor (et figure dans environment) ; s'asseoir seulement sur un siège du décor, nommé. props = les accessoires que la main prend ou porte (props: ["téléphone"]) : le décor devra les contenir sous ce nom. Deux plans qui se suivent n'ont pas le même cadrage (size, view).

@@ -32,7 +32,7 @@ export function LowvisSkin({ rig, tint, colour = null, scale = 1, pickId = null,
 		});
 		for (const material of materials) material.dispose();
 	}, [body]);
-	useLayoutEffect(() => (bones ? followBones(body, bones, scale, fingers) : undefined), [body, bones, scale, fingers]);
+	useLayoutEffect(() => (bones ? followBones(body, bones, scale, fingers, rig) : undefined), [body, bones, scale, fingers, rig]);
 	// the stage picker walks up from a hit mesh to a characterPick tag (object-gizmo.jsx): the figure is the click target the rig's meshes were
 	return rig && bones?.every(Boolean) ? <primitive object={body.object3D} userData={pickId ? { characterPick: pickId } : {}} /> : null;
 }

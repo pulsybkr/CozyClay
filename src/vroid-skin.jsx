@@ -12,7 +12,7 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { subscribeToMeshScene } from "./scene-mesh-cache.js";
 import { buildImportedRig } from "./imported-rig-root.js";
-import { carryPoseHands, carryPoseOnto } from "./character-playback.js";
+import { carryPoseHands, carryPoseOnto, characterTakeShown } from "./character-playback.js";
 import { contactWeights } from "./figure-arm-ik.js";
 import { handCurlsAt } from "./figure-hands.js";
 import { registerFigureHands, worldPalmFrames } from "./figure-hand-frames.js";
@@ -103,6 +103,10 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 		});
 		holder.updateMatrixWorld = function followBody(force) {
 			const frame = drawingFrame();
+			const mf = clip ? sampleAt({ frameCount: clip.frames ?? clip.frameCount, motion: clip }, null, frame).motionFrame : frame;
+			const shown = clip?.vis ? characterTakeShown(clip, mf) : rig.visible !== false;
+			holder.visible = shown;
+			if (!shown) return update.call(this, force);
 			const { quats, hp, opts } = readPose(frame);
 			carryPoseOnto(figure, skin.model, BODY, quats, hp, opts);
 			applyFace(face, faceWeights(faces, frame, { seed, face: source?.userData?.vrmFace, mouth }));
