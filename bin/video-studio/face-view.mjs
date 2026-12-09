@@ -30,7 +30,7 @@ const PROFILE_VIEWS = new Set(["sidel", "sider", "side"]);
 const AWAY = /\bde dos\b|tourne le dos|\bdos (?:à|a|au|aux) |s[’']éloign|s[’']en va\b|\bquitte\b|walks? away|from behind|turns? (?:his|her|their) back/i;
 
 /** The head's middle and the face's forward (unit) in the world at a scene frame. */
-function headAt(body, frame) {
+export function headAt(body, frame) {
 	const { sk, size } = body, head = sk.index.Head, { P, R } = poseAt(body, frame);
 	// the rig faces +Z at bind: the face's forward is that direction carried in the head bone's own frame
 	const forward = apply(T(sk.restWorldRot[head]), [0, 0, 1]);

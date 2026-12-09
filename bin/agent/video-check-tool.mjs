@@ -115,7 +115,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 		const motionOf = (id) => { const f = join(paths.dir, "motions", `${id}.json`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
 		const action = actionViewIssues(shaped, rows.map((row) => ({ shot: planned.get(row.id), row, motion: motionOf(row.id) })));
 		fix.push(...face.fix, ...action.fix, ...props);
-		// two shots in a row of this set filming the same two characters from both sides of the line between them (axis-check.mjs): a note
+		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs): a note
 		notes.push(...face.notes, ...action.notes, ...axisIssues(timeline, [scene], { set: String(scene.id).replace(/^set-/, "") }).notes);
 			// what each camera really sees, measured on rays (no judge): the bare wall and the void, with where they are
 			try {

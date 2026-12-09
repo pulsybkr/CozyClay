@@ -4,23 +4,20 @@
 // Only the side of the line is read, never the shot itself: sizes, views, heights and angles stay free (the project wants
 // varied shots). A cutaway or an insert, an almost on-axis camera (on the line, neither side) and a change of set end the
 // reference: the next shot sets it again; a wide shot (EWS, WS) never draws a note and sets the reference (it shows the new
-// axis). A shot that does not frame both (a single, a third character) is passed over and keeps the reference.
+// axis). A shot that does not frame both (a single, a third character) keeps the two-shot reference; its cut with the shot
+// just before is read by axis-reverse.mjs (shot / reverse shot, two-shot and single), under the same rules.
 // Where: the camera the Studio plays (shot-body.mjs cameraTrack) in the middle of the shot, or at its start and its end
 // when it crosses the line during the shot (the crossing is then seen); the characters where their installed take puts
 // them at that frame (camera-direction.js castAimPoint, the stage spot without a take). The side is sideOfAxis
 // (studio-geometry-facts.js), as the Studio's plan diagram (plan-diagram.js) reads it. Pure: nothing is read or written.
 import { castAimPoint } from "../../src/camera-direction.js";
 import { shotAspectRatio } from "../../src/shot.js";
-import { sideOfAxis } from "../../src/studio-geometry-facts.js";
+import { lineSide, reverseCutNote, speakersOf } from "./axis-reverse.mjs";
 import { normalizeSizeKey } from "./framing.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
 import { cameraTrack, num, shotCast } from "./shot-body.mjs";
 
 const DEG = Math.PI / 180;
-// Seen from the middle of the two, a camera within this angle of the line (its extension on either side) is on-axis: it
-// films one character over or behind the other, and screen left and right mean nothing. An over-the-shoulder stands at
-// 15-25° and is sided.
-const ON_AXIS_DEG = 10;
 const HEAD_UP = 0.45; // metres from the chest (castAimPoint) to the head's middle, per unit of scale
 const EDGE = 1; // a chest or a head whose middle is in the picture (-1..1) is framed
 const WIDE = new Set(["EWS", "WS"]);
@@ -43,30 +40,26 @@ function onPicture(cam, p, aspect) {
 
 const inside = (q) => Boolean(q) && Math.abs(q.x) <= EDGE && Math.abs(q.y) <= EDGE;
 
-/** One frame of a shot: the camera, and each visible character's spot and picture x when its chest or head is framed. */
+/** One frame of a shot: the camera, each visible character's spot, and its picture x when its chest or head is framed. */
 function sampleAt(scene, camAt, cast, frame, aspect) {
 	const cam = camAt(frame);
 	if (!cam?.pos) return null;
-	const framed = new Map();
+	const framed = new Map(), spots = new Map();
 	for (const c of cast.characters) {
 		if (c.hidden) continue;
 		const at = castAimPoint(c.id, frame, cast);
 		if (!at) continue;
+		spots.set(c.id, { character: c, at });
 		const chest = onPicture(cam, at, aspect), head = onPicture(cam, { ...at, y: at.y + HEAD_UP * num(c.scale, 1) }, aspect);
 		if (inside(chest) || inside(head)) framed.set(c.id, { character: c, at, x: (inside(head) ? head : chest).x });
 	}
-	return { frame, cam, framed };
+	return { frame, cam, framed, spots };
 }
 
 /** The camera's side of the line from a to b at a sample: "left", "right" or "on-axis" (null when either is not framed). */
 function sideAt(sample, [a, b]) {
 	const pa = sample?.framed.get(a), pb = sample?.framed.get(b);
-	if (!pa || !pb) return null;
-	const side = sideOfAxis(pa.at, pb.at, sample.cam.pos);
-	if (!side || side === "on-axis") return "on-axis";
-	const mid = { x: (pa.at.x + pb.at.x) / 2, z: (pa.at.z + pb.at.z) / 2 }, ax = pb.at.x - pa.at.x, az = pb.at.z - pa.at.z, len = Math.hypot(ax, az);
-	const cx = sample.cam.pos.x - mid.x, cz = sample.cam.pos.z - mid.z, along = Math.abs(cx * ax + cz * az) / len, across = Math.abs(az * cx - ax * cz) / len;
-	return Math.atan2(across, along) < ON_AXIS_DEG * DEG ? "on-axis" : side;
+	return pa && pb ? lineSide(pa.at, pb.at, sample.cam.pos) : null;
 }
 
 /** The camera at the start, middle and end of a planned shot's row, with what each frame frames. */
@@ -104,29 +97,35 @@ function sentence(before, after, pair) {
 /**
  * axisIssues(timeline, scenes, { set }?) -> { notes: [French sentences] } for the cuts that cross the action line, read
  * over timeline.shots in their order (the cut). set: only notes whose second shot is in that set (the check runs per set);
- * the shots of other sets still end the reference. A shot that cannot be measured ends it too, with a note.
+ * the shots of other sets still end the reference. A shot that cannot be measured ends it too, with a note. The cut from
+ * the shot just before (same set, both character shots) is also read for a shot / reverse shot (axis-reverse.mjs).
  */
 export function axisIssues(timeline, scenes, { set = null } = {}) {
 	const notes = [];
-	let ref = null; // { set, pair, side, shot, at }
+	let ref = null, prev = null; // ref: { set, pair, side, shot, at }; prev: the shot just before, as reverseCutNote reads it
 	for (const shot of timeline?.shots ?? []) {
 		if (ref && ref.set !== shot.set) ref = null;
-		if (!isCharacterShot(shot)) { ref = null; continue; }
+		if (prev && prev.set !== shot.set) prev = null;
+		if (!isCharacterShot(shot)) { ref = prev = null; continue; }
 		const scene = sceneOf(scenes, timeline, shot.set), row = scene?.shotDocument?.shots?.find((r) => r.id === shot.id);
-		if (!row) { ref = null; continue; }
+		if (!row) { ref = prev = null; continue; }
 		let samples;
 		try { samples = shotSamples(scene, row); } catch (error) {
 			if (!set || shot.set === set) notes.push(`${shot.id} : ligne des 180° non mesurée (${String(error?.message ?? error).slice(0, 80)})`);
-			ref = null;
+			ref = prev = null;
 			continue;
 		}
+		const wide = WIDE.has(normalizeSizeKey(shot.size)), told = !wide && (!set || shot.set === set);
+		const here = samples[1] && { set: shot.set, shot, at: samples[1], speakers: speakersOf(shot, scene.stage?.characters) };
+		const reverse = prev && here && told ? reverseCutNote(prev, here) : null;
+		prev = here || null;
 		const pair = pairOf(samples[1], ref);
-		if (!pair) continue;
-		const sides = sidesOf(samples, pair), wide = WIDE.has(normalizeSizeKey(shot.size));
-		const crossed = ref && sides.in !== "on-axis" && ref.pair.join("|") === pair.join("|") && ref.side !== sides.in;
-		if (crossed && !wide && (!set || shot.set === set)) notes.push(sentence(ref, { shot, at: sides.inAt }, pair));
+		const sides = pair && sidesOf(samples, pair);
+		const crossed = sides && ref && sides.in !== "on-axis" && ref.pair.join("|") === pair.join("|") && ref.side !== sides.in;
+		if (crossed && told) notes.push(sentence(ref, { shot, at: sides.inAt }, pair));
+		else if (reverse) notes.push(reverse);
 		// an on-axis end (or start and end) leaves no reference: the next sided shot sets it again
-		ref = sides.out === "on-axis" ? null : { set: shot.set, pair, side: sides.out, shot, at: sides.outAt };
+		if (sides) ref = sides.out === "on-axis" ? null : { set: shot.set, pair, side: sides.out, shot, at: sides.outAt };
 	}
 	return { notes };
 }

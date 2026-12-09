@@ -52,7 +52,7 @@ async function checkSet({ entry, paths, manifest, slug, decor, timeline, assets 
 	const shaped = decor ? entry.scene : { ...entry.scene, objects: await withDrawnParts(entry.scene.objects ?? [], assets) };
 	const action = decor ? { fix: [], notes: [] } : actionViewIssues(shaped, entry.shots.map((it) => ({ ...it, motion: readJson(join(paths.dir, "motions", `${it.shot.id}.json`), null) })));
 	// a prop an action takes or carries and that no object of the set is named after (action-props.mjs), said at both checks
-	// two shots in a row of this set filming the same two characters from both sides of the line between them (axis-check.mjs): a note
+	// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs): a note
 	const axis = decor ? { notes: [] } : axisIssues(timeline, [entry.scene], { set: entry.setId });
 	const fix = [...verdict.fix, ...face.fix, ...action.fix, ...propIssues(timeline, [entry.scene], { set: entry.setId }), ...stills], notes = [...verdict.notes, ...face.notes, ...action.notes, ...axis.notes];
 	const file = checksFile(paths, decor ? `${entry.scene.id}.decor` : entry.scene.id);
