@@ -369,6 +369,31 @@ _MASTER_CALLS = 0
 MASTER_SCRIPT = "/app/bin/video-studio/modal-master-job.mjs"
 
 
+
+def _stage_master_episode(src_dir: pathlib.Path, ep_dir: pathlib.Path, vol_clips: pathlib.Path | None) -> int:
+    """Copy the uploaded master inputs, then link the volume's rendered clips for the shots not uploaded.
+
+    The bridge uploads to out/clips only the clips missing from the volume (a later partial render writes a new
+    projectHash folder holding just the shots it redid), so out/clips is kept; only the scope's own top-level
+    clips/ (render outputs when the scope is the projectHash folder) is skipped. Returns the number of linked clips."""
+    def ignore(dirpath: str, names: list[str]) -> set[str]:
+        skip = {n for n in names if n in (".files.json", "project.cclayproject")}
+        if pathlib.Path(dirpath) == src_dir and "clips" in names:
+            skip.add("clips")
+        return skip
+
+    shutil.copytree(src_dir, ep_dir, ignore=ignore)
+    clips_dst = ep_dir / "out" / "clips"
+    clips_dst.mkdir(parents=True, exist_ok=True)
+    linked = 0
+    if vol_clips and vol_clips.exists():
+        for mp4 in vol_clips.glob("*.mp4"):
+            dst = clips_dst / mp4.name
+            if not dst.exists():
+                os.symlink(mp4, dst)
+                linked += 1
+    return linked
+
 @app.function(
     image=cpu_image, timeout=1800, scaledown_window=SCALEDOWN_WINDOW,
     min_containers=MIN_CONTAINERS, max_containers=MAX_MASTER, volumes={"/cache": volume},
@@ -391,16 +416,7 @@ def master(slug: str, scope_hash: str, options: dict[str, Any], expected_version
     with tempfile.TemporaryDirectory(prefix=f"cozyclay-master-{slug}-") as tmp:
         work_root = pathlib.Path(tmp) / "root"
         ep_dir = work_root / "episodes" / slug
-        shutil.copytree(src_dir, ep_dir, ignore=shutil.ignore_patterns(".files.json", "project.cclayproject", "clips"))
-        clips_dst = ep_dir / "out" / "clips"
-        clips_dst.mkdir(parents=True, exist_ok=True)
-        reused = 0
-        if vol_clips and vol_clips.exists():
-            for mp4 in vol_clips.glob("*.mp4"):
-                dst = clips_dst / mp4.name
-                if not dst.exists():
-                    os.symlink(mp4, dst)
-                    reused += 1
+        reused = _stage_master_episode(src_dir, ep_dir, vol_clips)
         job_file = pathlib.Path(tmp) / "job.json"
         job_file.write_text(json.dumps({
             "rootDir": str(work_root),

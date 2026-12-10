@@ -31,6 +31,35 @@ try {
 	assert.match(masterMatch[1], /volumes=\{"\/cache": volume\}/, "master mounts cozyclay-render volume");
 	assert.doesNotMatch(masterMatch[1], /\bgpu\s*=/, "master must be CPU-only (no gpu= parameter)");
 
+	// 1b. A partial re-render leaves only its own shots in the new projectHash folder; the bridge uploads the other
+	// clips to out/clips, and the master must keep them (a "clips" ignore at every depth dropped them: "clip missing S2").
+	const stage = join(root, "stage");
+	mkdirSync(join(stage, "scope", "out", "clips"), { recursive: true });
+	mkdirSync(join(stage, "scope", "clips"), { recursive: true });
+	mkdirSync(join(stage, "vol"), { recursive: true });
+	writeFileSync(join(stage, "scope", "out", "clips", "S2.mp4"), "uploaded S2");
+	writeFileSync(join(stage, "scope", "clips", "render-output.mp4"), "render folder");
+	writeFileSync(join(stage, "scope", ".files.json"), "{}");
+	writeFileSync(join(stage, "vol", "S13.mp4"), "volume S13");
+	writeFileSync(join(stage, "vol", "S2.mp4"), "older volume S2");
+	const stageCheck = spawnSync("python3", ["-c", `
+import ast, os, pathlib, shutil
+mod = ast.parse(pathlib.Path(${JSON.stringify(join(REPO, "bin", "video-studio", "modal_app.py"))}).read_text("utf-8"))
+fn = next(n for n in mod.body if isinstance(n, ast.FunctionDef) and n.name == "_stage_master_episode")
+ns = {"pathlib": pathlib, "shutil": shutil, "os": os}
+exec(compile(ast.Module(body=[fn], type_ignores=[]), "modal_app.py", "exec"), ns)
+st = pathlib.Path(${JSON.stringify(stage)})
+ep = st / "work" / "episodes" / "x"
+linked = ns["_stage_master_episode"](st / "scope", ep, st / "vol")
+clips = ep / "out" / "clips"
+assert (clips / "S2.mp4").read_text() == "uploaded S2", "the uploaded clip is kept and wins over the volume"
+assert (clips / "S13.mp4").read_text() == "volume S13" and linked == 1
+assert not (ep / "clips").exists() and not (ep / ".files.json").exists()
+print("STAGE_OK")
+`], { encoding: "utf8" });
+	assert.equal(stageCheck.status, 0, stageCheck.stderr || stageCheck.stdout);
+	assert.match(stageCheck.stdout, /STAGE_OK/);
+
 	// Prepare a mini episode with mock voice + mock clips
 	const slug = "master-s4";
 	createEpisode({ rootDir: root, slug, title: "Master S4", script: ["Premier plan.", "Second plan."] });
