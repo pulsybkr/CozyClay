@@ -1,6 +1,7 @@
 // Generic 2D screen overlay (phone, laptop, monitor, tv, tablet) + standalone screenSurfaceSvg() for 3D textures.
-// Pure functions only: HTML/CSS inside SVG <foreignObject> wraps French accents and Noto Emoji; no real brands, no vignette.
+// Pure functions only: HTML/CSS inside SVG <foreignObject> wraps French accents and Noto Emoji; no vignette.
 import { HEART_SVG } from "./overlay-brands.mjs";
+import { renderStyledScreenHtml, resolveScreenStyle } from "./overlay-screen-styles.mjs";
 import { FONT, PAL, clamp, envelope, esc, num, r2, rnd } from "./overlay-svg.mjs";
 
 const DEVICES = new Set(["phone", "laptop", "monitor", "tv", "tablet"]);
@@ -143,8 +144,15 @@ function tvSurface(p, view, w, h, t) {
 
 function surfaceInner(p, dev, view, w, h, t) {
 	if (dev === "tv") return tvSurface(p, view, w, h, t);
-	if (dev === "phone" || (dev === "tablet" && !isHorizDevice(dev, p))) return fo(0, 0, w, h, phoneHtml(p, view));
-	if (view === "game") return gameSurface(p, w, h, t);
+	if (view === "game" && !p.style) return gameSurface(p, w, h, t);
+	const style = resolveScreenStyle(p, view);
+	const horiz = isHorizDevice(dev, p);
+	if (style) {
+		const darkBar = style === "messaging" || style === "video-feed" || style === "game-page";
+		const bar = horiz ? "" : statusBarHtml(p.clock, darkBar);
+		return fo(0, 0, w, h, renderStyledScreenHtml({ style, p, horiz, w, bar, items: phoneItems(p), lang: p.lang }));
+	}
+	if (dev === "phone" || (dev === "tablet" && !horiz)) return fo(0, 0, w, h, phoneHtml(p, view));
 	return fo(0, 0, w, h, desktopHtml(p, view, w));
 }
 

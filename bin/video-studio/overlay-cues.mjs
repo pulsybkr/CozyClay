@@ -2,7 +2,7 @@
 // { type, at, until?, dur?, props?, position?, ...flat props }. `at` and `until` are the edit cues ("w:12", "mot#2",
 // "s:4.2", "f:96", "S3+4", "+24" after the start); `dur` is seconds. Pure graphics shots (a "schematic" or "title" shot
 // has no 3D clip) get their dark base from the master and their content from the overlays that cue to them.
-import { assertNoRealBrands, minReadDurationSec, safeSlice } from "./overlay-brands.mjs";
+import { minReadDurationSec, safeSlice } from "./overlay-brands.mjs";
 import { POSITION_NAMES } from "./overlay-svg.mjs";
 import { resolveCue } from "./plan.mjs";
 
@@ -52,7 +52,6 @@ export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames,
 		const position = entry.position ?? entry.anchor ?? null;
 		if (typeof position === "string" && !POSITION_NAMES.includes(position)) throw new Error(`overlays[${idx}]: unknown position "${position}" (expected ${POSITION_NAMES.join(", ")} or { x, y } fractions).`);
 		const props = cleanProps(entry, type);
-		if (type === "screen" || type === "paper") assertNoRealBrands(props, `overlays[${idx}] (${type})`);
 		const cue = entryCue(entry);
 		const startFrame = resolveCue(cue, words, { fps, prevFrame: 0, lead: 0, shotStarts });
 		const graphic = segments.find((seg) => isGraphicKind(seg.kind) && startFrame >= seg.startFrame && startFrame < seg.endFrame);

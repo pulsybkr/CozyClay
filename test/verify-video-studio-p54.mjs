@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HEART_SVG, REFUSED_BRANDS, assertNoRealBrands, countReadableChars, findRefusedBrand, minReadDurationSec, safeSlice } from "../bin/video-studio/overlay-brands.mjs";
+import { HEART_SVG, countReadableChars, minReadDurationSec, safeSlice } from "../bin/video-studio/overlay-brands.mjs";
 import { isGraphicKind, resolveOverlays } from "../bin/video-studio/overlay-cues.mjs";
 import { describeFrame, frameSvg } from "../bin/video-studio/overlay-frame.mjs";
 import { paperSurfaceSvg } from "../bin/video-studio/overlay-paper.mjs";
@@ -32,21 +32,12 @@ const resolve = (entries, extra = {}) => resolveOverlays(entries, words, { ...ba
 	assert.match(readme, /Noto Emoji/);
 }
 
-// 2. Fictional brand guardrails (reject real brands, allow normal French words & fictional labels)
+// 2. Real brand names are allowed on screens and papers (brand guardrail removed in Lot B, verified in p65)
 {
-	assert.ok(REFUSED_BRANDS.length >= 30);
-	for (const bad of ["WhatsApp", "Facebook", "Uber", "Uber Eats", "iMessage", "Instagram", "TikTok", "Signal", "X/Twitter", "Twitter", "YouTube", "Netflix", "Apple", "Google", "Windows", "macOS", "iOS", "Android", "Deliveroo", "FaceTime", "Tinder", "Gmail", "Outlook", "Chrome", "Safari", "Discord", "Twitch", "Spotify", "LinkedIn", "Snapchat", "Messenger", "Telegram"]) {
-		const hit = findRefusedBrand(`Ouvert sur ${bad} aujourd'hui`);
-		assert.ok(hit, `must refuse brand "${bad}"`);
-		assert.ok(hit.suggestion.length > 0, `must suggest fictional equivalent for "${bad}"`);
-	}
-	for (const ok of ["Un nouveau message", "Faire un signalement", "Signaler un abus", "Un signal faible", "Une pomme rouge", "La fenêtre est ouverte", "x = 12", "Profil du Dr Patel", "Course VTC confirmée", "Messagerie privée"]) {
-		assert.equal(findRefusedBrand(ok), null, `must NOT false-positive on "${ok}"`);
-	}
-	assert.throws(() => assertNoRealBrands({ items: [{ from: "Emma", text: "Voir la page Facebook du Dr Patel" }] }, "test"), /real brand "Facebook".*profil/i);
-	assert.throws(() => resolve([{ type: "screen", at: "f:0", device: "phone", view: "page", title: "Course Uber" }]), /real brand "Uber".*VTC/i);
-	assert.throws(() => resolve([{ type: "paper", at: "f:0", style: "note", text: "Écris-moi sur WhatsApp" }]), /real brand "WhatsApp".*messagerie/i);
-	assert.doesNotThrow(() => resolve([{ type: "screen", at: "f:0", device: "phone", view: "page", app: "VTC", title: "Course en approche", text: "Signalement enregistré" }]));
+	assert.doesNotThrow(() => resolve([
+		{ type: "screen", at: "f:0", device: "phone", view: "page", app: "Uber", title: "Course en approche", text: "Signalement enregistré" },
+		{ type: "paper", at: "f:0", style: "note", text: "Écris-moi sur WhatsApp" },
+	]));
 }
 
 // 3. UTF-16 safe slicing (never splits surrogate pairs) & code-point limits

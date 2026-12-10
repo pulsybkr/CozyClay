@@ -1,86 +1,5 @@
-// Fictional-brand guardrail, code-point safe text slicing, reading-time floor, and crisp SVG heart for 2D screens & papers.
+// Code-point safe text slicing, reading-time floor, and crisp SVG heart for 2D screens & papers.
 // Pure functions only (no I/O, no randomness).
-
-const BRAND_RULES = Object.freeze([
-	["WhatsApp", "messagerie"],
-	["iMessage", "messagerie"],
-	["Facebook", "profil"],
-	["Instagram", "profil"],
-	["TikTok", "réseau vidéo"],
-	["Snapchat", "messagerie"],
-	["Messenger", "messagerie"],
-	["Telegram", "messagerie"],
-	["Signal", "messagerie"],
-	["Uber Eats", "livraison repas"],
-	["Uber", "VTC"],
-	["Deliveroo", "livraison repas"],
-	["YouTube", "vidéo"],
-	["Netflix", "streaming"],
-	["Google", "recherche"],
-	["Apple", "marque"],
-	["Safari", "navigateur"],
-	["Chrome", "navigateur"],
-	["X/Twitter", "réseau"],
-	["Twitter", "réseau"],
-	["Discord", "salon vocal"],
-	["Twitch", "direct"],
-	["Spotify", "musique"],
-	["LinkedIn", "profil pro"],
-	["Gmail", "courriel"],
-	["Outlook", "courriel"],
-	["Windows", "système"],
-	["macOS", "système"],
-	["iOS", "système"],
-	["Android", "système"],
-	["FaceTime", "appel vidéo"],
-	["Tinder", "rencontres"],
-]);
-
-/** Canonical list of real brand names refused on rendered screens and papers. */
-export const REFUSED_BRANDS = Object.freeze(BRAND_RULES.map(([name]) => name));
-
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const COMPILED = Object.freeze(BRAND_RULES.map(([name, suggestion]) => {
-	const body = name === "X/Twitter" ? "X\\s*/\\s*Twitter" : escRe(name).replace(/\s+/g, "\\s+");
-	// Signal is also a common French word ("signal faible"); require uppercase S in free text unless explicitly matched.
-	const flags = name === "Signal" ? "u" : "iu";
-	return { name, suggestion, re: new RegExp(`(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])`, flags) };
-}));
-
-const APP_FIELD_KEYS = new Set(["app", "platform", "service", "brand", "network", "browser", "os"]);
-const SIGNAL_CI = /(?<![\p{L}\p{N}_])signal(?![\p{L}\p{N}_])/iu;
-
-/** Returns { brand, suggestion } if `text` contains a refused real brand name, else null. */
-export function findRefusedBrand(text, { appField = false } = {}) {
-	const s = String(text ?? "");
-	if (!s) return null;
-	for (const rule of COMPILED) {
-		if (rule.re.test(s)) return { brand: rule.name, suggestion: rule.suggestion };
-	}
-	if (appField && SIGNAL_CI.test(s)) return { brand: "Signal", suggestion: "messagerie" };
-	return null;
-}
-
-/** Walks every user-facing string in `props` and throws if any real brand name is found. */
-export function assertNoRealBrands(props, ctx = "overlay") {
-	const visit = (val, key = "") => {
-		if (typeof val === "string") {
-			const hit = findRefusedBrand(val, { appField: APP_FIELD_KEYS.has(key) });
-			if (hit) {
-				throw new Error(`${ctx}: real brand "${hit.brand}" is not allowed on screen (use a fictional equivalent like "${hit.suggestion}").`);
-			}
-			return;
-		}
-		if (Array.isArray(val)) {
-			for (const item of val) visit(item, key);
-			return;
-		}
-		if (val && typeof val === "object") {
-			for (const [k, v] of Object.entries(val)) visit(v, k);
-		}
-	};
-	visit(props);
-}
 
 /** Code-point safe string truncation: never splits UTF-16 surrogate pairs (emojis, astral glyphs). */
 export function safeSlice(str, maxCp = 240) {
@@ -94,7 +13,7 @@ const READABLE_KEYS = new Set([
 	"title", "subtitle", "header", "from", "to", "sender", "subject", "body", "text", "caption",
 	"footer", "stamp", "note", "score", "grade", "objective", "alert", "headline", "chyron",
 	"status", "badge", "date", "time", "location", "name", "role", "label", "sub", "value",
-	"teamA", "teamB", "channel", "map",
+	"teamA", "teamB", "channel", "map", "query", "cta", "price", "handle", "tag",
 ]);
 
 /** Counts readable code points across the visible text fields of a screen or paper overlay. */
