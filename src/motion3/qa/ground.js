@@ -6,7 +6,7 @@
 // (FLOAT n57), and naming the cube in checks.supports did not clear it (a support rests the hips).
 // The obstacles are out.objectsAt(i): carried and follow objects are not ground, a hinge is at its
 // turned pose. GROUND (a sole under the floor) and fix.ground stay on the floor.
-import { T, apply, sub, len } from "../compiler/math.js";
+import { T, len } from "../compiler/math.js";
 import { solePoints } from "./geometry.js";
 
 /** A top up to this far (m) above a sole point is still the ground under it: a sole sunk into a top stands on it. */
@@ -19,8 +19,8 @@ function boxesOf(objs) {
 	let list = prepared.get(objs);
 	if (!list) {
 		list = Object.values(objs).filter(box => box.half && !box.ignore).map(box => {
-			const RT = T(box.R), c = [box.pos[0] + box.R[0][1] * box.half[1], box.pos[1] + box.R[1][1] * box.half[1], box.pos[2] + box.R[2][1] * box.half[1]];
-			return { RT, c, half: box.half, up: [box.R[1][0], box.R[1][1], box.R[1][2]], r: len(box.half) };
+			const RT = T(box.R), c = [box.pos[0] + box.R[0][1] * box.half[1], box.pos[1] + box.R[1][1] * box.half[1], box.pos[2] + box.R[2][1] * box.half[1]], r = len(box.half);
+			return { RT, c, half: box.half, up: [box.R[1][0], box.R[1][1], box.R[1][2]], r, r2: r * r };
 		});
 		prepared.set(objs, list);
 	}
@@ -29,13 +29,14 @@ function boxesOf(objs) {
 
 /** Height of the box's top on the vertical line through p (any rotation), or null when the line misses it. */
 function topOver(b, p) {
-	if (Math.hypot(p[0] - b.c[0], p[2] - b.c[2]) > b.r) return null;
-	const q = apply(b.RT, sub(p, b.c));
+	const dx = p[0] - b.c[0], dz = p[2] - b.c[2];
+	if (dx * dx + dz * dz > b.r2 + 1e-12) return null;
+	const dy = p[1] - b.c[1], RT = b.RT, h = b.half, up = b.up;
 	let lo = -Infinity, hi = Infinity;
 	for (let k = 0; k < 3; k++) {
-		const d = b.up[k], h = b.half[k];
-		if (Math.abs(d) < 1e-9) { if (Math.abs(q[k]) > h) return null; continue; }
-		const t1 = (-h - q[k]) / d, t2 = (h - q[k]) / d;
+		const rk = RT[k], qk = rk[0] * dx + rk[1] * dy + rk[2] * dz, d = up[k], hk = h[k];
+		if (Math.abs(d) < 1e-9) { if (Math.abs(qk) > hk) return null; continue; }
+		const t1 = (-hk - qk) / d, t2 = (hk - qk) / d;
 		lo = Math.max(lo, Math.min(t1, t2));
 		hi = Math.min(hi, Math.max(t1, t2));
 	}

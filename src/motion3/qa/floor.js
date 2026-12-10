@@ -19,7 +19,29 @@ import { capsulesFor, fingerCapsules, segPoints } from "./geometry.js";
 
 const SPACING = 0.01, COARSE = 0.03, FEET = /(Foot|Toe)/;
 // per skeleton (a rig registered again under its id is a new skeleton: rigs/index.js registerRig), then per spacing
-const skins = new WeakMap();
+const skins = new WeakMap(), boneSkins = new WeakMap();
+
+/** Skin points grouped by bone into flat typed arrays with bounding radius maxR (for fast floor checks). */
+function skinByBone(sk) {
+	if (boneSkins.has(sk)) return boneSkins.get(sk);
+	const raw = bodySkin(sk);
+	if (!raw) { boneSkins.set(sk, null); return null; }
+	const byBone = new Map();
+	for (const [b, q, part] of raw) {
+		let g = byBone.get(b);
+		if (!g) { g = { b, part, pts: [], maxR: 0 }; byBone.set(b, g); }
+		g.pts.push(q);
+		const r = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+		if (r > g.maxR) g.maxR = r;
+	}
+	const grouped = [...byBone.values()].map(({ b, part, pts, maxR }) => {
+		const n = pts.length, xs = new Float64Array(n), ys = new Float64Array(n), zs = new Float64Array(n);
+		for (let i = 0; i < n; i++) { xs[i] = pts[i][0]; ys[i] = pts[i][1]; zs[i] = pts[i][2]; }
+		return { b, part, maxR, xs, ys, zs };
+	});
+	boneSkins.set(sk, grouped);
+	return grouped;
+}
 
 /**
  * Skin points of every fitted bone but the feet, one per `spacing` cube, in the bones' bind frames: [[bone, local point,
@@ -56,7 +78,22 @@ const driverOf = p => /^(?:fingers|hand|farm)_([lr])$/.exec(p)?.[1] ?? "body";
  */
 export function floorParts(sk, s, allow) {
 	const worst = new Map();
-	for (const [part, d] of floorDepths(sk, s)) { const k = driverOf(part); if (d > allow && !(worst.get(k)?.[1] >= d)) worst.set(k, [part, d]); }
+	const put = (part, d) => { if (d > allow) { const k = driverOf(part); if (!(worst.get(k)?.[1] >= d)) worst.set(k, [part, d]); } };
+	const grouped = skinByBone(sk);
+	if (grouped) {
+		for (let bi = 0; bi < grouped.length; bi++) {
+			const g = grouped[bi], py = s.P[g.b][1];
+			if (g.maxR - py <= allow - 1e-9) continue;
+			const row = s.R[g.b][1], r0 = row[0], r1 = row[1], r2 = row[2], xs = g.xs, ys = g.ys, zs = g.zs;
+			let minY = Infinity;
+			for (let i = 0; i < xs.length; i++) {
+				const y = py + r0 * xs[i] + r1 * ys[i] + r2 * zs[i];
+				if (y < minY) minY = y;
+			}
+			put(g.part, -minY);
+		}
+	} else for (const [part, a, b, r] of capsulesFor(sk)) put(part, r - Math.min(s.P[sk.index[a]][1], s.P[sk.index[b]][1]));
+	for (const side of ["Left", "Right"]) for (const [part, a, b, r] of fingerCapsules(sk, s, side)) put(part, r - Math.min(a[1], b[1]));
 	return [...worst.values()];
 }
 
@@ -85,9 +122,18 @@ export function visitSkin(sk, s, visit, keep = null) {
 /** How deep (m) each part's skin goes under the floor at state s: Map part -> depth (negative: its lowest point is above it). */
 export function floorDepths(sk, s) {
 	const deep = new Map(), put = (part, d) => { if (!(deep.get(part) >= d)) deep.set(part, d); };
-	const skin = bodySkin(sk);
-	if (skin) for (const [b, q, part] of skin) { const R = s.R[b]; put(part, -(s.P[b][1] + R[1][0] * q[0] + R[1][1] * q[1] + R[1][2] * q[2])); }
-	else for (const [part, a, b, r] of capsulesFor(sk)) put(part, r - Math.min(s.P[sk.index[a]][1], s.P[sk.index[b]][1]));
+	const grouped = skinByBone(sk);
+	if (grouped) {
+		for (let bi = 0; bi < grouped.length; bi++) {
+			const g = grouped[bi], py = s.P[g.b][1], row = s.R[g.b][1], r0 = row[0], r1 = row[1], r2 = row[2], xs = g.xs, ys = g.ys, zs = g.zs;
+			let minY = Infinity;
+			for (let i = 0; i < xs.length; i++) {
+				const y = py + r0 * xs[i] + r1 * ys[i] + r2 * zs[i];
+				if (y < minY) minY = y;
+			}
+			if (minY < Infinity) put(g.part, -minY);
+		}
+	} else for (const [part, a, b, r] of capsulesFor(sk)) put(part, r - Math.min(s.P[sk.index[a]][1], s.P[sk.index[b]][1]));
 	for (const side of ["Left", "Right"]) for (const [part, a, b, r] of fingerCapsules(sk, s, side)) put(part, r - Math.min(a[1], b[1]));
 	return deep;
 }

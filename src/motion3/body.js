@@ -82,7 +82,8 @@ export function bodyFor(sk) {
 	const fit = fitOf(sk);
 	const grids = Object.entries(fit.grids).map(([name, g]) => {
 		const half = g.dims.map(d => ((d - 1) * fit.step) / 2), centre = g.min.map((m, k) => m + half[k]);
-		return { b: sk.index[name], min: g.min, dims: g.dims, data: decode(g.data), centre, reach: len(half) };
+		return { b: sk.index[name], min: g.min, dims: g.dims, nx: g.dims[0], ny: g.dims[1], nz: g.dims[2],
+			min0: g.min[0], min1: g.min[1], min2: g.min[2], data: decode(g.data), centre, reach: len(half) };
 	});
 	const radii = Object.fromEntries(Object.entries(fit.radii).map(([name, r]) => [sk.index[name], r]));
 	const body = { step: fit.step, grids, radii, skip: new Map(Object.keys(radii).map(b => [+b, skipOf(sk, +b)])) };
@@ -91,14 +92,15 @@ export function bodyFor(sk) {
 }
 
 /** Trilinear signed distance (m) of a point in grid g's bone frame. */
-function sample(body, g, q) {
-	const [nx, ny, nz] = g.dims, step = body.step;
-	const fx = (q[0] - g.min[0]) / step, fy = (q[1] - g.min[1]) / step, fz = (q[2] - g.min[2]) / step;
+function sample(step, g, q0, q1, q2) {
+	const nx = g.nx, ny = g.ny, nz = g.nz;
+	const fx = (q0 - g.min0) / step, fy = (q1 - g.min1) / step, fz = (q2 - g.min2) / step;
 	if (fx < 0 || fy < 0 || fz < 0 || fx > nx - 1 || fy > ny - 1 || fz > nz - 1) return FAR;
-	const x = Math.min(nx - 2, Math.floor(fx)), y = Math.min(ny - 2, Math.floor(fy)), z = Math.min(nz - 2, Math.floor(fz));
-	const u = fx - x, v = fy - y, w = fz - z, at = (i, j, k) => g.data[((x + i) * ny + y + j) * nz + z + k];
-	const c00 = at(0, 0, 0) * (1 - u) + at(1, 0, 0) * u, c01 = at(0, 0, 1) * (1 - u) + at(1, 0, 1) * u;
-	const c10 = at(0, 1, 0) * (1 - u) + at(1, 1, 0) * u, c11 = at(0, 1, 1) * (1 - u) + at(1, 1, 1) * u;
+	const x = Math.min(nx - 2, fx | 0), y = Math.min(ny - 2, fy | 0), z = Math.min(nz - 2, fz | 0);
+	const u = fx - x, v = fy - y, w = fz - z, iu = 1 - u, data = g.data;
+	const b00 = (x * ny + y) * nz + z, b10 = b00 + ny * nz, b01 = b00 + nz, b11 = b10 + nz;
+	const c00 = data[b00] * iu + data[b10] * u, c01 = data[b00 + 1] * iu + data[b10 + 1] * u;
+	const c10 = data[b01] * iu + data[b11] * u, c11 = data[b01 + 1] * iu + data[b11 + 1] * u;
 	return ((c00 * (1 - v) + c10 * v) * (1 - w) + (c01 * (1 - v) + c11 * v) * w) / 1000;
 }
 
@@ -117,14 +119,16 @@ export const forgetCentres = s => { centres.delete(s); };
 /** Signed distance (m) from p to the skin of every bone not in `skip`, with the bone it came from. */
 export function bodyDistance(body, s, p, skip = null) {
 	let best = FAR, bone = -1;
-	const c = centresAt(body, s), grids = body.grids;
-	// written out (no arrays per grid): the same arithmetic as len(sub(p, c)) and apply(T(R), sub(p, P)), so the same doubles
+	const c = centresAt(body, s), grids = body.grids, step = body.step, P = s.P, Rs = s.R;
+	const p0 = p[0], p1 = p[1], p2 = p[2];
 	for (let i = 0; i < grids.length; i++) {
-		const g = grids[i], q = c[i];
-		if (skip?.has(g.b) || Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) - g.reach > best) continue;
-		const R = s.R[g.b], o = s.P[g.b], v0 = p[0] - o[0], v1 = p[1] - o[1], v2 = p[2] - o[2];
-		const d = sample(body, g, [R[0][0] * v0 + R[1][0] * v1 + R[2][0] * v2, R[0][1] * v0 + R[1][1] * v1 + R[2][1] * v2, R[0][2] * v0 + R[1][2] * v1 + R[2][2] * v2]);
-		if (d < best) { best = d; bone = g.b; }
+		const g = grids[i], gb = g.b;
+		if (skip?.has(gb)) continue;
+		const q = c[i], dx = p0 - q[0], dy = p1 - q[1], dz = p2 - q[2], bound = best + g.reach;
+		if (bound < 0 || dx * dx + dy * dy + dz * dz > bound * bound + 1e-12) continue;
+		const R = Rs[gb], o = P[gb], v0 = p0 - o[0], v1 = p1 - o[1], v2 = p2 - o[2];
+		const d = sample(step, g, R[0][0] * v0 + R[1][0] * v1 + R[2][0] * v2, R[0][1] * v0 + R[1][1] * v1 + R[2][1] * v2, R[0][2] * v0 + R[1][2] * v1 + R[2][2] * v2);
+		if (d < best) { best = d; bone = gb; }
 	}
 	return { d: best, bone };
 }
@@ -192,11 +196,25 @@ export function wristBody(sk) {
  * a planner trying an elbow), 0 when clear. */
 export function segmentDepth(body, sk, s, b, A, B) {
 	let worst = 0;
-	const root = rootOf(sk.names[b]);
-	for (const [t, r] of body.radii[b] ?? []) {
+	const root = rootOf(sk.names[b]), radii = body.radii[b];
+	if (!radii) return 0;
+	const skip = body.skip.get(b), c = centresAt(body, s), grids = body.grids, step = body.step, P = s.P, Rs = s.R;
+	const a0 = A[0], a1 = A[1], a2 = A[2], dx = B[0] - a0, dy = B[1] - a1, dz = B[2] - a2;
+	for (let k = 0; k < radii.length; k++) {
+		const t = radii[k][0];
 		if (t < root) continue;
-		const { d, bone } = bodyDistance(body, s, add(A, scale(sub(B, A), t)), body.skip.get(b));
-		if (bone >= 0) worst = Math.max(worst, r - d);
+		const r = radii[k][1], p0 = a0 + dx * t, p1 = a1 + dy * t, p2 = a2 + dz * t;
+		let best = Math.min(FAR, r - worst), hit = false;
+		for (let i = 0; i < grids.length; i++) {
+			const g = grids[i], gb = g.b;
+			if (skip?.has(gb)) continue;
+			const q = c[i], ux = p0 - q[0], uy = p1 - q[1], uz = p2 - q[2], bound = best + g.reach;
+			if (bound < 0 || ux * ux + uy * uy + uz * uz > bound * bound + 1e-12) continue;
+			const R = Rs[gb], o = P[gb], v0 = p0 - o[0], v1 = p1 - o[1], v2 = p2 - o[2];
+			const d = sample(step, g, R[0][0] * v0 + R[1][0] * v1 + R[2][0] * v2, R[0][1] * v0 + R[1][1] * v1 + R[2][1] * v2, R[0][2] * v0 + R[1][2] * v1 + R[2][2] * v2);
+			if (d < best) { best = d; hit = true; }
+		}
+		if (hit && r - best > worst) worst = r - best;
 	}
 	return worst;
 }

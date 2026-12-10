@@ -1,6 +1,6 @@
 // Collision proxies for motion QA: body capsules on Mixamo joints, scene objects as oriented
 // boxes (base pivot = bottom centre, CozyClay convention), the head as the measured ellipsoid.
-import { add, sub, scale, dot, len, apply, T, clamp } from "../compiler/math.js";
+import { sub, scale, len, apply, T, clamp } from "../compiler/math.js";
 import { bonePoint, rigScale, soleHeel } from "../compiler/skeleton.js";
 
 // [part, from joint, to joint, radius m]. Radii are fitted to the X/Y Bot skin; capsulesFor scales them to a rig.
@@ -34,7 +34,11 @@ export function capsulesFor(sk) {
  */
 export const legGap = (sk, subject) => (subject === "thighs overlap" ? 0.135 : 0.1) * rigScale(sk, "hips");
 
-export const segPoints = (a, b, n = 9) => Array.from({ length: n }, (_, i) => add(a, scale(sub(b, a), i / (n - 1))));
+export function segPoints(a, b, n = 9) {
+	const out = new Array(n), a0 = a[0], a1 = a[1], a2 = a[2], dx = b[0] - a0, dy = b[1] - a1, dz = b[2] - a2, den = n - 1;
+	for (let i = 0; i < n; i++) { const t = i / den; out[i] = [a0 + dx * t, a1 + dy * t, a2 + dz * t]; }
+	return out;
+}
 
 /** A phalanx's skin radius (m); the skin ends this far past the fingertip joint (Hand<Finger>4). Measured on the X/Y Bot
  * skin: 0.8-1.0 cm round the phalanges, 0-0.3 cm past the tip joint. Both scale with the rig's hand (rigScale "hand"). */
@@ -60,31 +64,46 @@ export function fingerCapsules(sk, s, side) {
 	return out;
 }
 
-/** Signed distance from p to a box (negative inside). */
-export function sdBox(p, box) {
-	const q = apply(T(box.R), sub(p, box.pos));
-	const c = [0, box.half[1], 0];
-	const d = [Math.abs(q[0] - c[0]) - box.half[0], Math.abs(q[1] - c[1]) - box.half[1], Math.abs(q[2] - c[2]) - box.half[2]];
-	const outside = len([Math.max(d[0], 0), Math.max(d[1], 0), Math.max(d[2], 0)]);
-	return outside + Math.min(Math.max(d[0], d[1], d[2]), 0);
+/** Signed distance from (p0, p1, p2) to a box (negative inside), without array allocations. */
+export function sdBoxAt(p0, p1, p2, box) {
+	const R = box.R, o = box.pos, h = box.half;
+	const v0 = p0 - o[0], v1 = p1 - o[1], v2 = p2 - o[2];
+	const q0 = R[0][0] * v0 + R[1][0] * v1 + R[2][0] * v2;
+	const q1 = R[0][1] * v0 + R[1][1] * v1 + R[2][1] * v2;
+	const q2 = R[0][2] * v0 + R[1][2] * v1 + R[2][2] * v2;
+	const d0 = Math.abs(q0) - h[0], d1 = Math.abs(q1 - h[1]) - h[1], d2 = Math.abs(q2) - h[2];
+	const x = d0 > 0 ? d0 : 0, y = d1 > 0 ? d1 : 0, z = d2 > 0 ? d2 : 0;
+	return (x || y || z ? Math.sqrt(x * x + y * y + z * z) : 0) + Math.min(Math.max(d0, d1, d2), 0);
 }
 
+/** Signed distance from p to a box (negative inside). */
+export const sdBox = (p, box) => sdBoxAt(p[0], p[1], p[2], box);
+
 export function segDist(p1, q1, p2, q2) {
-	let best = Infinity;
-	const d2 = sub(q2, p2), dd = dot(d2, d2);
-	for (const a of segPoints(p1, q1)) {
-		const u = dd < 1e-12 ? 0 : clamp(dot(sub(a, p2), d2) / dd, 0, 1);
-		best = Math.min(best, len(sub(a, add(p2, scale(d2, u)))));
+	let best2 = Infinity;
+	const d20 = q2[0] - p2[0], d21 = q2[1] - p2[1], d22 = q2[2] - p2[2], dd = d20 * d20 + d21 * d21 + d22 * d22;
+	const a0 = p1[0], a1 = p1[1], a2 = p1[2], d10 = q1[0] - a0, d11 = q1[1] - a1, d12 = q1[2] - a2;
+	for (let i = 0; i < 9; i++) {
+		const t = i / 8, x = a0 + d10 * t, y = a1 + d11 * t, z = a2 + d12 * t;
+		const u = dd < 1e-12 ? 0 : clamp(((x - p2[0]) * d20 + (y - p2[1]) * d21 + (z - p2[2]) * d22) / dd, 0, 1);
+		const ex = x - (p2[0] + d20 * u), ey = y - (p2[1] + d21 * u), ez = z - (p2[2] + d22 * u);
+		const d2 = ex * ex + ey * ey + ez * ez;
+		if (d2 < best2) best2 = d2;
 	}
-	return best;
+	return Math.sqrt(best2);
 }
 
 /** Depth (m) of point p inside the head ellipsoid, negative when outside. */
 export function headDepth(sk, s, p) {
-	const c = bonePoint(s, sk.index.Head, sk.landmarks.headCentre), R = s.R[sk.index.Head];
-	const q = apply(T(R), sub(p, c)), r = sk.landmarks.headRadii;
-	const v = len([q[0] / r[0], q[1] / r[1], q[2] / r[2]]);
-	return (1 - v) * Math.min(...r);
+	const b = sk.index.Head, R = s.R[b], P = s.P[b], lc = sk.landmarks.headCentre, r = sk.landmarks.headRadii;
+	const c0 = P[0] + R[0][0] * lc[0] + R[0][1] * lc[1] + R[0][2] * lc[2];
+	const c1 = P[1] + R[1][0] * lc[0] + R[1][1] * lc[1] + R[1][2] * lc[2];
+	const c2 = P[2] + R[2][0] * lc[0] + R[2][1] * lc[1] + R[2][2] * lc[2];
+	const v0 = p[0] - c0, v1 = p[1] - c1, v2 = p[2] - c2;
+	const q0 = (R[0][0] * v0 + R[1][0] * v1 + R[2][0] * v2) / r[0];
+	const q1 = (R[0][1] * v0 + R[1][1] * v1 + R[2][1] * v2) / r[1];
+	const q2 = (R[0][2] * v0 + R[1][2] * v1 + R[2][2] * v2) / r[2];
+	return (1 - Math.sqrt(q0 * q0 + q1 * q1 + q2 * q2)) * Math.min(r[0], r[1], r[2]);
 }
 
 /** The rig's standing ankle height (m): where foot_* stands a flat foot on the floor (X Bot 0.087, Y Bot 0.105). */

@@ -11,8 +11,8 @@
 //    head and neck (a hand at the mouth is on purpose), stay for QA.
 // Frames whose arm is FK (armw 0) only get the elbow turn. The report says what moved.
 import { bodyFor, bodyNormal, limbDepth, segmentDepth } from "../body.js";
-import { add, sub, scale, len, apply, axisRot } from "../compiler/math.js";
-import { capsulesFor, segPoints, sdBox } from "../qa/geometry.js";
+import { add, sub, scale, len, norm, apply } from "../compiler/math.js";
+import { capsulesFor, sdBoxAt } from "../qa/geometry.js";
 import { round4 } from "./ease.js";
 import { turnWeight, SIDES } from "../compiler/pose.js";
 import { allowance } from "../qa/checks.js";
@@ -57,17 +57,37 @@ const capR = (sk, part) => capsulesFor(sk).find(c => c[0] === part)[3];
 /** How deep (m) segment A-B of radius r goes into the scene's boxes (QA's COLLIDE on the same capsules). */
 function sceneDepth(boxes, A, B, r) {
 	let worst = 0;
-	for (const box of boxes) worst = Math.max(worst, r - Math.min(...segPoints(A, B, 5).map(p => sdBox(p, box))));
+	const a0 = A[0], a1 = A[1], a2 = A[2], dx = (B[0] - a0) * 0.25, dy = (B[1] - a1) * 0.25, dz = (B[2] - a2) * 0.25;
+	for (let bi = 0; bi < boxes.length; bi++) {
+		const box = boxes[bi];
+		let minD = sdBoxAt(a0, a1, a2, box);
+		for (let i = 1; i <= 4; i++) {
+			const d = sdBoxAt(a0 + dx * i, a1 + dy * i, a2 + dz * i, box);
+			if (d < minD) minD = d;
+		}
+		if (r - minD > worst) worst = r - minD;
+	}
 	return worst;
+}
+
+/** Rotate v around unit axis ax by deg degrees (Rodrigues), returning [x, y, z] added to S. */
+function swivelElbow(S, v, ax, deg) {
+	const t = (deg * Math.PI) / 180, c = Math.cos(t), sn = Math.sin(t), k = 1 - c;
+	const x = ax[0], y = ax[1], z = ax[2], vx = v[0], vy = v[1], vz = v[2];
+	const d = (x * vx + y * vy + z * vz) * k;
+	return [
+		S[0] + vx * c + (y * vz - z * vy) * sn + x * d,
+		S[1] + vy * c + (z * vx - x * vz) * sn + y * d,
+		S[2] + vz * c + (x * vy - y * vx) * sn + z * d,
+	];
 }
 
 /** Deepest skin depth (m) of the upper arm and forearm with the elbow turned `deg` more about the shoulder-wrist line,
  * and how deep they go into the scene's boxes (an elbow turned out of the body must not turn into a steering wheel). */
-function elbowDepth(body, sk, s, side, deg, boxes = []) {
-	const I = sk.index, a = I[`${side}Arm`], fa = I[`${side}ForeArm`], S = s.P[a], W = s.P[I[`${side}Hand`]];
-	const E = deg ? add(S, apply(axisRot(sub(W, S), deg), sub(s.P[fa], S))) : s.P[fa];
+function elbowDepth(body, sk, s, a, fa, S, W, v, ax, uR, fR, deg, boxes = []) {
+	const E = deg ? swivelElbow(S, v, ax, deg) : s.P[fa];
 	const worst = Math.max(segmentDepth(body, sk, s, a, S, E), segmentDepth(body, sk, s, fa, E, W));
-	const k = side === "Left" ? "l" : "r", scene = boxes.length ? Math.max(sceneDepth(boxes, S, E, capR(sk, `uarm_${k}`)), sceneDepth(boxes, E, W, capR(sk, `farm_${k}`))) : 0;
+	const scene = boxes.length ? Math.max(sceneDepth(boxes, S, E, uR), sceneDepth(boxes, E, W, fR)) : 0;
 	return { depth: worst, scene, rise: Math.max(0, E[1] - (S[1] - LOW)), under: S[1] - E[1] };
 }
 
@@ -77,15 +97,17 @@ const armLength = (sk, side) => { const I = sk.index, P = sk.restWorldPos; retur
 /** Absolute elbow turns (deg) for side k over the take, or null when no frame needs or has one. */
 function planTurns(out, body, k) {
 	const { sk } = out.ctx, side = SIDES[k], n = out.frames.length, now = out.ctx.swivel[k];
+	const I = sk.index, a = I[`${side}Arm`], fa = I[`${side}ForeArm`], h = I[`${side}Hand`];
+	const uR = capR(sk, `uarm_${k}`), fR = capR(sk, `farm_${k}`), reach = armLength(sk, side) + 0.15;
 	const cost = out.frames.map(({ s, c }, i) => {
 		const tw = turnWeight(c[`armw_${k}`] ?? 0), cur = (now.get(out.f0 + i) ?? 0) * tw;
-		if (!cur && elbowDepth(body, sk, s, side, 0).depth <= ALLOW) return null;
+		const S = s.P[a], W = s.P[h], v = [s.P[fa][0] - S[0], s.P[fa][1] - S[1], s.P[fa][2] - S[2]], ax = norm([W[0] - S[0], W[1] - S[1], W[2] - S[2]]);
+		if (!cur && elbowDepth(body, sk, s, a, fa, S, W, v, ax, uR, fR, 0).depth <= ALLOW) return null;
 		// only the boxes the arm can reach this frame (their bounding sphere within the arm's length of the shoulder)
-		const S = s.P[sk.index[`${side}Arm`]], reach = armLength(sk, side) + 0.15;
 		const boxes = Object.values(out.objectsAt(i)).filter(box => box.half && !box.ignore && len(sub(add(box.pos, apply(box.R, [0, box.half[1], 0])), S)) - len(box.half) < reach);
-		const base = elbowDepth(body, sk, s, side, -cur, boxes).scene, wmin = wingMin(out, i, side);
+		const base = elbowDepth(body, sk, s, a, fa, S, W, v, ax, uR, fR, -cur, boxes).scene, wmin = wingMin(out, i, side);
 		return TURNS.map(deg => {
-			const { depth, scene, rise, under } = elbowDepth(body, sk, s, side, deg * tw - cur, boxes), cm = Math.max(0, depth - ALLOW) * 100;
+			const { depth, scene, rise, under } = elbowDepth(body, sk, s, a, fa, S, W, v, ax, uR, fR, deg * tw - cur, boxes), cm = Math.max(0, depth - ALLOW) * 100;
 			const wing = wmin === null ? 0 : Math.max(0, wmin - under);
 			// a box the arm was already in at no turn is QA's COLLIDE to report, not this plan's to avoid
 			const hit = Math.max(0, scene - Math.max(base, ALLOW)) * 100;

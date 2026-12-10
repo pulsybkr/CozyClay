@@ -6,7 +6,7 @@
 // contact-checks.js; arms into any other body part on the fitted skin, body-checks.js). Speed, acceleration, knee bend and balance are style: style.js measures them
 // and checks them only when the spec names their limit (checks.limits).
 import { add, sub, scale, apply, len, dist, cross, norm, dot, angle } from "../compiler/math.js";
-import { capsulesFor, segPoints, sdBox, segDist, headDepth, solePoints, legGap } from "./geometry.js";
+import { capsulesFor, segPoints, sdBoxAt, segDist, headDepth, solePoints, legGap } from "./geometry.js";
 import { contactChecks } from "./contact-checks.js";
 import { bodyChecks } from "./body-checks.js";
 import { popChecks } from "./style.js";
@@ -69,23 +69,36 @@ export const allowance = (allow, part, obj) => {
 	return null;
 };
 
+const sphereCache = new WeakMap();
+function spheresOf(objs) {
+	let list = sphereCache.get(objs);
+	if (!list) {
+		list = Object.entries(objs).filter(([, box]) => box.half && !box.ignore)
+			.map(([id, box]) => [id, box, add(box.pos, apply(box.R, [0, box.half[1], 0])), len(box.half)]);
+		sphereCache.set(objs, list);
+	}
+	return list;
+}
+
 /**
  * What the world says of the body at frame f: COLLIDE (capsules, feet and fingers in the scene bodies `objs`, out.objectsAt),
  * GROUND (soles and skin under the floor) and REACH. fix/flight-gate.js reads the same before and after a flight fix.
  */
 export function worldChecks(sk, { s, diag }, f, objs, L, allow, push) {
-	const I = sk.index;
-	// bounding spheres of the boxes: a capsule farther away than its own reach cannot touch one
-	const spheres = Object.entries(objs).filter(([, box]) => box.half && !box.ignore)
-		.map(([id, box]) => [id, box, add(box.pos, apply(box.R, [0, box.half[1], 0])), len(box.half)]);
+	const I = sk.index, spheres = spheresOf(objs);
 	for (const [part, a, b, r] of capsulesFor(sk)) {
-		const A = s.P[I[a]], B = s.P[I[b]], mid = scale(add(A, B), 0.5), reach = r + dist(A, B) / 2;
-		let pts = null;
-		for (const [id, box, c, rb] of spheres) {
-			const lim = allowance(allow, part, id) ?? L.allow;
-			if (reach - (dist(mid, c) - rb) <= lim) continue;
-			pts ??= segPoints(A, B);
-			const pen = r - Math.min(...pts.map(p => sdBox(p, box)));
+		const A = s.P[I[a]], B = s.P[I[b]], a0 = A[0], a1 = A[1], a2 = A[2], dx = B[0] - a0, dy = B[1] - a1, dz = B[2] - a2;
+		const m0 = a0 + dx * 0.5, m1 = a1 + dy * 0.5, m2 = a2 + dz * 0.5, reach = r + Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.5;
+		for (let si = 0; si < spheres.length; si++) {
+			const [id, box, c, rb] = spheres[si], lim = allowance(allow, part, id) ?? L.allow;
+			const cx = m0 - c[0], cy = m1 - c[1], cz = m2 - c[2], maxD = reach + rb - lim;
+			if (maxD <= 0 || cx * cx + cy * cy + cz * cz >= maxD * maxD) continue;
+			let minD = sdBoxAt(a0, a1, a2, box);
+			for (let i = 1; i < 9; i++) {
+				const t = i / 8, d = sdBoxAt(a0 + dx * t, a1 + dy * t, a2 + dz * t, box);
+				if (d < minD) minD = d;
+			}
+			const pen = r - minD;
 			if (pen > lim) push("COLLIDE", `${part} x ${id}`, f, pen, lim);
 		}
 	}
@@ -145,7 +158,12 @@ export function generalChecks(sk, out, opts = {}) {
 	for (let j = 0; j < sk.names.length; j++) {
 		const p = sk.parent[j]; if (p < 0) continue;
 		const L0 = dist(sk.restWorldPos[j], sk.restWorldPos[p]);
-		const drift = Math.max(...F.map(fr => Math.abs(dist(fr.s.P[j], fr.s.P[p]) - L0)));
+		let drift = 0;
+		for (let f = 0; f < n; f++) {
+			const A = F[f].s.P[j], B = F[f].s.P[p], ex = A[0] - B[0], ey = A[1] - B[1], ez = A[2] - B[2];
+			const d = Math.abs(Math.sqrt(ex * ex + ey * ey + ez * ez) - L0);
+			if (d > drift) drift = d;
+		}
 		if (drift > 0.001) push("LENGTH", `${sk.names[p]}-${sk.names[j]}`, 0, drift, 0.001);
 	}
 	popChecks(sk, out, L, push);

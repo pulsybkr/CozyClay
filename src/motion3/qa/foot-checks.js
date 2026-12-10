@@ -5,7 +5,7 @@
 // body uses the sole points. A foot on a body's top is a step, not a collision: a probe the top face is nearest
 // to may sit up to the ground's allowance in it (QA_LIMITS.groundAllow, as GROUND gives the floor); through a
 // side face the usual allowance holds. A part-wise allow entry ({ part: "foot", object }) sets both.
-import { add, apply, dist, dot, scale } from "../compiler/math.js";
+import { add, dot, scale } from "../compiler/math.js";
 import { bodyFor } from "../body.js";
 import { sdBox, boxNormal, solePoints } from "./geometry.js";
 
@@ -39,7 +39,12 @@ export function footProbes(sk, s, side) {
 		const sp = solePoints(sk, s, side), mid = (a, b) => scale(add(a, b), 0.5);
 		return [sp.heel, mid(sp.heel, sp.ball), sp.ball, mid(sp.ball, sp.tip), sp.tip];
 	}
-	return skin.map(([b, q]) => add(s.P[b], apply(s.R[b], q)));
+	const out = new Array(skin.length), P = s.P, Rs = s.R;
+	for (let i = 0; i < skin.length; i++) {
+		const [b, q] = skin[i], o = P[b], R = Rs[b], q0 = q[0], q1 = q[1], q2 = q[2];
+		out[i] = [o[0] + R[0][0] * q0 + R[0][1] * q1 + R[0][2] * q2, o[1] + R[1][0] * q0 + R[1][1] * q1 + R[1][2] * q2, o[2] + R[2][0] * q0 + R[2][1] * q1 + R[2][2] * q2];
+	}
+	return out;
 }
 
 /**
@@ -64,8 +69,14 @@ export function footDepths(probes, box) {
 export function footChecks(sk, s, f, spheres, L, allowed, push) {
 	for (const [side, k] of [["Left", "l"], ["Right", "r"]]) {
 		const probes = footProbes(sk, s, side), part = `foot_${k}`;
-		for (const [id, box, c, rb] of spheres) {
-			if (probes.every(p => dist(p, c) > rb)) continue;
+		for (let si = 0; si < spheres.length; si++) {
+			const [id, box, c, rb] = spheres[si], rb2 = rb * rb, c0 = c[0], c1 = c[1], c2 = c[2];
+			let near = false;
+			for (let pi = 0; pi < probes.length; pi++) {
+				const p = probes[pi], dx = p[0] - c0, dy = p[1] - c1, dz = p[2] - c2;
+				if (dx * dx + dy * dy + dz * dz <= rb2) { near = true; break; }
+			}
+			if (!near) continue;
 			const d = footDepths(probes, box), own = allowed(part, id), sideLim = own ?? L.allow, topLim = own ?? L.groundAllow;
 			if (d.side > sideLim) push("COLLIDE", `${part} x ${id}`, f, d.side, sideLim);
 			else if (d.top > topLim) push("COLLIDE", `${part} x ${id}`, f, d.top, topLim);

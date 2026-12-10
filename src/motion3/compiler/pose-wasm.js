@@ -76,7 +76,16 @@ function toWasm(s) {
 	}
 }
 const setIO = (at, v) => { const { io } = view(); io[at] = v[0]; io[at + 1] = v[1]; io[at + 2] = v[2]; };
-const weighed = (weights, table, part) => Object.entries(weights ?? {}).reduce((acc, [p, w]) => acc + (w || 0) * (table[p]?.[part] ?? 0), 0);
+const SPREAD_FINGERS = ["Index", "Middle", "Ring", "Pinky"];
+const ARM_REST_SIDES = [["Left", -1, "l"], ["Right", 1, "r"]];
+const SIDE_ENTRIES = [["l", "Left"], ["r", "Right"]];
+const DEFAULT_ARM_ORDER = ["r", "l"];
+const DEFAULT_ELBOW = [0, -1, -0.3];
+const weighed = (weights, table, part) => {
+	let acc = 0;
+	for (const p in weights) { const w = weights[p]; if (w) acc += w * (table[p]?.[part] ?? 0); }
+	return acc;
+};
 
 /** pose.js pose() on the module: the same arguments and answer; `ctx` carries pose.js's own helpers. */
 export function poseWasm(sk, c, hooks, { num, v3, hangOf, tiltFrame, softReach, turnWeight, KNEE_REST, SIDES }) {
@@ -84,12 +93,14 @@ export function poseWasm(sk, c, hooks, { num, v3, hangOf, tiltFrame, softReach, 
 	X.rest();
 	const n = sk.names.length, s = { P: new Array(n), R: new Array(n) }, side = { l: 0, r: 1 }, diag = {};
 	const down = num(c.arm_rest, 72), hang = num(c.arm_hang) && num(c.arm_hang) * hangOf(sk, down);
-	for (const [name, sg, k] of [["Left", -1, "l"], ["Right", 1, "r"]]) {
+	for (let i = 0; i < 2; i++) {
+		const [name, sg, k] = ARM_REST_SIDES[i];
 		const h = hang * (1 - Math.min(1, Math.max(0, num(c[`armw_${k}`]) + num(c[`hangoff_${k}`]))));
 		X.rot1(sk.index[`${name}Arm`], 2, sg * (down - (hooks.fkArm?.(k)?.out ?? 0)));
 		if (h) X.rot1(sk.index[`${name}ForeArm`], 2, sg * h);
 	}
-	for (const [k, name] of Object.entries(SIDES)) {
+	for (let i = 0; i < 2; i++) {
+		const [k, name] = SIDE_ENTRIES[i];
 		const bd = num(c[`abend_${k}`]) + (hooks.fkArm?.(k)?.bend ?? 0), sw = num(c[`aswing_${k}`]);
 		if (bd) { X.rot1(sk.index[`${name}ForeArm`], 0, -bd); X.limit_fold(side[k]); }
 		if (sw) X.rot1(sk.index[`${name}Arm`], 0, -sw);
@@ -105,7 +116,8 @@ export function poseWasm(sk, c, hooks, { num, v3, hangOf, tiltFrame, softReach, 
 	X.shift(root ? 1 : 0);
 	const tilt = tiltFrame(yaw, num(c.pitch), num(c.roll)), body = tilt?.R ?? ry(yaw);
 	if (tilt) { const { io } = view(); for (let i = 0; i < 9; i++) io[9 + i] = tilt.R[i / 3 | 0][i % 3]; }
-	for (const [k, name] of Object.entries(SIDES)) {
+	for (let i = 0; i < 2; i++) {
+		const [k, name] = SIDE_ENTRIES[i];
 		if (!c[`foot_${k}`]) continue;
 		const target = v3(c[`foot_${k}`]);
 		setIO(0, target); setIO(3, apply(body, v3(c[`knee_${k}`], KNEE_REST))); setIO(6, KNEE_REST);
@@ -115,10 +127,11 @@ export function poseWasm(sk, c, hooks, { num, v3, hangOf, tiltFrame, softReach, 
 		if (fold > KNEE_FOLD) diag[`leg_fold_${k}`] = fold;
 		X.orient_foot(side[k], num(c[`fyaw_${k}`], yaw), num(c[`fpitch_${k}`]), tilt ? 1 : 0, tilt ? tilt.yaw : 0);
 	}
-	for (const k of hooks.armOrder ?? ["r", "l"]) {
-		const name = SIDES[k], w = num(c[`armw_${k}`]);
+	const armOrder = hooks.armOrder ?? DEFAULT_ARM_ORDER;
+	for (let ai = 0; ai < armOrder.length; ai++) {
+		const k = armOrder[ai], name = SIDES[k], w = num(c[`armw_${k}`]);
 		const a = sk.index[`${name}Arm`], fa = sk.index[`${name}ForeArm`], h = sk.index[`${name}Hand`];
-		const poleIk = norm(apply(body, v3(c[`elbow_${k}`], [0, -1, -0.3])));
+		const poleIk = norm(apply(body, v3(c[`elbow_${k}`], DEFAULT_ELBOW)));
 		diag[`arm_miss_${k}`] = 0;
 		if (w > 1e-4 && hooks.handTarget) {
 			toJS(s);
@@ -135,7 +148,6 @@ export function poseWasm(sk, c, hooks, { num, v3, hangOf, tiltFrame, softReach, 
 			if (hooks.softReach) target = softReach(sk, s, a, fa, h, target, diag, k);
 			const poleFk = norm(sub(s.P[fa], scale(add(s.P[a], fkHand), 0.5)));
 			const pole = add(scale(poleFk, 1 - w), scale(poleIk, w));
-			toWasm(s);
 			setIO(0, target); setIO(3, pole); setIO(6, ELBOW_REST);
 			diag[`arm_miss_${k}`] = X.two_bone(a, fa, h, hooks.foldFree ? 0 : 1);
 			forgetCentres(s);
@@ -145,8 +157,8 @@ export function poseWasm(sk, c, hooks, { num, v3, hangOf, tiltFrame, softReach, 
 		}
 		X.wrist(side[k], num(c[`wtwist_${k}`]), num(c[`wflex_${k}`]));
 		const weights = shares(hooks.fingerWeights?.(k) ?? c[`fingers_${k}`]), { io } = view();
-		["Index", "Middle", "Ring", "Pinky"].forEach((f, i) => { io[i] = weighed(weights, SPREAD, f); });
-		FINGERS.forEach((f, i) => { for (let q = 0; q < 3; q++) io[4 + i * 3 + q] = fingerCurl(weights, f, q); });
+		for (let i = 0; i < 4; i++) io[i] = weighed(weights, SPREAD, SPREAD_FINGERS[i]);
+		for (let i = 0; i < 5; i++) for (let q = 0; q < 3; q++) io[4 + i * 3 + q] = fingerCurl(weights, FINGERS[i], q);
 		for (let i = 0; i < 4; i++) io[19 + i] = weighed(weights, THUMB_WRAP, i);
 		X.fingers(side[k]);
 		if (!(hooks.hold || hooks.grip || hooks.swivel || hooks.heldShapes || hooks.afterArm)) continue;
@@ -160,7 +172,7 @@ export function poseWasm(sk, c, hooks, { num, v3, hangOf, tiltFrame, softReach, 
 		if (grasped) diag[`closed_${k}`] = closeOnShape(sk, s, name, grasped).touched;
 		hooks.afterArm?.(k, s, diag);
 		forgetCentres(s);
-		toWasm(s);
+		if (ai < armOrder.length - 1) toWasm(s);
 	}
 	return { s: toJS(s), diag };
 }

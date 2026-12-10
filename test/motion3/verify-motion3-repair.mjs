@@ -30,10 +30,13 @@ function expect(name, condition, detail = "") {
 }
 const sk = skeletonFor("x-bot-tpose"), I = sk.index, car = motionScene(SCENE_OBJECTS), empty = { objects: {} };
 const json = JSON.stringify;
+// CPU time of the main thread, not wall clock: tools/run-tests.mjs runs files in parallel, so wall
+// time counts sibling load (same rule as verify-motion3-exitcar.mjs, #810).
+const cpuMs = since => { const { user, system } = process.threadCpuUsage(since); return Math.round((user + system) / 1000); };
 const repair = (spec, scene = car, rounds = 4, limitMs) => {
-	const t0 = performance.now(), r = repairSpec(spec, { rounds, limitMs }, s => compileSpec(s, { sk, scene }));
-	r.ms = Math.round(performance.now() - t0);
-	console.log(`  ${r.ms} ms, ${json({ ...r.repair, applied: r.repair.applied.map(a => `${a.kind} ${a.subject} ${a.patch.map(p => `${p.op} ${p.path}`)} ${a.severity}`) })}`);
+	const t0 = process.threadCpuUsage(), r = repairSpec(spec, { rounds, limitMs }, s => compileSpec(s, { sk, scene }));
+	r.ms = cpuMs(t0);
+	console.log(`  ${r.ms} ms CPU, ${json({ ...r.repair, applied: r.repair.applied.map(a => `${a.kind} ${a.subject} ${a.patch.map(p => `${p.op} ${p.path}`)} ${a.severity}`) })}`);
 	return r;
 };
 const stand = (extra = {}) => ({ schema: "cozyclay.motion-spec.v1", fps: 24, frames: 60, use: [{ skill: "standIdle", f0: 0, args: { at: [0, 0] } }], ...extra });
@@ -104,9 +107,9 @@ expect("install: the take keeps the repaired spec and specId names it", take && 
 const ybot = skeletonFor("y-bot-tpose"), cup = motionScene(CUP_OBJECTS);
 const cupCompile = s => compileSpec(s, { sk: ybot, scene: cup });
 const cupRepair = (spec, rounds = 4) => {
-	const t0 = performance.now(), r = repairSpec(spec, { rounds }, cupCompile);
-	r.ms = Math.round(performance.now() - t0);
-	console.log(`  ${r.ms} ms, ${json({ ...r.repair, applied: r.repair.applied.map(a => `${a.kind} ${a.subject} ${json(a.patch)} ${a.severity}`) })}`);
+	const t0 = process.threadCpuUsage(), r = repairSpec(spec, { rounds }, cupCompile);
+	r.ms = cpuMs(t0);
+	console.log(`  ${r.ms} ms CPU, ${json({ ...r.repair, applied: r.repair.applied.map(a => `${a.kind} ${a.subject} ${json(a.patch)} ${a.severity}`) })}`);
 	return r;
 };
 const ids = { "spec-440c4b69334b": RUN3_SPEC };

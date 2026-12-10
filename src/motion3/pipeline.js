@@ -62,7 +62,7 @@ function warpChecks(spec, map) {
  */
 function keptRetime(out, expanded, compile, qaOf) {
 	const qa = qaOf(out), measured = out.timeMap ? warpChecks(expanded, out.timeMap) : expanded;
-	if (!out.fixed?.retime) return { out, measured, qa };
+	if (!out.fixed?.retime || (!qa.groups.length && (qa.goals ?? []).every(g => g.ok))) return { out, measured, qa };
 	const plain = compile({ ...expanded, fix: { ...expanded.fix, retime: false } }), base = qaOf(plain);
 	if (noWorse(qa, base)) return { out, measured, qa };
 	const v = compareQa(qa, base);

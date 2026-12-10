@@ -100,10 +100,12 @@ function hooksFor(ctx, c, f, inFit = false, lead = true, fitSide = null) {
 			diag.frame = f;
 			const fkHand = s.P[sk.index[k === "l" ? "LeftHand" : "RightHand"]];
 			const terms = [];
-			for (const [ch, w] of Object.entries(c)) {
-				const m = /^w_(.+)_([lr])$/.exec(ch);
-				if (!m || m[2] !== k || !(w > 1e-6)) continue;
-				terms.push([w, add(resolveAnchor(ctx, m[1], s, diag, c, k), c[`fit_${m[1]}_${k}`] ?? [0, 0, 0])]);
+			for (const ch in c) {
+				if (ch.charCodeAt(0) !== 119 || ch.charCodeAt(1) !== 95 || ch.charCodeAt(ch.length - 2) !== 95 || ch[ch.length - 1] !== k) continue;
+				const w = c[ch];
+				if (!(w > 1e-6)) continue;
+				const name = ch.slice(2, -2);
+				terms.push([w, add(resolveAnchor(ctx, name, s, diag, c, k), c[`fit_${name}_${k}`] ?? [0, 0, 0])]);
 			}
 			let tot = terms.reduce((a, [w]) => a + w, 0);
 			if (tot > 1) { for (const t of terms) t[0] /= tot; tot = 1; }
@@ -158,7 +160,8 @@ export function solveFrame(ctx, c0, f, lead = true) {
 		const wch = `w_${fit.anchor}_${fit.side}`;
 		if (!(c[wch] > 1e-4)) continue;
 		const full = { ...c, [wch]: 1, [`armw_${fit.side}`]: 1 };
-		for (const ch of Object.keys(full)) if (ch !== wch && new RegExp(`^w_.+_${fit.side}$`).test(ch)) full[ch] = 0;
+		const suffix = `_${fit.side}`;
+		for (const ch in full) if (ch !== wch && ch.length > 4 && ch.charCodeAt(0) === 119 && ch.charCodeAt(1) === 95 && ch.endsWith(suffix)) full[ch] = 0;
 		// each pass adds what the effector still misses; an arm at full reach misses the same each pass, so on a grasp's fit
 		// the sum wound the wrist target far past the anchor (session 7f15b4ae: 0.6 m, read back as REACH 0.845 m on a cup a
 		// few cm out of reach). A grasp fit whose wrist target ends past the straight arm (REACH_SLACK) aims instead at the
