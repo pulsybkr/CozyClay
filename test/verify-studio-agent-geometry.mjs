@@ -115,7 +115,9 @@ test('geometry: a floor-resting object is lifted off the deck plane; stacked and
     { op: 'create', source: { kind: 'empty' }, name: 'Rig', position: { world: { x: 40, y: 0, z: 0 } } },
   ] });
   const by = n => f.state.objects.find(o => o.name === n);
-  for (const name of ['Street', 'Near', 'Crate', 'Side', 'Tilted']) near(bottom(by(name)), DECK_LIFT_M);
+  const top = o => Math.max(...boxCorners(o).map(p => p.y));
+  near(top(by('Street')), DECK_LIFT_M);
+  for (const name of ['Near', 'Crate', 'Side', 'Tilted']) near(bottom(by(name)), DECK_LIFT_M);
   near(by('Raised').y, 0.002); near(by('Rig').y, 0);
   near(by('Box').y, by('Crate').y + by('Crate').supportY * by('Crate').scaleY);
   assert.deepEqual(plan.warnings.filter(w => w.code === 'CLAMPED'), [], 'the lift is not a clamp of y');

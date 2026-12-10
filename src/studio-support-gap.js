@@ -20,6 +20,8 @@ import { descendantsOf, isEffectivelyHidden, isEmptyObject } from './scene-objec
 import { EFFECT_KIND } from './effects/effect-record.js';
 import { isCarried, movesRecord } from './motion3/carried.js';
 import { topIn } from './solid-contact.js';
+import { isDeckFloorSlab } from './floor-slab.js';
+export { isDeckFloorSlab };
 
 const UNSUPPORTED_M = 0.01, EPS = 1e-6, EDGE_M = 0.002; // a neighbour standing flush against the unit's side holds nothing up
 const round = v => Number(v.toFixed(4));
@@ -111,7 +113,10 @@ export function supportGaps(ids, state, takes, boxOf, bodyOf = null) {
 // whose bottom is at y=0 flickers in captures and playback. Placement lifts a
 // solid object standing on the deck by DECK_LIFT_M when its bottom would land
 // within DECK_SNAP_M of the deck, the same 3 mm the agent prompt asks between
-// coplanar faces. Objects stacked on another object are never lifted.
+// coplanar faces. A wide, thin floor slab (1..12 cm) instead sets its TOP to
+// deckY + DECK_LIFT_M (+3 mm, bottom below the deck) so it neither flickers nor
+// raises the floor above y=0 where the motion engine places characters' feet.
+// Objects stacked on another object are never lifted.
 export const DECK_LIFT_M = 0.003;
 const DECK_SNAP_M = 1e-3;
 
@@ -119,15 +124,17 @@ const DECK_SNAP_M = 1e-3;
  * `entity`, lifted off the deck when it stands on it (`onDeck`: placed in world
  * space or on floor support, never stacked) and its bottom (bottomOf(entity),
  * lowest world y) is within DECK_SNAP_M of deckY. Only solid, free-standing
- * objects: no empty, light, effect, route or attachment. `patch(entity, { y })`
- * applies the lift; `lifted` (a Set of ids) records whether it happened.
+ * objects: no empty, light, effect, route or attachment. Wide thin floor slabs
+ * align their top to deckY + DECK_LIFT_M; all other solids lift their bottom.
+ * `patch(entity, { y })` applies the shift; `lifted` (a Set of ids) records it.
  */
 export function liftOffDeck(entity, onDeck, bottomOf, deckY, patch, lifted) {
 	const eligible = onDeck && entity.renderer && !entity.attach && !entity.path && !isEmptyObject(entity) && entity.renderer !== EFFECT_KIND;
 	const bottom = eligible ? bottomOf(entity) : NaN;
 	if (!(Math.abs(bottom - deckY) <= DECK_SNAP_M)) { lifted.delete(entity.id); return entity; }
 	lifted.add(entity.id);
-	return patch(entity, { y: entity.y + deckY + DECK_LIFT_M - bottom });
+	const offset = isDeckFloorSlab(entity, DECK_LIFT_M) ? (entity.height ?? 1) * Math.abs(entity.scaleY ?? 1) : 0;
+	return patch(entity, { y: entity.y + deckY + DECK_LIFT_M - bottom - offset });
 }
 
 /** The receipt warning for the objects a batch lifted off the deck, or []. */

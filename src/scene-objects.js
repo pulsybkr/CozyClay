@@ -30,6 +30,7 @@ import { objectSize } from "./object-size.js";
 import { EFFECT_ENTRY, effectFields } from "./effects/effect-record.js";
 import { TEXT_ENTRY, TEXT_KIND, textFields, textPatch } from "./text/text-record.js";
 import { LIGHT_KIND, LIGHT_MENU_ENTRIES, lightLibraryEntry, objectLookFields, objectLookPatch, objectGraspFields, objectGraspPatch, objectMaterialKeys } from "./object-look.js";
+import { floorSlabMinY } from "./floor-slab.js";
 export { OBJECT_COLORS, normalizeObjectColor, rememberObjectColor, readStoredObjectColors, writeStoredObjectColors } from "./object-colors.js";
 export { isEffectivelyHidden };
 
@@ -524,7 +525,7 @@ export function duplicateSculptOptions(object) {
 /** Every writable transform channel and the rule that keeps it in the room. */
 const TRANSFORM_LIMITS = {
 	x: (value) => clamp(value, OBJECT_POSITION_LIMITS.min.x, OBJECT_POSITION_LIMITS.max.x),
-	y: (value) => clamp(value, OBJECT_POSITION_LIMITS.min.y, OBJECT_POSITION_LIMITS.max.y),
+	y: (value, entity) => clamp(value, floorSlabMinY(entity, OBJECT_POSITION_LIMITS.min.y), OBJECT_POSITION_LIMITS.max.y),
 	z: (value) => clamp(value, OBJECT_POSITION_LIMITS.min.z, OBJECT_POSITION_LIMITS.max.z),
 	rot: (value) => wrapAngle(value),
 	rotX: (value) => wrapAngle(value),
@@ -685,7 +686,7 @@ export function updateSceneObject(objects, id, patch) {
 			if (patch[axis] === undefined) continue;
 			const value = Number(patch[axis]);
 			if (!Number.isFinite(value)) continue;
-			delta[axis] = TRANSFORM_LIMITS[axis](value) - target[axis];
+			delta[axis] = TRANSFORM_LIMITS[axis](value, { ...target, ...patch }) - target[axis];
 		}
 	}
 	const moving = new Set(carried.map((object) => object.id));
@@ -709,7 +710,7 @@ export function updateSceneObject(objects, id, patch) {
 				const update = {};
 				const orbit = carryPointByMotion({ x: object.x, y: object.y, z: object.z }, turn);
 				for (const axis of ["x", "y", "z"]) {
-					const bounded = TRANSFORM_LIMITS[axis](orbit[axis]);
+					const bounded = TRANSFORM_LIMITS[axis](orbit[axis], object);
 					if (bounded !== (object[axis] ?? 0)) update[axis] = bounded;
 				}
 				const orientation = new Quaternion().multiplyQuaternions(turn.quaternion, orientationOf(object));
@@ -731,7 +732,7 @@ export function updateSceneObject(objects, id, patch) {
 			const carriedDelta = { x: 0, y: 0, z: 0 };
 			for (const axis of ["x", "y", "z"]) {
 				if (!delta[axis]) continue;
-				const bounded = TRANSFORM_LIMITS[axis](object[axis] + delta[axis]);
+				const bounded = TRANSFORM_LIMITS[axis](object[axis] + delta[axis], object);
 				if (bounded === object[axis]) continue;
 				update[axis] = bounded;
 				carriedDelta[axis] = bounded - object[axis];
@@ -750,7 +751,7 @@ export function updateSceneObject(objects, id, patch) {
 			if (patch[key] === undefined) continue;
 			const value = Number(patch[key]);
 			if (!Number.isFinite(value)) continue;
-			const bounded = limit(value);
+			const bounded = limit(value, { ...object, ...patch });
 			if (bounded === object[key]) continue;
 			update[key] = bounded;
 		}
@@ -999,19 +1000,15 @@ export function normalizeSceneObject(record) {
 	const meshFootprint = Number.isFinite(storedWidth) && storedWidth > 0 && Number.isFinite(storedDepth) && storedDepth > 0
 		? { width: storedWidth, depth: storedDepth }
 		: { ...entry.footprint };
+	const renderer = entry.renderer ?? entry.kind, name = typeof record.name === "string" && record.name ? record.name : entry.label;
+	const scaleX = TRANSFORM_LIMITS.scaleX(pick(record.scaleX, scaleFallback)), scaleY = TRANSFORM_LIMITS.scaleY(pick(record.scaleY, scaleFallback)), scaleZ = TRANSFORM_LIMITS.scaleZ(pick(record.scaleZ, scaleFallback));
+	const rotX = TRANSFORM_LIMITS.rotX(pick(record.rotX, 0)), rotZ = TRANSFORM_LIMITS.rotZ(pick(record.rotZ, 0));
 	return {
-		id: record.id,
-		name: typeof record.name === "string" && record.name ? record.name : entry.label,
-		renderer: entry.renderer ?? entry.kind,
+		id: record.id, name, renderer,
 		x: TRANSFORM_LIMITS.x(pick(record.x, 0)),
-		y: TRANSFORM_LIMITS.y(pick(record.y, 0)),
+		y: TRANSFORM_LIMITS.y(pick(record.y, 0), { id: record.id, name, renderer, footprint: meshFootprint, height: entry.height, rotX, rotZ, scaleX, scaleY, scaleZ }),
 		z: TRANSFORM_LIMITS.z(pick(record.z, 0)),
-		rot: TRANSFORM_LIMITS.rot(pick(record.rot, 0)),
-		rotX: TRANSFORM_LIMITS.rotX(pick(record.rotX, 0)),
-		rotZ: TRANSFORM_LIMITS.rotZ(pick(record.rotZ, 0)),
-		scaleX: TRANSFORM_LIMITS.scaleX(pick(record.scaleX, scaleFallback)),
-		scaleY: TRANSFORM_LIMITS.scaleY(pick(record.scaleY, scaleFallback)),
-		scaleZ: TRANSFORM_LIMITS.scaleZ(pick(record.scaleZ, scaleFallback)),
+		rot: TRANSFORM_LIMITS.rot(pick(record.rot, 0)), rotX, rotZ, scaleX, scaleY, scaleZ,
 		// A stored travel path is repaired by its own schema; anything that
 		// cannot describe travel normalizes back to a standing object.
 		path: createObjectPath(record.path),
