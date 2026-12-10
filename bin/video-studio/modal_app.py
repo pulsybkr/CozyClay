@@ -65,7 +65,7 @@ def _attach_app_code(img: modal.Image, *, include_dist: bool) -> modal.Image:
     if not modal.is_local():
         return img
     img = img.add_local_dir(ROOT / "bin" / "video-studio", "/app/bin/video-studio", ignore=IGNORE_PATTERNS)
-    for rel in ("bin/agent/video-journal.mjs", "bin/agent/motion-files.mjs"):
+    for rel in ("bin/agent/video-journal.mjs", "bin/agent/motion-files.mjs", "bin/agent/asset-library/env.mjs"):
         f = ROOT / rel
         if f.exists():
             img = img.add_local_file(f, f"/app/{rel}")

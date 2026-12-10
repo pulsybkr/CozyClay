@@ -64,6 +64,29 @@ try {
 	assert.match(appPy, /class RenderShare\(_GpuChromeWorker\)/);
 	assert.match(appPy, /class Stills\(_GpuChromeWorker\)/);
 	assert.doesNotMatch(appPy, /modal\.Secret|MODAL_TOKEN/, "no secrets embedded in Modal image");
+
+	// every module a Modal entry point imports is shipped in the image (bin/video-studio/, src/ and the listed extra files)
+	{
+		const listed = (text, re) => [...(text.match(re)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+		const extraPy = listed(appPy, /for rel in \(([^)]*)\):/);
+		const extraJs = listed(readFileSync(join(REPO, "bin/video-studio/modal-version.mjs"), "utf8"), /for \(const rel of \[([^\]]*)\]\)/);
+		assert.ok(extraPy.length > 0, "modal_app.py lists its extra files");
+		assert.deepEqual(extraJs, extraPy, "modal-version.mjs hashes the extra files modal_app.py ships");
+		const shipped = (rel) => rel.startsWith("bin/video-studio/") || rel.startsWith("src/") || extraPy.includes(rel);
+		const seen = new Set(), missing = [];
+		const visit = (rel, from) => {
+			if (seen.has(rel)) return;
+			seen.add(rel);
+			if (!shipped(rel)) { missing.push(`${rel} (imported by ${from})`); return; }
+			const code = readFileSync(join(REPO, rel), "utf8");
+			for (const m of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) {
+				visit(join(rel, "..", m[1]).replace(/\\/g, "/"), rel);
+			}
+		};
+		for (const entry of ["modal-gpu-daemon.mjs", "modal-animate-job.mjs", "modal-master-job.mjs", "render-job.mjs"]) visit(`bin/video-studio/${entry}`, "modal_app.py");
+		assert.deepEqual(missing, [], "a module a Modal job imports is missing from the image");
+		assert.ok(seen.size > 20, `the import walk reached the jobs' modules (${seen.size})`);
+	}
 	assert.match(bridgePy, /modal\.Cls\.from_name/);
 	assert.match(bridgePy, /modal\.Function\.from_name/);
 	assert.match(bridgePy, /update_autoscaler/);

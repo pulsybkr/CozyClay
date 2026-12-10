@@ -75,7 +75,7 @@ export function computeModalVersion({ root = REPO_ROOT, env = process.env, distD
 	const files = [];
 	if (resolvedDist && existsSync(resolvedDist)) walkFiles(resolvedDist, "dist", files);
 	walkFiles(join(root, "bin", "video-studio"), "bin/video-studio", files);
-	for (const rel of ["bin/agent/video-journal.mjs", "bin/agent/motion-files.mjs"]) {
+	for (const rel of ["bin/agent/video-journal.mjs", "bin/agent/motion-files.mjs", "bin/agent/asset-library/env.mjs"]) {
 		const full = join(root, rel);
 		if (existsSync(full)) files.push({ mountPath: rel, fullPath: full });
 	}
