@@ -54,12 +54,12 @@ try {
 	const bridgePy = readFileSync(join(REPO, "bin/video-studio/modal_bridge.py"), "utf8");
 	assert.match(appPy, /APP_NAME = "cozyclay"/);
 	assert.match(appPy, /VOLUME_NAME = "cozyclay-render"/);
-	assert.match(appPy, /SCALEDOWN_WINDOW = 300/);
-	assert.match(appPy, /MIN_CONTAINERS = 0/);
-	assert.match(appPy, /MAX_RENDER_SHARE = 3/);
-	assert.match(appPy, /MAX_STILLS = 3/);
-	assert.match(appPy, /MAX_ANIMATE = 4/);
-	assert.match(appPy, /MAX_MASTER = 2/);
+	assert.match(appPy, /SCALEDOWN_WINDOW = 300\b/);
+	assert.match(appPy, /MIN_CONTAINERS = 0\b/);
+	assert.match(appPy, /MAX_RENDER_SHARE = 3\b/);
+	assert.match(appPy, /MAX_STILLS = 3\b/);
+	assert.match(appPy, /MAX_ANIMATE = 4\b/);
+	assert.match(appPy, /MAX_MASTER = 2\b/);
 	assert.match(appPy, /@modal\.enter\(\)/);
 	assert.match(appPy, /class RenderShare\(_GpuChromeWorker\)/);
 	assert.match(appPy, /class Stills\(_GpuChromeWorker\)/);
