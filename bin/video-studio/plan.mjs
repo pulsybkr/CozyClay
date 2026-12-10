@@ -5,14 +5,14 @@ import { aspectDimensions, DEFAULT_FPS, DEFAULT_LEAD_FRAMES, DEFAULT_TAIL_SEC, e
 import { compileActs, renderActsMarkdown } from "./acts.mjs";
 import { lengthProfile } from "./length.mjs";
 import { longPaceWarnings } from "./pace-long.mjs";
-import { normToken, normalizedWords, wordsBetween } from "./plan-words.mjs";
+import { resolveWordCue, wordsBetween } from "./plan-words.mjs";
 import { kindFields } from "./shot-kind.mjs";
 import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
 import { planProps } from "./action-props.mjs";
 import { planPresence } from "./presence.mjs";
 
 /** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
-export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {} } = {}) {
+export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {}, afterFrame } = {}) {
 	if (cue === null || cue === undefined || cue === "start" || cue === 0) return 0;
 	if (typeof cue === "number") return Math.max(0, Math.round(cue * fps));
 	const raw = String(cue).trim();
@@ -49,19 +49,10 @@ export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, 
 
 	const wordMatch = /^([^#+-]+?)(?:#(\d+))?([+-]\d+)?$/.exec(raw);
 	if (wordMatch) {
-		const needle = normToken(wordMatch[1]);
-		const occ = wordMatch[2] ? Number(wordMatch[2]) : 1;
+		const explicitOcc = wordMatch[2] ? Number(wordMatch[2]) : null;
 		const delta = wordMatch[3] ? Number(wordMatch[3]) : 0;
-		if (!needle || occ < 1) throw new Error(`Invalid word cue "${cue}".`);
-		let seen = 0;
-		const normed = normalizedWords(words);
-		for (let k = 0; k < words.length; k += 1) {
-			if (normed[k] === needle) {
-				seen += 1;
-				if (seen === occ) return Math.max(0, Math.round(words[k].fs) - lead + delta);
-			}
-		}
-		throw new Error(`Word cue "${cue}" did not match occurrence #${occ} in words.json.`);
+		const minAfter = afterFrame !== undefined ? afterFrame : (prevFrame > 0 ? prevFrame : null);
+		return resolveWordCue({ cue, word: wordMatch[1], explicitOcc, delta, words, lead, afterFrame: minAfter });
 	}
 
 	throw new Error(`Unsupported cue syntax "${cue}".`);
@@ -176,7 +167,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 		const shotId = String(entry?.shot ?? `S${i + 1}`);
 		const entryLead = Number.isFinite(Number(entry?.lead)) ? Number(entry.lead) : (i === 0 ? 0 : defaultLead);
 		const cueVal = extractEntryCue(entry, i === 0 ? "start" : "+48");
-		const startFrame = resolveCue(cueVal, words, { fps, prevFrame, lead: entryLead, shotStarts });
+		const startFrame = resolveCue(cueVal, words, { fps, prevFrame, lead: entryLead, shotStarts, afterFrame: i > 0 ? prevFrame : null });
 		if (i > 0 && startFrame <= prevFrame) {
 			throw new Error(`Non-monotonic cue on edit[${i}] (${shotId}, at="${cueVal}"): frame ${startFrame} <= previous ${prevFrame}.`);
 		}
