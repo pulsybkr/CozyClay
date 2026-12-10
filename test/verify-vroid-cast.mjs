@@ -28,7 +28,7 @@ import { skeletonFor } from "../src/motion3/rigs/index.js";
 import { compileSpec } from "../src/motion3/pipeline.js";
 import { bakeTake } from "../src/motion3/take.js";
 import { applyFace, bindFace, blinkAt, faceWeights, readVrmFace } from "../src/vrm-face.js";
-import { shrinkGlb, generateFigure, catalogLines } from "../bin/video-studio/vroid.mjs";
+import { shrinkGlb, generateFigure, catalogLines, vroidUrl } from "../bin/video-studio/vroid.mjs";
 import { castKey, plannedNames } from "../bin/video-studio/cast.mjs";
 import { applyCastSkins, faceSteps, unknownFaces } from "../bin/video-studio/cast-skins.mjs";
 import { episodeFacts, gate } from "../bin/video-studio/director-gate.mjs";
@@ -69,6 +69,15 @@ const made = await generateFigure({ name: "Noé", recipe: { gender: "male" } }, 
 expect("generateFigure posts the recipe and downloads the .vrm, shrunk", made.id === "noe_1" && made.vrm.length < big.length && calls.includes("POST /api/characters") && calls.includes("GET /api/characters/noe_1/download.vrm"), calls.join(", "));
 const lines = await catalogLines("tops", { gender: "male", env, fetchImpl: fakeFetch });
 expect("catalogLines lists ids and labels, gender noted", lines[0] === "tops-1 | Sweat bleu" && lines[1] === "tops-2 | Chemise (female)", lines.join(" / "));
+// the Modal service: its URL and key; the key goes to that service only, never to another one
+const seen = [];
+const keyFetch = async (url, init = {}) => { seen.push({ url, auth: init.headers?.authorization ?? null }); return fakeFetch(url, init); };
+const modalEnv = { VROID_MODAL_API_URL: "https://vroid.modal.test/", VROID_MODAL_API_KEY: "k-123" };
+await catalogLines("tops", { env: modalEnv, fetchImpl: keyFetch });
+expect("VROID_MODAL_API_URL is asked with its key as a bearer token", seen[0].url.startsWith("https://vroid.modal.test/api/catalog") && seen[0].auth === "Bearer k-123", JSON.stringify(seen[0]));
+await catalogLines("tops", { env: { ...modalEnv, COZYCLAY_VROID_URL: "http://other.test" }, fetchImpl: keyFetch });
+expect("the Modal key never goes to another service", seen[1].url.startsWith("http://other.test/") && seen[1].auth === null, JSON.stringify(seen[1]));
+expect("vroidUrl: COZYCLAY_VROID_URL, then VROID_MODAL_API_URL, then the local API", vroidUrl({ ...modalEnv, COZYCLAY_VROID_URL: "http://other.test/" }) === "http://other.test" && vroidUrl(modalEnv) === "https://vroid.modal.test" && vroidUrl({}) === "http://127.0.0.1:8787");
 
 // --- (b) the skin on a character -------------------------------------------------------------------------------------------
 const parse = async bytes => (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), ""));

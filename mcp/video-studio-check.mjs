@@ -25,7 +25,7 @@ import { roomIssues } from "../bin/video-studio/room-bounds.mjs";
 import { withDrawnParts } from "../bin/video-studio/motion-shapes.mjs";
 import { generateCast, markCastUnavailable, plannedNames, readCast } from "../bin/video-studio/cast.mjs";
 import { applyCastSkins } from "../bin/video-studio/cast-skins.mjs";
-import { catalogLines, vroidAvailable } from "../bin/video-studio/vroid.mjs";
+import { catalogLines, vroidAvailable, vroidUrl } from "../bin/video-studio/vroid.mjs";
 
 export const VIDEO_CHECK_TOOL_ANNOTATIONS = Object.freeze({
 	video_check_shots: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -122,7 +122,7 @@ async function castEpisode({ slug, browse, gender, characters, apply, attachPort
 	}
 	if (!(await vroidAvailable())) {
 		markCastUnavailable(slug, rootDir);
-		return json(text, { ok: false, reason: "vroid_unavailable", note: "Le service VRoid ne répond pas (COZYCLAY_VROID_URL, par défaut http://127.0.0.1:8787) : les personnages restent les figures du Studio. Continue sans video_cast, ou démarre le service et relance." });
+		return json(text, { ok: false, reason: "vroid_unavailable", note: `Le service VRoid ne répond pas ou refuse sa clé (${vroidUrl()} ; COZYCLAY_VROID_URL, ou VROID_MODAL_API_URL et VROID_MODAL_API_KEY, sinon http://127.0.0.1:8787) : les personnages restent les figures du Studio. Continue sans video_cast, ou démarre le service et relance.` });
 	}
 	if (browse?.length) {
 		const catalogue = {};

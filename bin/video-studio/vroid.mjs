@@ -1,9 +1,12 @@
-// The VRoid character service (a local API, COZYCLAY_VROID_URL, default http://127.0.0.1:8787): anime figures built
+// The VRoid character service (COZYCLAY_VROID_URL, else the Modal service VROID_MODAL_API_URL, else the local API
+// http://127.0.0.1:8787; each read from the environment, then from ./.env.local and ./.env): anime figures built
 // from a recipe (gender, height, skin, face, hair, outfit), exported as VRM 1.0 with their face expressions. The video
 // studio's cast (cast.mjs) asks it for one figure per character of the bible. A .vrm comes with 2048 px textures (about
 // 16 MB); shrinkGlb brings each picture to 1024 px with ffmpeg, rewriting the binary chunk and keeping the JSON (the
 // VRM extensions: bones, expressions, springs) as it was, so a project stays light enough to open and save quickly.
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { parseDotEnv } from "../agent/asset-library/env.mjs";
 import { execTimeoutMs } from "./process-guard.mjs";
 
 const DEFAULT_URL = "http://127.0.0.1:8787";
@@ -14,16 +17,42 @@ const JSON_CHUNK = 0x4e4f534a, BIN_CHUNK = 0x004e4942;
 const AVAILABLE_TRIES = 3;
 const PAUSE_MS = 1500;
 
-export const vroidUrl = (env = process.env) => String(env.COZYCLAY_VROID_URL || DEFAULT_URL).replace(/\/+$/, "");
+const REMOTE_WAIT_MS = 90_000; // a Modal service may start cold: its first answer can take a minute
+
+function setting(key, env) {
+	const own = String(env?.[key] ?? "").trim();
+	if (own || env !== process.env) return own;
+	let found = "";
+	for (const file of [".env.local", ".env"]) {
+		if (found || !existsSync(file)) continue;
+		try { found = String(parseDotEnv(readFileSync(file, "utf8"))[key] ?? "").trim(); } catch { /* unreadable: skipped */ }
+	}
+	return found;
+}
+
+const trimUrl = (url) => String(url).replace(/\/+$/, "");
+export const vroidUrl = (env = process.env) => trimUrl(setting("COZYCLAY_VROID_URL", env) || setting("VROID_MODAL_API_URL", env) || DEFAULT_URL);
+
+/** The service's key, sent only to the service it belongs to (VROID_MODAL_API_KEY goes to VROID_MODAL_API_URL only). */
+function vroidKey(env) {
+	const own = setting("COZYCLAY_VROID_API_KEY", env);
+	if (own) return own;
+	const modalUrl = setting("VROID_MODAL_API_URL", env);
+	return modalUrl && trimUrl(modalUrl) === vroidUrl(env) ? setting("VROID_MODAL_API_KEY", env) : "";
+}
+
+const isLocal = (url) => /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/.test(url);
+const authHeaders = (env) => { const key = vroidKey(env); return key ? { authorization: `Bearer ${key}` } : {}; };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const refused = (error) => /ECONNREFUSED/.test(`${error?.cause?.code ?? ""} ${error?.code ?? ""} ${error?.message ?? ""}`);
 
-/** True when the service answers (COZYCLAY_VROID=off: never): up to `tries` asks of 2 s, `pauseMs` apart (a service still starting). */
+/** True when the service answers (COZYCLAY_VROID=off: never): up to `tries` asks of 2 s (90 s for a remote service, which may start cold), `pauseMs` apart. */
 export async function vroidAvailable({ env = process.env, fetchImpl = fetch, tries = AVAILABLE_TRIES, pauseMs = PAUSE_MS } = {}) {
 	if (String(env.COZYCLAY_VROID ?? "").toLowerCase() === "off") return false;
 	for (let attempt = 1; attempt <= tries; attempt += 1) {
 		try {
-			if ((await fetchImpl(`${vroidUrl(env)}/api/schema`, { signal: AbortSignal.timeout(2000) })).ok) return true;
+			const url = vroidUrl(env), wait = isLocal(url) ? 2000 : REMOTE_WAIT_MS;
+			if ((await fetchImpl(`${url}/api/schema`, { headers: authHeaders(env), signal: AbortSignal.timeout(wait) })).ok) return true;
 		} catch { /* not up (yet): asked again below */ }
 		if (attempt < tries) await sleep(pauseMs);
 	}
@@ -40,7 +69,7 @@ async function call(path, { env, fetchImpl, method = "GET", body, timeoutMs = 30
 		let res;
 		try {
 			res = await fetchImpl(`${vroidUrl(env)}${path}`, {
-				method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
+				method, headers: { ...authHeaders(env), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
 			});
 		} catch (error) {
 			if (!again || (method !== "GET" && !refused(error))) throw error;
