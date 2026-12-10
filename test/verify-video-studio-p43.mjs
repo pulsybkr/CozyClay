@@ -132,6 +132,8 @@ for (const surface of ["agent", "mcp"]) {
 	assert.match(manual, /1\.80 m/, `${surface} manual: vertical dressing`);
 	assert.match(manual, /3–5 lived-in details/, `${surface} manual: lived-in details`);
 	assert.match(manual, /3 identical models/, `${surface} manual: anti-repetition`);
+	assert.doesNotMatch(manual, /no void in any shot/i, `${surface} manual: old "no void in any shot" phrasing removed`);
+	assert.match(manual, /close each interior tightly around the played zone/, `${surface} manual: tight closing rule replaces no-void`);
 }
 const skill = readFileSync("plugins/cozyclay/skills/cozyclay-video/SKILL.md", "utf8");
 assert.match(skill, /widest shot/, "SKILL.md: size from widest shot");
