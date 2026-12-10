@@ -101,3 +101,9 @@ Commande : `node tools/bench-memory.mjs --scenario 1ep` (mini-épisode en dossie
 - **Repli RSS hors Linux dans `tools/bench-memory.mjs`** (branche `ps` macOS) : code écrit mais exécuté uniquement sous Linux (PSS).
 - **Effet d'un redéploiement à chaud sur des conteneurs déjà actifs :** lors de nos essais, un conteneur chaud de la révision précédente (`v2`) a brièvement continué à répondre pendant le basculement de `v3`, et la garde `_check_version()` dans le conteneur a bien bloqué l'appel avec `MODAL_VERSION_STALE` jusqu'à utilisation de conteneurs `v3`. Le comportement complet de drainage Modal au-delà de 300 s n'a pas été attendu.
 - **Suite complète CI (`833` tests) :** non exécutée localement (CI PR).
+
+## Erratum (vérification du 2026-12-10)
+
+- Le contrat du pont passé de `--job` à `--action … --spec …` (`0f989e06`) a cassé quatre tests que ce rapport ne mentionne pas : `p7`, `p52`, `verify-video-director-gates` (faux exécutants encore sur `--job`) et `p6` (l'export `mock` partait monter sur Modal, et le manuel citait des noms de fonctions Modal pris pour des outils). Les rapports des lots B et C les ont ensuite qualifiés de « préexistants ». Corrigés dans `11aaa09b` et `c38452b9`.
+- `test/verify-mcp-modal-runtime.mjs` est listé ci-dessus comme non-régression au vert. Il échouait sous Python 3.12 : la fonction `_resolve_dist_dir`, extraite seule de `modal_render.py`, n'avait plus le nom `Mapping`. Corrigé dans `d8d649ed`.
+- Les tests de ce rapport ont été lancés avec `COZYCLAY_RENDER=local`, ce qui masquait ces échecs. Le lanceur `tools/run-tests.mjs` impose désormais ce mode à chaque test, avec un serveur Modal injoignable (`68a73ead`, `05370afb`).
