@@ -118,7 +118,7 @@ export function videoStudioTools({ tool, text }) {
 					fx: z.array(z.record(z.string(), z.unknown())).optional(),
 					acts: z.array(z.record(z.string(), z.unknown())).optional().describe("Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on"),
 					merge: z.boolean().optional().describe("Add to what the episode holds instead of replacing it (plan a long episode act by act)"),
-					overlays: z.array(z.record(z.string(), z.unknown())).optional().describe("On-screen elements cued like edit cues: { type: title|chip|dial|gauge|tag|float|marquee|toast|rings|schematic|screen|paper, at, until?, dur?, position?, ...props } (screen: phone|laptop|monitor|tv|tablet, style?: messaging|video-feed|profile|game-page|search|email; paper: note|letter|card|sign|grade|poster; real brands allowed)"),
+					overlays: z.array(z.record(z.string(), z.unknown())).optional().describe("On-screen elements cued like edit cues: { type: title|chip|dial|gauge|tag|float|marquee|toast|rings|schematic|screen|paper, at, until?, dur?, position?, ...props } (screen: phone|laptop|monitor|tv|tablet, style?: messaging|video-feed|profile|game-page|search|email; paper: note|letter|card|sign|grade|poster; real brands allowed; min reading duration max(1.5, words/3)s)"),
 					transitions: z.array(z.record(z.string(), z.unknown())).optional(),
 					grades: z.array(z.record(z.string(), z.unknown())).optional(),
 					finish: z.union([z.boolean(), z.record(z.string(), z.unknown())]).optional(),

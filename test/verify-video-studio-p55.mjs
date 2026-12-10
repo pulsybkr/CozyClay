@@ -63,8 +63,8 @@ try {
 		alert: "À GAUCHE · TIRE !",
 		items: [{ from: "Lucas", text: "À gauche. Tire !" }, { from: "Noé", text: "Je l’ai eu !", accent: true }],
 	};
-	const [gameFullOv] = resolve([{ type: "screen", at: "f:0", dur: 4, full: true, ...gameProps }]);
-	const [gameInsOv] = resolve([{ type: "screen", at: "f:0", dur: 4, full: false, ...gameProps }]);
+	const [gameFullOv] = resolve([{ type: "screen", at: "f:0", dur: 6, full: true, ...gameProps }]);
+	const [gameInsOv] = resolve([{ type: "screen", at: "f:0", dur: 6, full: false, ...gameProps }]);
 
 	const gameFullPng = await renderSvgPng(frameSvg([gameFullOv], 24, { width: 540, height: 960, fps: 24 }), { width: 540, height: 960 });
 	assert.deepEqual(pngDims(gameFullPng), { width: 540, height: 960 });
@@ -93,8 +93,8 @@ try {
 		device: "phone", view: "lock", clock: "17:42", date: "Mardi 14 octobre",
 		items: [{ from: "Julie", heart: true, time: "17:41", text: "« Est-ce qu’elle est déjà partie ? Je suis dehors. » Mon cœur bat vite." }],
 	};
-	const [jFullOv] = resolve([{ type: "screen", at: "f:0", dur: 4, full: true, ...julieProps }]);
-	const [jInsOv] = resolve([{ type: "screen", at: "f:0", dur: 4, full: false, ...julieProps }]);
+	const [jFullOv] = resolve([{ type: "screen", at: "f:0", dur: 6, full: true, ...julieProps }]);
+	const [jInsOv] = resolve([{ type: "screen", at: "f:0", dur: 6, full: false, ...julieProps }]);
 
 	const jFullPng = await renderSvgPng(frameSvg([jFullOv], 24, { width: 540, height: 960, fps: 24 }), { width: 540, height: 960 });
 	assert.deepEqual(pngDims(jFullPng), { width: 540, height: 960 });
@@ -110,7 +110,7 @@ try {
 	assert.equal(patchStats(jInsRgba, 540, 180, 820, 180, 100).alpha, 0, "Julie insert leaves bottom fifth clear");
 
 	// 3. paper grade ("15 / 20") & sign ("Invite-moi à sortir")
-	const [gradeOv] = resolve([{ type: "paper", at: "f:0", dur: 3, full: true, style: "grade", subject: "Mathématiques", score: "15 / 20", note: "« Peut mieux faire, cœur à l’ouvrage ! »", from: "Lucas" }]);
+	const [gradeOv] = resolve([{ type: "paper", at: "f:0", dur: 4, full: true, style: "grade", subject: "Mathématiques", score: "15 / 20", note: "« Peut mieux faire, cœur à l’ouvrage ! »", from: "Lucas" }]);
 	const [signOv] = resolve([{ type: "paper", at: "f:0", dur: 3, full: true, style: "sign", text: "Invite-moi à sortir" }]);
 
 	const gradePng = await renderSvgPng(frameSvg([gradeOv], 24, { width: 540, height: 960, fps: 24 }), { width: 540, height: 960 });

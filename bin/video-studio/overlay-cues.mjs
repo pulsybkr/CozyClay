@@ -2,7 +2,7 @@
 // { type, at, until?, dur?, props?, position?, ...flat props }. `at` and `until` are the edit cues ("w:12", "mot#2",
 // "s:4.2", "f:96", "S3+4", "+24" after the start); `dur` is seconds. Pure graphics shots (a "schematic" or "title" shot
 // has no 3D clip) get their dark base from the master and their content from the overlays that cue to them.
-import { minReadDurationSec, safeSlice } from "./overlay-brands.mjs";
+import { countReadableWords, minReadDurationSec, READ_WORDS_PER_SEC, safeSlice } from "./overlay-brands.mjs";
 import { POSITION_NAMES } from "./overlay-svg.mjs";
 import { resolveCue } from "./plan.mjs";
 
@@ -64,6 +64,16 @@ export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames,
 		else endFrame = startFrame + Math.round(DEFAULT_SEC[type] * fps);
 		if (endFrame <= startFrame) throw new Error(`overlays[${idx}] (${type}): "until" (frame ${endFrame}) is not after its start (frame ${startFrame}).`);
 		endFrame = Math.min(endFrame, Math.max(startFrame + 1, totalFrames));
+		if (type === "screen" || type === "paper") {
+			const minSec = minReadDurationSec(props);
+			const minFrames = Math.round(minSec * fps);
+			const durFrames = endFrame - startFrame;
+			if (durFrames < minFrames) {
+				const actualSec = (durFrames / fps).toFixed(2);
+				const wordCount = countReadableWords(props);
+				throw new Error(`overlays[${idx}] (${type}): duration ${actualSec}s (${durFrames} frames) is too short to read ${wordCount} words — give at least ${minSec.toFixed(2)}s (${minFrames} frames at ${READ_WORDS_PER_SEC} words/s).`);
+			}
+		}
 		out.push({
 			id: `ov${String(idx + 1).padStart(2, "0")}`, type, cue: String(cue), startFrame, endFrame, durationFrames: endFrame - startFrame,
 			startSec: Number((startFrame / fps).toFixed(3)), endSec: Number((endFrame / fps).toFixed(3)),

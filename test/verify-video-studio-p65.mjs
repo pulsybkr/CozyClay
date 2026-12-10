@@ -76,7 +76,7 @@ const agentManual = videoManual({ surface: "agent" });
 const mcpToolSrc = readFileSync("mcp/video-studio.mjs", "utf8");
 const skillMd = readFileSync("plugins/cozyclay/skills/cozyclay-video/SKILL.md", "utf8");
 for (const [name, text] of [["MCP manual", mcpManual], ["agent manual", agentManual], ["mcp/video-studio.mjs", mcpToolSrc], ["SKILL.md", skillMd]]) {
-	assert.doesNotMatch(text, /no real brands|fictional profil|real brand names.*refused|interfaces fictives/i, `${name} must not forbid real brands or mandate fictional interfaces`);
+	assert.doesNotMatch(text, /no real brands|fictional profil|real brand names[^.;\n]*refused|interfaces fictives/i, `${name} must not forbid real brands or mandate fictional interfaces`);
 	assert.match(text, /messaging\|video-feed\|profile\|game-page\|search\|email|messaging.*video-feed.*profile.*game-page.*search.*email/i, `${name} must document recognizable screen styles`);
 }
 

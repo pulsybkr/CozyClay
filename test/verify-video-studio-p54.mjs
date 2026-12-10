@@ -61,13 +61,13 @@ const resolve = (entries, extra = {}) => resolveOverlays(entries, words, { ...ba
 
 // 4. Reading-time floor & graphic segment spanning
 {
-	const julieText = "Est-ce qu’elle est déjà partie ? Je suis dehors !"; // 49 chars
+	const julieText = "Est-ce qu’elle est déjà partie ? Je suis dehors !"; // 49 chars, 8 words
 	assert.equal(countReadableChars({ text: julieText }), 49);
-	assert.ok(minReadDurationSec({ text: julieText }) >= 3.85 && minReadDurationSec({ text: julieText }) <= 3.9, `49 chars -> ~3.87s (got ${minReadDurationSec({ text: julieText })})`);
+	assert.equal(minReadDurationSec({ text: julieText }), 2.67, `8 words -> 2.67s at 3 words/s (got ${minReadDurationSec({ text: julieText })})`);
 	assert.equal(minReadDurationSec({ text: "OK" }), 1.5, "short text hits 1.5s floor");
 
 	const [julieOv] = resolve([{ type: "screen", at: "S24", device: "phone", view: "lock", clock: "17:42", items: [{ from: "Julie", heart: true, text: "Est-ce qu’elle est déjà partie ? Je suis dehors." }] }]);
-	assert.ok(julieOv.endSec - julieOv.startSec >= 3.8, `Julie message duration should be >= 3.8s (got ${julieOv.endSec - julieOv.startSec})`);
+	assert.ok(julieOv.endSec - julieOv.startSec >= 2.95, `Julie message duration should be >= 3.0s (got ${julieOv.endSec - julieOv.startSec})`);
 
 	assert.equal(isGraphicKind("screen"), true);
 	assert.equal(isGraphicKind("page"), true);
@@ -107,7 +107,7 @@ const resolve = (entries, extra = {}) => resolveOverlays(entries, words, { ...ba
 			{ device: "tablet", orientation: "landscape", view: "doc", title: "Formulaire", text: "Contact d’urgence : Maman" },
 		];
 		for (const sc of screenCases) {
-			const [ov] = resolve([{ type: "screen", at: "f:0", dur: 3, ...sc }]);
+			const [ov] = resolve([{ type: "screen", at: "f:0", dur: 6, ...sc }]);
 			const desc = describeFrame([ov], 20, { fps: 24 });
 			assert.equal(desc.length, 1);
 			assert.equal(desc[0].state.device, sc.device);
@@ -151,7 +151,7 @@ const resolve = (entries, extra = {}) => resolveOverlays(entries, words, { ...ba
 			{ style: "grade", subject: "Mathématiques", score: "15 / 20", note: "« Peut mieux faire ! »", from: "Lucas" },
 			{ style: "poster", header: "SÉLECTIONS", title: "Équipe de cheerleading", lines: ["Gymnase nord", "Vendredi 17h"], date: "OUVERT À TOUS" },
 		]) {
-			const [ov] = resolve([{ type: "paper", at: "f:0", dur: 3, ...pCase }]);
+			const [ov] = resolve([{ type: "paper", at: "f:0", dur: 5, ...pCase }]);
 			const svg = frameSvg([ov], 20, { width: 1080, height: 1920, fps: 24 });
 			assert.ok(svg.includes("<foreignObject"), `paper/${pCase.style} uses <foreignObject>`);
 			const surf = paperSurfaceSvg(pCase, { width: 880, height: 1140 });

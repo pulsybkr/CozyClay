@@ -1,5 +1,8 @@
-// Code-point safe text slicing, reading-time floor, and crisp SVG heart for 2D screens & papers.
+// Code-point safe text slicing, reading-time floor (3 words/s), and crisp SVG heart for 2D screens & papers.
 // Pure functions only (no I/O, no randomness).
+
+export const READ_WORDS_PER_SEC = 3;
+export const MIN_READ_FLOOR_SEC = 1.5;
 
 /** Code-point safe string truncation: never splits UTF-16 surrogate pairs (emojis, astral glyphs). */
 export function safeSlice(str, maxCp = 240) {
@@ -16,14 +19,12 @@ const READABLE_KEYS = new Set([
 	"teamA", "teamB", "channel", "map", "query", "cta", "price", "handle", "tag",
 ]);
 
-/** Counts readable code points across the visible text fields of a screen or paper overlay. */
-export function countReadableChars(props) {
-	if (!props || typeof props !== "object") return 0;
-	let total = 0;
+function visitReadableStrings(props, fn) {
+	if (!props || typeof props !== "object") return;
 	const addStr = (v) => {
 		if (typeof v !== "string") return;
 		const trimmed = v.trim();
-		if (trimmed) total += Array.from(trimmed).length;
+		if (trimmed) fn(trimmed);
 	};
 	for (const [key, val] of Object.entries(props)) {
 		if (READABLE_KEYS.has(key)) addStr(val);
@@ -40,12 +41,30 @@ export function countReadableChars(props) {
 			}
 		}
 	}
+}
+
+/** Counts readable code points across the visible text fields of a screen or paper overlay. */
+export function countReadableChars(props) {
+	let total = 0;
+	visitReadableStrings(props, (s) => { total += Array.from(s).length; });
 	return total;
 }
 
-/** Minimum reading duration in seconds: max(1.5, 0.6 + readableChars / 15). */
+const WORD_TOKEN_RE = /\d+(?:\s+\d{3})+|[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+
+/** Counts readable words across the visible text fields of a screen or paper overlay. */
+export function countReadableWords(props) {
+	let total = 0;
+	visitReadableStrings(props, (s) => {
+		const m = s.match(WORD_TOKEN_RE);
+		if (m) total += m.length;
+	});
+	return total;
+}
+
+/** Minimum reading duration in seconds: max(1.5, readableWords / 3). */
 export function minReadDurationSec(props) {
-	return Number(Math.max(1.5, 0.6 + countReadableChars(props) / 15).toFixed(2));
+	return Number(Math.max(MIN_READ_FLOOR_SEC, countReadableWords(props) / READ_WORDS_PER_SEC).toFixed(2));
 }
 
 /** Crisp inline SVG red heart (usable inside SVG or HTML foreignObject). */
