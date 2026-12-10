@@ -33,8 +33,11 @@ Pulsy fait en général des épisodes différents en même temps.
 - Chaque déploiement porte une version (commit git ou version du runtime MCP).
 
 **Le déploiement.**
-- Le serveur MCP compare la version déployée et la sienne.
-- Si elles diffèrent, il redéploie, ou il le signale (à trancher, voir la section 5).
+- **Jamais automatique** (décision de Pulsy, 2026-12-10). Un script le lance ou le relance à la main : `node tools/modal-deploy.mjs`.
+  - Il construit et déploie l'application `cozyclay`, puis affiche la version déployée et la durée.
+  - Option `--check` : dit seulement si la version déployée est à jour, sans rien déployer.
+- La version est une empreinte des fichiers réellement envoyés (`dist/`, code de rendu, `modal_app.py`, `src/lowvis/`, polices), pas le commit git. Un pull de notes ne la change donc pas.
+- Avant chaque appel, le serveur MCP compare les deux empreintes. Si elles diffèrent, l'appel s'arrête avec un message clair : « version Modal périmée, lance `node tools/modal-deploy.mjs` ». Jamais de redéploiement silencieux, jamais de retour silencieux en local.
 - Les appels en cours finissent sur l'ancienne version, puis les suivants passent sur la nouvelle.
 
 **L'appel.**
@@ -42,7 +45,7 @@ Pulsy fait en général des épisodes différents en même temps.
 - Comme aujourd'hui, l'appel passe par un petit pont Python. Le SDK JavaScript de Modal (paquet npm `modal`) est une option, mais il ajoute une dépendance.
 
 **Machines gardées chaudes, puis éteintes toutes seules.**
-- `scaledown_window` : 5 à 10 min après le dernier appel, la machine s'éteint.
+- `scaledown_window` : 5 min après le dernier appel, la machine s'éteint (décision de Pulsy).
 - `min_containers=0` : rien ne tourne ni n'est facturé sans activité.
 - `max_containers` : plafond de coût.
 - Modal facture à la seconde de machine allumée, fenêtre d'attente comprise.
@@ -87,10 +90,14 @@ Pulsy fait en général des épisodes différents en même temps.
 4. `master` sur Modal. Palier P3.
 5. Délais maximaux et nettoyage des processus. Palier P1.
 
-## 5. À trancher par Pulsy
-- Redéploiement : automatique quand la version change, ou seulement un message qui le demande.
-- Durée de la fenêtre chaude : 5 ou 10 min.
-- Plafond de machines (`max_containers`) par fonction.
+## 5. Décisions de Pulsy (2026-12-10)
+- Redéploiement : à la main, par le script `tools/modal-deploy.mjs`, jamais automatique. Version périmée : message clair qui donne la commande.
+- Fenêtre chaude : 5 min.
+- Plafond de machines par défaut : `stills` 3, `render_share` 3, `animate` 4, `master` 2.
+- Tailles réglables sans redéployer :
+  - type de GPU, CPU et mémoire par appel avec `with_options`, via `COZYCLAY_MODAL_GPU` (existe déjà), `COZYCLAY_MODAL_CPU` et `COZYCLAY_MODAL_MEMORY` ;
+  - plafond et fenêtre chaude en direct avec `update_autoscaler`, par une sous-commande du script (`node tools/modal-deploy.mjs --scale <fonction> --max N --window S`).
+  - Attention : chaque variante de taille a son propre groupe de machines (pas de machine chaude partagée), et un redéploiement remet les valeurs du code.
 
 ## 6. Prompt pour l'agent de code
 
@@ -101,7 +108,7 @@ Lis d'abord :
 - docs/notes/plan-modal-parallelisme-2026-12-10.md (plan à exécuter, sections 2 à 4) ;
 - docs/notes/audit-parallelisme-memoire-2026-12-10.md (fichier:ligne des problèmes).
 
-Décisions déjà prises : redéploiement = [automatique / message] ; fenêtre chaude = [5 / 10] min ; plafond = [N] machines par fonction.
+Décisions déjà prises : section 5 du plan (redéploiement à la main par tools/modal-deploy.mjs, fenêtre chaude 5 min, plafonds stills 3, render_share 3, animate 4, master 2, tailles réglables sans redéployer).
 
 Code dans cet ordre, un commit par étape :
 1. Rangement par slug :
