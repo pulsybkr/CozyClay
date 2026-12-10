@@ -1,7 +1,7 @@
 // The episode journal: one JSON line per event in episodes/<slug>/log/journal.jsonl, appended, never rewritten, so an
 // episode can be audited afterwards (what was done, the decisions, how long each part took, where an agent struggled).
 // Every surface writes the same line shape:
-//   { at, surface: "mcp" | "studio" | "director", actor, kind, ...fields }
+//   { at, surface: "mcp" | "studio" | "director" | "cli", actor, kind, ...fields }
 //   session { client?, model? } · tool { name, args, ms, ok, error?, result? } · phase { tool, name, ms, clip? }
 //   step { id, fix, ms, issues, noted } · message { role: "instruction" | "answer", step?, text }
 //   note { decision, why?, about? } · save { changes }
@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { episodePaths } from "./episode.mjs";
 
-const SURFACES = new Set(["mcp", "studio", "director"]);
+const SURFACES = new Set(["mcp", "studio", "director", "cli"]);
 const KINDS = new Set(["session", "tool", "phase", "step", "message", "note", "save"]);
 const LINE_BYTES = 8 * 1024;
 const FILE_BYTES = 20 * 1024 * 1024;
@@ -119,7 +119,7 @@ function boundedLine(base, fields, maxLine) {
 
 /**
  * Append one event to the episode's journal. Returns the line written (parsed back), or null when nothing was written.
- * @param {{ rootDir?: string, slug: string, surface: "mcp"|"studio"|"director", actor?: string|null, kind: string,
+ * @param {{ rootDir?: string, slug: string, surface: "mcp"|"studio"|"director"|"cli", actor?: string|null, kind: string,
  *   now?: () => number, maxBytes?: number, maxLine?: number, [field: string]: unknown }} event
  */
 export function logEvent({ rootDir, slug, surface, actor = null, kind, now = Date.now, maxBytes = FILE_BYTES, maxLine = LINE_BYTES, ...fields }) {

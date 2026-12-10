@@ -115,8 +115,9 @@ const registerTool = ({ name, title, description, inputSchema, annotations, live
 	registeredTools += 1;
 	if (!annotations) throw new Error(`Missing explicit safety annotations for ${name}.`);
 	if (!live) {
-		toolRuntime.set(name, { inputSchema, run: handler });
-		return server.registerTool(name, { title, description, inputSchema, annotations }, mcpJournal.wrap(name, handler));
+		const wrapped = mcpJournal.wrap(name, handler);
+		toolRuntime.set(name, { inputSchema, run: wrapped });
+		return server.registerTool(name, { title, description, inputSchema, annotations }, wrapped);
 	}
 	const run = async (args) => {
 		const workspaceHandle = args.workspace_handle;
@@ -128,7 +129,8 @@ const registerTool = ({ name, title, description, inputSchema, annotations, live
 			liveHub.observeExecution(name, resolvedHandle, () => liveWorkspace.run(resolvedHandle, () => handler(args))),
 		);
 	};
-	toolRuntime.set(name, { inputSchema, run });
+	const wrapped = mcpJournal.wrap(name, run);
+	toolRuntime.set(name, { inputSchema, run: wrapped });
 	return server.registerTool(
 		name,
 		{
@@ -142,7 +144,7 @@ const registerTool = ({ name, title, description, inputSchema, annotations, live
 				workspace_handle: z.string().optional().describe("live workspace handle from live_status; required when multiple editors are connected"),
 			},
 		},
-		mcpJournal.wrap(name, run),
+		wrapped,
 	);
 };
 

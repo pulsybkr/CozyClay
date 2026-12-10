@@ -8,6 +8,7 @@ import { episodePaths } from "./episode.mjs";
 import { readJournal } from "./journal.mjs";
 
 const LONG_GAP_MS = 5 * 60_000; // a pause of 5 min or more between two events is listed
+const FINISH_TOOLS = new Set(["video_render_clips", "video_subtitles", "video_master", "video_journal", "video_note", "video_export_mp4"]);
 
 const minutes = (ms) => Math.round(ms / 6000) / 10;
 
@@ -49,10 +50,19 @@ export function episodeTiming(events) {
 		const prev = timed[i - 1], end = prev.t + (prev.kind === "tool" ? Number(prev.ms) || 0 : 0), gap = timed[i].t - Math.max(prev.t, end);
 		if (gap >= LONG_GAP_MS) gaps.push({ after: prev.name ?? prev.kind, before: timed[i].name ?? timed[i].kind, at: prev.at, minutes: minutes(gap) });
 	}
+	const hasBuild = timed.some((e) => (e.kind === "tool" && !FINISH_TOOLS.has(e.name)) || e.kind === "step" || e.kind === "save");
+	const incomplete = !hasBuild;
+	const warning = incomplete
+		? (tools.length === 0
+			? "Journal sans construction : aucun appel d'outil enregistré (seulement des phases ou notes ; l'épisode a probablement été construit par une autre voie ou avant l'activation du journal)."
+			: "Journal sans construction : seuls des appels de rendu/master sont présents (la construction de l'épisode manque au journal).")
+		: null;
 	return {
 		startedAt: timed[0].at, endedAt: timed.at(-1).at,
 		totalMinutes: minutes(spanMs), toolMinutes: minutes(toolMs), toolShare: spanMs ? Math.round((100 * toolMs) / spanMs) : 0,
 		calls: tools.length, failures: tools.filter((e) => e.ok === false).length,
+		incomplete,
+		...(warning ? { warning } : {}),
 		surfaces: [...new Set(timed.map((e) => [e.surface, e.actor].filter(Boolean).join("/")).filter(Boolean))],
 		tools: Object.entries(byTool).sort((a, b) => b[1].ms - a[1].ms).map(([name, r]) => ({ name, calls: r.calls, minutes: minutes(r.ms), failures: r.failures, errors: r.errors })),
 		longPauses: gaps.sort((a, b) => b.minutes - a.minutes).slice(0, 8),
@@ -61,11 +71,18 @@ export function episodeTiming(events) {
 
 /** The summary as French markdown. */
 export function timingMarkdown(slug, s) {
-	const lines = [`# Minutage — ${slug}`, "",
-		`- Du ${s.startedAt} au ${s.endedAt} : **${s.totalMinutes} min** au total, dont **${s.toolMinutes} min dans les outils (${s.toolShare} %)** ; le reste est le temps entre les appels (réflexion de l'agent, attentes).`,
-		`- ${s.calls} appels d'outils, **${s.failures} en échec**. Voies : ${s.surfaces.join(", ") || "—"}.`, "",
-		"| Outil | Appels | Minutes | Échecs |", "|---|---:|---:|---:|",
-		...s.tools.map((t) => `| ${t.name} | ${t.calls} | ${t.minutes} | ${t.failures || ""} |`)];
+	const lines = [`# Minutage — ${slug}`, ""];
+	if (s.incomplete) {
+		lines.push(`> **Attention** — ${s.warning ?? "Journal sans construction."}`, "");
+	}
+	lines.push(`- Du ${s.startedAt} au ${s.endedAt} : **${s.totalMinutes} min** au total, dont **${s.toolMinutes} min dans les outils (${s.toolShare} %)** ; le reste est le temps entre les appels (réflexion de l'agent, attentes).`);
+	if (s.incomplete && s.calls === 0) {
+		lines.push(`- Journal sans construction (phases/notes uniquement, sans appel d'outil enregistré). Voies : ${s.surfaces.join(", ") || "—"}.`);
+	} else {
+		lines.push(`- ${s.calls} appels d'outils, **${s.failures} en échec**. Voies : ${s.surfaces.join(", ") || "—"}.`, "",
+			"| Outil | Appels | Minutes | Échecs |", "|---|---:|---:|---:|",
+			...s.tools.map((t) => `| ${t.name} | ${t.calls} | ${t.minutes} | ${t.failures || ""} |`));
+	}
 	const failed = s.tools.filter((t) => t.failures);
 	if (failed.length) lines.push("", "## Échecs", ...failed.flatMap((t) => [`- **${t.name}** (${t.failures}) :`, ...t.errors.map((e) => `  - ${e}`)]));
 	if (s.longPauses.length) lines.push("", "## Longues pauses (≥ 5 min)", ...s.longPauses.map((g) => `- ${g.minutes} min après ${g.after} (${g.at}), avant ${g.before}`));
@@ -81,12 +98,12 @@ export function writeEpisodeTiming({ slug, rootDir } = {}) {
 	const json = join(paths.outDir, "timing.json"), md = join(paths.outDir, "timing.md");
 	writeFileSync(json, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
 	writeFileSync(md, timingMarkdown(paths.slug, summary), "utf8");
-	return { file: md, totalMinutes: summary.totalMinutes, toolMinutes: summary.toolMinutes, failures: summary.failures };
+	return { file: md, totalMinutes: summary.totalMinutes, toolMinutes: summary.toolMinutes, failures: summary.failures, incomplete: summary.incomplete, ...(summary.warning ? { warning: summary.warning } : {}) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 	const slug = process.argv[2];
 	if (!slug) { console.error("usage: node bin/video-studio/timing.mjs <slug>"); process.exit(1); }
 	const out = writeEpisodeTiming({ slug });
-	console.log(out ? `${out.file} : ${out.totalMinutes} min, ${out.toolMinutes} min d'outils, ${out.failures} échecs` : "pas de journal pour cet épisode");
+	console.log(out ? `${out.file} : ${out.totalMinutes} min, ${out.toolMinutes} min d'outils, ${out.failures} échecs${out.incomplete ? ` (${out.warning})` : ""}` : "pas de journal pour cet épisode");
 }

@@ -14,6 +14,15 @@ import { runEpisodeMixcheck } from "./mixcheck.mjs";
 import { renderEpisodeClips } from "./render-clips.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { masterEpisode } from "./master.mjs";
+import { logEvent, summarizeResult, timed } from "./journal.mjs";
+
+const CLI_TOOLS = {
+	create: "video_create_episode", voice: "video_voice", plan: "video_plan", sync: "video_sync_scene",
+	stills: "video_stills", board: "video_storyboard", "motion-scene": "video_shot_scene",
+	animate: "video_animate_shot", motiongrid: "video_motion_grid", sfx: "video_sfx",
+	mixcheck: "video_mixcheck", render: "video_render_clips", subtitles: "video_subtitles", master: "video_master",
+};
+const CLI_JOURNAL = { surface: "cli" };
 
 function parseFlags(argv) {
 	const positional = [];
@@ -36,6 +45,19 @@ function parseFlags(argv) {
 export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}) {
 	const { positional, flags } = parseFlags(argv);
 	const cmd = positional[0] || "help";
+	const toolName = CLI_TOOLS[cmd];
+	const run = () => dispatchVideoCli(cmd, positional, flags, rootDir);
+	if (!toolName) return run();
+	const slug = positional[1] || flags.slug || null;
+	const args = { ...(slug ? { slug } : {}), ...flags };
+	if (slug) return timed({ rootDir, slug, surface: "cli", actor: "cli", name: toolName, args }, run);
+	const start = Date.now();
+	const res = await run();
+	if (res?.slug) logEvent({ rootDir, slug: res.slug, surface: "cli", actor: "cli", kind: "tool", name: toolName, args, ms: Date.now() - start, ok: res.ok !== false, result: summarizeResult(res) });
+	return res;
+}
+
+async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 
 	if (cmd === "list") {
 		return { ok: true, episodes: listEpisodes({ rootDir }) };
@@ -176,7 +198,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 	if (cmd === "render") {
 		const slug = positional[1] || flags.slug;
 		const shots = flags.shots ? String(flags.shots).split(",").map((s) => s.trim()).filter(Boolean) : null;
-		return renderEpisodeClips({ slug, rootDir, shots, scale: flags.scale ? Number(flags.scale) : 1.0, resolution: flags.resolution || null, force: flags.force === true, mock: flags.mock === true, studioUrl: flags["studio-url"] || null });
+		return renderEpisodeClips({ slug, rootDir, shots, scale: flags.scale ? Number(flags.scale) : 1.0, resolution: flags.resolution || null, force: flags.force === true, mock: flags.mock === true, studioUrl: flags["studio-url"] || null, journal: CLI_JOURNAL });
 	}
 
 	if (cmd === "subtitles") {
@@ -186,7 +208,7 @@ export async function runVideoCli(argv = process.argv.slice(2), { rootDir } = {}
 
 	if (cmd === "master") {
 		const slug = positional[1] || flags.slug;
-		return masterEpisode({ slug, rootDir, subtitles: flags["no-subtitles"] !== true, targetLufs: flags.lufs ? Number(flags.lufs) : -14 });
+		return masterEpisode({ slug, rootDir, subtitles: flags["no-subtitles"] !== true, targetLufs: flags.lufs ? Number(flags.lufs) : -14, journal: CLI_JOURNAL });
 	}
 
 	if (cmd === "status") {

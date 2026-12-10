@@ -10,39 +10,63 @@
 // nothing is written. One MCP connection is one process (stdio, or one stdio child per HTTP session), so the state below
 // is the connection's.
 import { z } from "zod";
-import { journalFile, logEvent, timed } from "../bin/video-studio/journal.mjs";
+import { journalFile, logEvent, summarizeResult, timed } from "../bin/video-studio/journal.mjs";
 import { writeJournalReport } from "../bin/video-studio/journal-report.mjs";
 
 /** video_note's call is its note event: no tool line on top of it. */
 const NOT_TIMED = new Set(["video_note"]);
 
-/** A journal for one MCP connection: the client's name (actor), the last named episode, the episodes already opened. */
-export function createJournalHook({ now = Date.now } = {}) {
+const slugFromResult = (result) => {
+	try {
+		const raw = Array.isArray(result?.content) ? result.content.find((p) => p?.type === "text")?.text : null;
+		const parsed = typeof raw === "string" ? JSON.parse(raw) : (result && typeof result === "object" ? result : null);
+		return typeof parsed?.slug === "string" && parsed.slug ? parsed.slug : null;
+	} catch { return null; }
+};
+
+/** A journal for one MCP or live-controller connection: client/actor, last named episode, opened episodes. */
+export function createJournalHook({ now = Date.now, surface = "mcp", actor = null } = {}) {
 	let client = null, last = null;
 	const opened = new Set();
 	const session = (target, at) => {
 		const key = `${target.rootDir ?? ""}\u0000${target.slug}`;
 		if (opened.has(key)) return;
-		const label = client ? [client.name, client.version].filter(Boolean).join(" ") : undefined;
-		if (logEvent({ rootDir: target.rootDir, slug: target.slug, surface: "mcp", actor: hook.actor, kind: "session", client: label, now: () => at })) opened.add(key);
+		const label = client ? [client.name, client.version].filter(Boolean).join(" ") : (actor ?? undefined);
+		if (logEvent({ rootDir: target.rootDir, slug: target.slug, surface, actor: hook.actor, kind: "session", client: label, now: () => at })) opened.add(key);
 	};
 	const hook = {
 		now,
-		get actor() { return typeof client?.name === "string" ? client.name : null; },
+		get actor() { return typeof client?.name === "string" ? client.name : actor; },
 		/** InitializeRequest's clientInfo ({ name, version }). */
 		setClient(info) { client = info && typeof info === "object" ? { name: String(info.name ?? ""), version: String(info.version ?? "") } : null; },
 		/** The handler, journaled: same arguments, same answer, same thrown error. */
 		wrap(name, handler) {
 			return async (...params) => {
 				const args = params[0];
-				const named = typeof args?.slug === "string" ? { slug: args.slug, rootDir: typeof args.rootDir === "string" ? args.rootDir : undefined } : null;
+				const rootDir = typeof args?.rootDir === "string" ? args.rootDir : undefined;
+				const named = typeof args?.slug === "string" && args.slug ? { slug: args.slug, rootDir } : null;
 				const target = named ?? (last ? { ...last, inferred: true } : null);
-				if (!target) return handler(...params);
 				const start = +hook.now();
+				if (!target) {
+					const result = await handler(...params);
+					const foundSlug = slugFromResult(result);
+					if (foundSlug) {
+						const inferred = { slug: foundSlug, rootDir };
+						if (journalFile(inferred)) {
+							last = inferred;
+							session(inferred, start);
+							if (!NOT_TIMED.has(name)) {
+								const { ok, error, ...summary } = summarizeResult(result);
+								logEvent({ ...inferred, surface, actor: hook.actor, now: hook.now, kind: "tool", name, args, ms: Math.max(0, +hook.now() - start), ok, error, result: summary });
+							}
+						}
+					}
+					return result;
+				}
 				session(target, start);
 				try {
 					if (NOT_TIMED.has(name)) return await handler(...params);
-					return await timed({ ...target, surface: "mcp", actor: hook.actor, name, args, now: hook.now }, () => handler(...params));
+					return await timed({ ...target, surface, actor: hook.actor, name, args, now: hook.now }, () => handler(...params));
 				} finally {
 					if (named && journalFile(named)) last = named;
 					session(target, start);
@@ -92,7 +116,7 @@ export function videoJournalTools({ tool, text }) {
 			{
 				title: "Episode journal report",
 				description:
-					"Écrit episodes/<slug>/out/journal.md à partir du journal de l'épisode : résumé des temps (par surface, acteur, outil, étape), où l'agent a eu du mal " +
+					"Écrit episodes/<slug>/out/journal.md à partir du journal de l'épisode (alimenté par toutes les voies : MCP, contrôleur live, Studio, CLI) : résumé des temps (par surface, acteur, outil, étape), où l'agent a eu du mal " +
 					"(étapes reprises, outils en échec, boucles, appels longs, temps morts), décisions, chronologie. Rend les totaux et la section « où l'agent a eu du mal ». À appeler en fin d'épisode.",
 				inputSchema: { slug: z.string().min(1).max(64), rootDir: z.string().optional() },
 			},

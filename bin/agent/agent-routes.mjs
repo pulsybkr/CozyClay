@@ -186,10 +186,10 @@ const liveHubOwner = () => process.env.COZYCLAY_LIVE_OWNER
  * whose ensure() installs the staged runtime (bin/mcp-runtime.mjs) once per
  * version and the modules are imported from that root instead (#576). */
 async function liveToolsModules(mcpRuntime) {
-	if (!mcpRuntime) return Promise.all([import("../../mcp/tool-handlers.mjs"), import("../../mcp/live-hub.mjs")]);
+	if (!mcpRuntime) return Promise.all([import("../../mcp/tool-handlers.mjs"), import("../../mcp/live-hub.mjs"), import("../../mcp/journal-hook.mjs")]);
 	const root = await mcpRuntime.ensure();
 	const staged = (file) => pathToFileURL(join(root, "mcp", file)).href;
-	return Promise.all([import(staged("tool-handlers.mjs")), import(staged("live-hub.mjs"))]);
+	return Promise.all([import(staged("tool-handlers.mjs")), import(staged("live-hub.mjs")), import(staged("journal-hook.mjs"))]);
 }
 // Video Studio agent bridges depend on `three` through bin/video-studio/* and src/*: in a packaged
 // install they load from the staged MCP runtime (bin/mcp-runtime.mjs copies bin/ and src/ there).
@@ -198,7 +198,7 @@ const stagedAgentModule = async (mcpRuntime, file) => import(mcpRuntime ? pathTo
 /** Start the optional registry/live dependencies without making signed-out
  * startup depend on an MCP dependency install. Failures remain visible on use. */
 function liveToolsRuntime(mcpRuntime) {
-	return liveToolsModules(mcpRuntime).then(async ([registry, { startLiveHub }]) => {
+	return liveToolsModules(mcpRuntime).then(async ([registry, { startLiveHub }, { createJournalHook }]) => {
 		const owner = liveHubOwner();
 		const token = randomBytes(32).toString("hex");
 		const livePort = liveHubPort();
@@ -219,10 +219,11 @@ function liveToolsRuntime(mcpRuntime) {
 		if (liveHub) {
 			// A controller runs the same per-workspace wrapper the panel's own tools
 			// run, so registry state stays serialized across both surfaces.
+			const liveJournal = createJournalHook({ surface: "studio", actor: "cclay-live" });
 			liveHub.serveTool = (name, args, workspaceHandle) => {
 				const tool = handlers.find((entry) => entry.name === name);
 				if (!tool) throw Object.assign(new Error(`Unknown live tool "${name}".`), { code: "UNKNOWN_TOOL" });
-				return tool.handler(args ?? {}, { workspaceHandle });
+				return liveJournal.wrap(name, (a) => tool.handler(a, { workspaceHandle }))(args ?? {});
 			};
 			publishLiveEndpoint({ port: liveHub.port, token, owner });
 			liveHub.server?.once("close", () => removeLiveEndpoint(liveHub.port));

@@ -16,9 +16,15 @@ import { masterEpisode } from "../video-studio/master.mjs";
 import { episodeMarkOf, markProjectText, writeProjectSafely } from "./video-studio-live-bridge.mjs";
 import { handleDirectorRoute } from "./video-director-routes.mjs";
 import { journalSave, noteStudioEpisode } from "./video-journal.mjs";
+import { logEvent, timed } from "../video-studio/journal.mjs";
 
-// The Studio's own runs (the Video panel): their render and master phases are the Studio's in the episode journal.
+// The Studio's own runs (the Video panel): their tool calls and phases are the Studio's in the episode journal.
 const STUDIO = { surface: "studio" };
+const ROUTE_TOOLS = {
+	voice: "video_voice", plan: "video_plan", sync: "video_sync_scene", stills: "video_stills",
+	board: "video_storyboard", sfx: "video_sfx", mixcheck: "video_mixcheck", render: "video_render_clips",
+	subtitles: "video_subtitles", master: "video_master", export_mp4: "video_export_mp4",
+};
 const json = (res, status, value) => {
 	res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
 	res.end(JSON.stringify(value));
@@ -118,6 +124,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 		}
 
 		if (path === "/agent/video/episodes" && req.method === "POST") {
+			const start = Date.now();
 			const body = JSON.parse((await readTextBody(req, 512 * 1024)) || "{}");
 			const videoId = body.videoId ? String(body.videoId).trim() : null;
 			let title = String(body.title || "").trim();
@@ -141,6 +148,7 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 				json(res, 409, { ok: false, code: error.code, error: error.message });
 				return true;
 			}
+			logEvent({ rootDir, slug: created.episode.slug, surface: "studio", actor: "webui", kind: "tool", name: "video_create_episode", args: { slug: created.episode.slug, videoId, aspect: created.episode.aspect, lang: created.episode.lang }, ms: Date.now() - start, ok: true, result: {} });
 			json(res, 201, episodeDetail(created.episode.slug, rootDir));
 			return true;
 		}
@@ -185,29 +193,27 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 		if (sub === "run" && req.method === "POST") {
 			const body = JSON.parse((await readTextBody(req, 512 * 1024)) || "{}");
 			const step = String(body.step || "");
-			let result;
-			if (step === "voice") result = await generateEpisodeVoice({ slug, rootDir, voice: body.voice ?? null, tempo: body.tempo ?? null, force: body.force === true, mock: body.mock === true });
-			else if (step === "plan") result = planEpisode({ slug, rootDir }).timeline;
-			else if (step === "sync") {
-				result = syncEpisodeScene({ slug, rootDir, resetCameras: body.resetCameras === true });
-				emitVideoStudioEvent({ type: "project.updated", slug, sceneId: result.sets?.[0]?.sceneId ?? null, step: "sync" });
-			}
-			else if (step === "stills") result = await renderEpisodeStills({ slug, rootDir, scale: body.scale ?? 0.5, force: body.force === true, mock: body.mock === true });
-			else if (step === "board") result = buildEpisodeStoryboard({ slug, rootDir, mode: body.mode === "shots" ? "shots" : "segments" });
-			else if (step === "sfx") result = await buildEpisodeSfx({ slug, rootDir, dry: body.dry === true, mock: body.mock === true });
-			else if (step === "mixcheck") result = runEpisodeMixcheck({ slug, rootDir, marginDb: body.marginDb ?? 3.0 });
-			else if (step === "render") result = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, journal: STUDIO });
-			else if (step === "subtitles") result = buildEpisodeSubtitles({ slug, rootDir });
-			else if (step === "master") result = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
-			else if (step === "export_mp4") {
+			if (!Object.hasOwn(ROUTE_TOOLS, step)) { json(res, 400, { error: `Unknown step "${step}".` }); return true; }
+			const result = await timed({ rootDir, slug, surface: "studio", actor: "webui", name: ROUTE_TOOLS[step], args: { slug, ...body } }, async () => {
+				if (step === "voice") return generateEpisodeVoice({ slug, rootDir, voice: body.voice ?? null, tempo: body.tempo ?? null, force: body.force === true, mock: body.mock === true });
+				if (step === "plan") return planEpisode({ slug, rootDir }).timeline;
+				if (step === "sync") {
+					const synced = syncEpisodeScene({ slug, rootDir, resetCameras: body.resetCameras === true });
+					emitVideoStudioEvent({ type: "project.updated", slug, sceneId: synced.sets?.[0]?.sceneId ?? null, step: "sync" });
+					return synced;
+				}
+				if (step === "stills") return renderEpisodeStills({ slug, rootDir, scale: body.scale ?? 0.5, force: body.force === true, mock: body.mock === true });
+				if (step === "board") return buildEpisodeStoryboard({ slug, rootDir, mode: body.mode === "shots" ? "shots" : "segments" });
+				if (step === "sfx") return buildEpisodeSfx({ slug, rootDir, dry: body.dry === true, mock: body.mock === true });
+				if (step === "mixcheck") return runEpisodeMixcheck({ slug, rootDir, marginDb: body.marginDb ?? 3.0 });
+				if (step === "render") return renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, journal: STUDIO });
+				if (step === "subtitles") return buildEpisodeSubtitles({ slug, rootDir });
+				if (step === "master") return masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
 				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, journal: STUDIO });
 				const subs = existsSync(episodePaths(slug, { rootDir }).wordsFile) ? buildEpisodeSubtitles({ slug, rootDir }) : null;
 				const mastered = masterEpisode({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
-				result = { ok: true, clips: clips.clips.length, renderedClips: clips.rendered, subtitles: Boolean(subs), ...mastered };
-			} else {
-				json(res, 400, { error: `Unknown step "${step}".` });
-				return true;
-			}
+				return { ok: true, clips: clips.clips.length, renderedClips: clips.rendered, subtitles: Boolean(subs), ...mastered };
+			});
 			json(res, 200, { ok: true, step, result, status: episodeDetail(slug, rootDir) });
 			return true;
 		}
