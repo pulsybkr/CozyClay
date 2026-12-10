@@ -159,7 +159,8 @@ export function gate(step, facts, sentAt) {
 	if (!step.set) return [];
 	const view = setView(facts, step.set);
 	if (!view.scene) return ["la scène de ce décor n'est pas dans le projet sauvegardé : termine par video_save_project"];
-	if (step.kind === "build") return [...assessSet(view.scene, facts.scenes, { open: view.set.open, acting: view.shots.some(isCharacterShot) || !view.shots.length }).issues, ...lightIssues(view.scene), ...checkIssues(facts, `${view.scene.id}.decor`, sentAt, "video_check_shots { decor: true } n'a pas été lancé à la fin de la construction : lance-le et enrichis le décor s'il le demande")];
+	const aspect = facts.timeline?.aspect === "16:9" ? 16 / 9 : 9 / 16;
+	if (step.kind === "build") return [...assessSet(view.scene, facts.scenes, { open: view.set.open, acting: view.shots.some(isCharacterShot) || !view.shots.length, aspect }).issues, ...lightIssues(view.scene), ...checkIssues(facts, `${view.scene.id}.decor`, sentAt, "video_check_shots { decor: true } n'a pas été lancé à la fin de la construction : lance-le et enrichis le décor s'il le demande")];
 	if (step.kind !== "shoot") return [];
 	// A set whose shots are all B-roll or inserts animates no character: only its cameras are checked.
 	const acting = view.shots.some(isCharacterShot);
@@ -169,7 +170,7 @@ export function gate(step, facts, sentAt) {
 	if (nameless.length) issues.push(`${nameless.join(", ")} ne porte aucun nom du cast (${names.join(", ")}) : donne-lui le sien avec patch_elements character.subject, sinon il reste une figure sans visage`);
 	issues.push(...cameraIssues(view.scene.shotDocument?.shots ?? []));
 	issues.push(...propIssues(view.scene, view.shots), ...particleIssues(view.scene, view.shots));
-	if (view.set.open !== true) issues.push(...roomIssues(view.scene, view.scene.shotDocument?.shots ?? []));
+	if (view.set.open !== true) issues.push(...roomIssues(view.scene, view.scene.shotDocument?.shots ?? [], { open: view.set.open, aspect }));
 	return [...issues, ...checkIssues(facts, view.scene.id, sentAt, "video_check_shots n'a pas été lancé après le cadrage de ce décor : lance-le et corrige ce qu'il signale")];
 }
 
