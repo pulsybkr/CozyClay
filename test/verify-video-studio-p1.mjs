@@ -47,6 +47,7 @@ try {
 	assert.ok(defaultEpisodesRoot(tmpRoot).endsWith("/episodes"));
 
 	assert.equal(stripAudioTags("[whispers] Et si la gravité [excited] disparaissait ?"), "Et si la gravité disparaissait ?");
+	assert.equal(stripAudioTags("Il part <stress>vraiment</stress> : <emphasis>27 villes</emphasis>.<break time=\"1s\"/> Fin"), "Il part vraiment : 27 villes. Fin", "voice markup is no spoken word");
 	const toks = tokenizeScriptWords("[whispers] Et si la gravité disparaissait pendant dix secondes ?");
 	assert.deepEqual(toks.map((t) => t.w), ["Et", "si", "la", "gravité", "disparaissait", "pendant", "dix", "secondes"]);
 	assert.equal(toks[7].p, "?");

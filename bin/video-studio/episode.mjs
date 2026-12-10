@@ -145,7 +145,8 @@ function normalizeScriptBeats(script) {
 
 /** Strip ElevenLabs v4 inline audio tags like [whispers] or [excited] from spoken text for alignment. */
 export function stripAudioTags(text) {
-	return String(text ?? "").replace(/\[[^\]\n]{1,40}\]/g, " ").replace(/\s+/g, " ").trim();
+	// [excited] audio tags and <emphasis>, <stress>, <break time="1s"/> markup guide the voice; none is a spoken word
+	return String(text ?? "").replace(/\[[^\]\n]{1,40}\]/g, " ").replace(/<\/?[a-z][a-z-]*(?:\s[^<>\n]{0,80})?\/?>/gi, "").replace(/\s+/g, " ").trim();
 }
 
 /** Tokenize script text into [{ w, p }] (word core + trailing punctuation), preserving original spelling. */
