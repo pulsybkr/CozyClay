@@ -4,6 +4,11 @@ import { FONT, clamp, envelope, esc, num, r2 } from "./overlay-svg.mjs";
 
 const STYLES = new Set(["note", "letter", "card", "sign", "grade", "poster"]);
 const normStyle = (p) => (STYLES.has(p.style) ? p.style : "note");
+const PAPER_UI = Object.freeze({
+	fr: { gradeSubject: "Devoir surveillé", cardHeader: "CARTE", posterHeader: "ANNONCE" },
+	en: { gradeSubject: "Exam paper", cardHeader: "CARD", posterHeader: "NOTICE" },
+});
+const paperLabels = (p) => PAPER_UI[String(p?.lang ?? "fr").toLowerCase().startsWith("en") ? "en" : "fr"];
 
 function nativeSize(style) {
 	if (style === "card") return [880, 620];
@@ -22,6 +27,7 @@ function textLines(p) {
 }
 
 function paperInner(p, style, w, h) {
+	const L = paperLabels(p);
 	const lines = textLines(p);
 	const bodyText = String(p.body ?? p.text ?? "");
 	const handFont = p.font === "serif" ? FONT.serif : FONT.hand;
@@ -29,13 +35,14 @@ function paperInner(p, style, w, h) {
 	if (style === "grade") {
 		const rules = Array.from({ length: 14 }, (_, i) => `<line x1="0" y1="${176 + i * 68}" x2="${w}" y2="${176 + i * 68}" stroke="#CBD8EA" stroke-width="2"/>`).join("");
 		const bg = `<rect width="${w}" height="${h}" rx="12" fill="#FCFBF4"/>${rules}<line x1="126" y1="0" x2="126" y2="${h}" stroke="#E38B8B" stroke-width="3"/>`;
-		const score = esc(p.score ?? p.grade ?? "15 / 20");
-		const subject = esc(p.subject ?? p.title ?? "Devoir surveillé");
+		const rawScore = String(p.score ?? p.grade ?? "").trim();
+		const scoreBadge = rawScore ? `<div data-zone="paper-score" style="border:6px solid #C92A2A;border-radius:40px;padding:10px 28px;transform:rotate(-5deg);background:rgba(201,42,42,0.06);flex:0 0 auto;"><div style="font-family:${FONT.hand};font-size:94px;font-weight:700;line-height:1;color:#C92A2A;white-space:nowrap;">${esc(rawScore)}</div></div>` : "";
+		const subject = esc(p.subject ?? p.title ?? L.gradeSubject);
 		const note = esc(p.note ?? bodyText ?? "");
 		const student = p.from || p.name ? `<div style="font-family:${FONT.hand};font-size:44px;color:#33405A;">${esc(p.from || p.name)}</div>` : "";
 		const html = `<div style="width:100%;height:100%;padding:48px 46px 56px 152px;display:flex;flex-direction:column;justify-content:space-between;">`
 			+ `<div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:18px;"><div style="min-width:0;flex:1;"><div style="font-family:${FONT.title};font-size:34px;font-weight:700;letter-spacing:1px;color:#3E4D6B;text-transform:uppercase;">${subject}</div>${student}${p.date ? `<div style="font-family:${FONT.ui};font-size:28px;color:#6D7C99;margin-top:6px;">${esc(p.date)}</div>` : ""}</div>`
-			+ `<div style="border:6px solid #C92A2A;border-radius:40px;padding:10px 28px;transform:rotate(-5deg);background:rgba(201,42,42,0.06);flex:0 0 auto;"><div style="font-family:${FONT.hand};font-size:94px;font-weight:700;line-height:1;color:#C92A2A;white-space:nowrap;">${score}</div></div></div>`
+			+ `${scoreBadge}</div>`
 			+ (note ? `<div style="margin-top:64px;font-family:${FONT.hand};font-size:66px;font-weight:600;line-height:1.25;color:#C92A2A;overflow-wrap:break-word;">${note}</div>` : "")
 			+ (lines.length ? `<div style="margin-top:42px;font-family:${FONT.hand};font-size:52px;line-height:1.34;color:#24304A;overflow-wrap:break-word;">${lines.map((l) => `<div style="margin-bottom:14px;">${esc(l)}</div>`).join("")}</div>` : "")
 			+ `</div>${p.footer ? `<div style="font-family:${FONT.hand};font-size:44px;color:#C92A2A;text-align:right;">${esc(p.footer)}</div>` : ""}</div>`;
@@ -69,7 +76,7 @@ function paperInner(p, style, w, h) {
 		].filter(Boolean);
 		const stamp = p.stamp ? `<div style="position:absolute;right:40px;bottom:34px;border:5px solid #C93D3B;color:#C93D3B;padding:8px 22px;border-radius:12px;font-family:${FONT.ui};font-size:32px;font-weight:700;letter-spacing:2px;transform:rotate(-8deg);">${esc(p.stamp)}</div>` : "";
 		const html = `<div style="position:relative;width:100%;height:100%;display:flex;flex-direction:column;">`
-			+ `<div style="background:${accent};color:#FAF8F2;padding:28px 42px;border-radius:18px 18px 0 0;"><div style="font-family:${FONT.ui};font-size:28px;letter-spacing:2px;opacity:0.88;">${esc(p.header || "CARTE")}</div><div style="font-family:${FONT.title};font-size:52px;font-weight:800;margin-top:6px;overflow-wrap:break-word;">${esc(p.title || "")}</div></div>`
+			+ `<div style="background:${accent};color:#FAF8F2;padding:28px 42px;border-radius:18px 18px 0 0;"><div style="font-family:${FONT.ui};font-size:28px;letter-spacing:2px;opacity:0.88;">${esc(p.header || L.cardHeader)}</div><div style="font-family:${FONT.title};font-size:52px;font-weight:800;margin-top:6px;overflow-wrap:break-word;">${esc(p.title || "")}</div></div>`
 			+ `<div style="padding:34px 42px;flex:1;display:flex;flex-direction:column;gap:18px;">`
 			+ (p.subtitle ? `<div style="font-family:${FONT.title};font-size:40px;font-weight:700;color:#2E3B4E;overflow-wrap:break-word;">${esc(p.subtitle)}</div>` : "")
 			+ rows.slice(0, 4).map((row) => `<div style="font-family:${FONT.title};font-size:46px;line-height:1.28;color:#1D2433;overflow-wrap:break-word;">${esc(row)}</div>`).join("")
@@ -81,7 +88,7 @@ function paperInner(p, style, w, h) {
 		const accent = p.accent || "#D4523B";
 		const bg = `<rect width="${w}" height="${h}" rx="12" fill="#F6EFE2"/><rect x="22" y="22" width="${w - 44}" height="${h - 44}" rx="8" fill="none" stroke="#1E2436" stroke-width="6"/>`;
 		const html = `<div style="width:100%;height:100%;padding:56px 60px;display:flex;flex-direction:column;justify-content:space-between;text-align:center;">`
-			+ `<div><div style="display:inline-block;background:${accent};color:#FFF8EE;padding:12px 30px;border-radius:10px;font-family:${FONT.ui};font-size:32px;font-weight:700;letter-spacing:3px;">${esc(p.header || "ANNONCE")}</div>`
+			+ `<div><div style="display:inline-block;background:${accent};color:#FFF8EE;padding:12px 30px;border-radius:10px;font-family:${FONT.ui};font-size:32px;font-weight:700;letter-spacing:3px;">${esc(p.header || L.posterHeader)}</div>`
 			+ `<div style="font-family:${FONT.title};font-size:74px;font-weight:900;line-height:1.08;color:#1B2030;margin-top:34px;overflow-wrap:break-word;">${esc(p.title || bodyText)}</div>`
 			+ (p.subtitle ? `<div style="font-family:${FONT.title};font-size:42px;font-weight:600;color:#47526B;margin-top:22px;overflow-wrap:break-word;">${esc(p.subtitle)}</div>` : "")
 			+ `</div><div style="border-top:4px solid #1E2436;border-bottom:4px solid #1E2436;padding:30px 10px;display:flex;flex-direction:column;gap:16px;">`
@@ -107,8 +114,9 @@ function paperInner(p, style, w, h) {
 }
 
 /** Standalone paper surface SVG (for 3D texture export and embedded 2D rendering). */
-export function paperSurfaceSvg(props, { width, height } = {}) {
-	const p = props && typeof props === "object" ? props : {};
+export function paperSurfaceSvg(props, { width, height, lang } = {}) {
+	const raw = props && typeof props === "object" ? props : {};
+	const p = lang && !raw.lang ? { ...raw, lang } : raw;
 	const style = normStyle(p);
 	const [defW, defH] = nativeSize(style);
 	const w = Math.round(num(width, defW)), h = Math.round(num(height, defH));

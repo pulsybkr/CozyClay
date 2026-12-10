@@ -6,8 +6,8 @@ import { FONT, PAL, clamp, envelope, esc, num, r2, rnd } from "./overlay-svg.mjs
 
 const DEVICES = new Set(["phone", "laptop", "monitor", "tv", "tablet"]);
 const UI = Object.freeze({
-	fr: { call: "Appel entrant", live: "DIRECT", off: "VEILLE", msg: "Message", doc: "Document", news: "INFO", photo: "Photo", page: "Profil", game: "PARTIE" },
-	en: { call: "Incoming call", live: "LIVE", off: "STANDBY", msg: "Message", doc: "Document", news: "NEWS", photo: "Photo", page: "Profile", game: "MATCH" },
+	fr: { call: "Appel entrant", live: "DIRECT", off: "VEILLE", msg: "Message", doc: "Document", news: "INFO", photo: "Photo", page: "Profil", game: "PARTIE", teamA: "ÉQUIPE A", teamB: "ÉQUIPE B" },
+	en: { call: "Incoming call", live: "LIVE", off: "STANDBY", msg: "Message", doc: "Document", news: "NEWS", photo: "Photo", page: "Profile", game: "MATCH", teamA: "TEAM A", teamB: "TEAM B" },
 });
 const DEFAULT_VIEW = Object.freeze({ phone: "lock", laptop: "web", monitor: "game", tv: "news", tablet: "page" });
 const DEFAULT_FOCUS = Object.freeze({ game: "hud", email: "content", doc: "content", web: "content", news: "bottom", match: "top" });
@@ -163,7 +163,7 @@ function tvSurface(p, view, w, h, t) {
 	}
 	const colW = Math.min(820, w - 120);
 	const body = view === "match"
-		? `<div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;gap:34px;"><div style="padding:10px 28px;border-radius:999px;background:#C93D3B;font-size:32px;font-weight:800;">${esc(p.clock || L.live)}</div><div style="display:flex;align-items:center;gap:36px;background:#1A2B45;border:4px solid #3C5D8C;border-radius:28px;padding:34px 48px;"><span style="font-size:50px;font-weight:700;">${esc(p.teamA || "ÉQUIPE A")}</span><span style="font-family:${FONT.ui};font-size:78px;font-weight:700;color:${PAL.live};">${esc(p.score || "2 — 1")}</span><span style="font-size:50px;font-weight:700;">${esc(p.teamB || "ÉQUIPE B")}</span></div>${p.text ? `<div style="font-size:44px;color:#DCE6F7;text-align:center;">${esc(p.text)}</div>` : ""}</div>`
+		? `<div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;gap:34px;"><div style="padding:10px 28px;border-radius:999px;background:#C93D3B;font-size:32px;font-weight:800;">${esc(p.clock || L.live)}</div><div style="display:flex;align-items:center;gap:36px;background:#1A2B45;border:4px solid #3C5D8C;border-radius:28px;padding:34px 48px;"><span style="font-size:50px;font-weight:700;">${esc(p.teamA || L.teamA)}</span><span style="font-family:${FONT.ui};font-size:78px;font-weight:700;color:${PAL.live};">${esc(p.score || "2 — 1")}</span><span style="font-size:50px;font-weight:700;">${esc(p.teamB || L.teamB)}</span></div>${p.text ? `<div style="font-size:44px;color:#DCE6F7;text-align:center;">${esc(p.text)}</div>` : ""}</div>`
 		: `<div style="display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:48px 0 42px;"><div style="display:flex;align-items:center;gap:18px;"><span style="background:#C93D3B;padding:10px 24px;border-radius:10px;font-size:32px;font-weight:800;">${esc(p.badge || L.live)}</span><span style="font-family:${FONT.ui};font-size:32px;color:#B8CAE6;">${esc(p.channel || L.news)}</span></div><div style="background:rgba(16,28,48,0.92);border-left:10px solid ${PAL.live};border-radius:16px;padding:32px 36px;"><div style="font-size:56px;font-weight:800;line-height:1.2;overflow-wrap:break-word;">${esc(p.headline || p.title || L.news)}</div>${p.subtitle ? `<div style="font-size:38px;color:#C8D6EC;margin-top:16px;">${esc(p.subtitle)}</div>` : ""}</div><div style="background:#D9534F;color:#FFF9F0;padding:20px 30px;border-radius:12px;font-size:44px;font-weight:700;overflow-wrap:break-word;">${esc(p.chyron || p.text || "")}</div></div>`;
 	return `<rect width="${w}" height="${h}" fill="#122136"/>` + fo((w - colW) / 2, 0, colW, h, body);
 }

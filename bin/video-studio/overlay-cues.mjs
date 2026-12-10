@@ -43,7 +43,7 @@ function cleanProps(entry, type) {
 }
 
 /** Resolve the episode's overlay entries against the words, the shot starts and the compiled segments. */
-export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames, segments = [] }) {
+export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames, segments = [], lang = "fr" }) {
 	const out = [];
 	(Array.isArray(raw) ? raw : []).forEach((entry, idx) => {
 		if (!entry || typeof entry !== "object") throw new Error(`overlays[${idx}] must be an object.`);
@@ -52,6 +52,7 @@ export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames,
 		const position = entry.position ?? entry.anchor ?? null;
 		if (typeof position === "string" && !POSITION_NAMES.includes(position)) throw new Error(`overlays[${idx}]: unknown position "${position}" (expected ${POSITION_NAMES.join(", ")} or { x, y } fractions).`);
 		const props = cleanProps(entry, type);
+		if ((type === "screen" || type === "paper") && !props.lang) props.lang = lang || "fr";
 		const cue = entryCue(entry);
 		const startFrame = resolveCue(cue, words, { fps, prevFrame: 0, lead: 0, shotStarts });
 		const graphic = segments.find((seg) => isGraphicKind(seg.kind) && startFrame >= seg.startFrame && startFrame < seg.endFrame);

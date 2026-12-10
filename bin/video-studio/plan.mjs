@@ -249,7 +249,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 		if (effects.length) shot.effects = effects;
 	}
 
-	const overlays = resolveOverlays(episode.overlays, words, { fps, shotStarts, totalFrames, segments });
+	const overlays = resolveOverlays(episode.overlays, words, { fps, shotStarts, totalFrames, segments, lang: episode.lang || "fr" });
 	const profile = lengthProfile(episode);
 	const acts = compileActs(episode.acts, segments, { fps });
 	const pace = auditPace(segments, { fps, profile, acts });
