@@ -14,7 +14,7 @@ import { buildEpisodeSfx, listSfxLibrary } from "./sfx.mjs";
 import { runEpisodeMixcheck } from "./mixcheck.mjs";
 import { renderEpisodeClips } from "./render-clips.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
-import { masterEpisode } from "./master.mjs";
+import { masterEpisodeAuto } from "./modal-master.mjs";
 import { logEvent, summarizeResult, timed } from "./journal.mjs";
 
 const CLI_TOOLS = {
@@ -209,7 +209,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 
 	if (cmd === "master") {
 		const slug = positional[1] || flags.slug;
-		return masterEpisode({ slug, rootDir, subtitles: flags["no-subtitles"] !== true, targetLufs: flags.lufs ? Number(flags.lufs) : -14, journal: CLI_JOURNAL });
+		return masterEpisodeAuto({ slug, rootDir, subtitles: flags["no-subtitles"] !== true, targetLufs: flags.lufs ? Number(flags.lufs) : -14, journal: CLI_JOURNAL });
 	}
 
 	if (cmd === "status") {

@@ -16,6 +16,7 @@ import { buildSegmentFilters, finishOf, joinPass } from "../bin/video-studio/mas
 import { finalLight, framesLuma, lumaWarning, middleFrames } from "../bin/video-studio/master-luma.mjs";
 
 const SIZE = { width: 1080, height: 1920, fps: 24, durationSec: 4 };
+process.env.COZYCLAY_RENDER = "local";
 const joined = (finish) => joinPass({ finish }, SIZE).output.join(" ");
 
 // 1. The finish: grain, never a vignette (the default, an older plan's { grain, vignette }, a vignette alone)

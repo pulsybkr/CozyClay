@@ -264,6 +264,57 @@ def _cmd_animate(spec: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "result": report, "warm": bool(res.get("warm")), "compileS": res.get("compileS"), "totalS": res.get("totalS")}
 
 
+def _volume_clip_names(slug: str, clips_hash: str) -> set[str]:
+    if not clips_hash:
+        return set()
+    try:
+        vol = modal.Volume.from_name(VOLUME_NAME, create_if_missing=False)
+        return {entry.path.rsplit("/", 1)[-1] for entry in vol.listdir(f"/episodes/{slug}/{clips_hash}/clips")}
+    except Exception:
+        return set()
+
+
+def _cmd_master(spec: dict[str, Any]) -> dict[str, Any]:
+    expected = str(spec.get("expectedVersion") or "")
+    stale = _verify_version(expected)
+    if stale:
+        return stale
+    slug = str(spec.get("slug") or "_default")
+    scope_hash = str(spec.get("scopeHash") or "default")
+    clips_hash = str(spec.get("clipsProjectHash") or "")
+    vol_clips = _volume_clip_names(slug, clips_hash)
+    upload_map = {rel: pathlib.Path(p) for rel, p in (spec.get("files") or {}).items()}
+    skipped_clips: list[str] = []
+    for rel, p in (spec.get("clipFiles") or {}).items():
+        fname = pathlib.Path(rel).name
+        if fname.endswith(".mp4") and fname in vol_clips:
+            skipped_clips.append(fname)
+            continue
+        upload_map[rel] = pathlib.Path(p)
+    sync_info = _sync_episode_files(slug, upload_map, scope_hash=scope_hash)
+    kind, fn_obj = _lookup_target("master")
+    fn_obj = _apply_options(kind, fn_obj, spec.get("resources"))
+    opts = {**(spec.get("options") or {}), **({"clipsProjectHash": clips_hash} if clips_hash else {})}
+    res = fn_obj.remote(slug, scope_hash, opts, expected)
+    if not res.get("ok"):
+        return res
+    out_mp4 = pathlib.Path(spec["outMp4"])
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    tmp_mp4 = out_mp4.with_suffix(".mp4.tmp")
+    tmp_mp4.write_bytes(res["mp4Bytes"])
+    tmp_mp4.replace(out_mp4)
+    return {
+        "ok": True,
+        "result": res.get("result") or {},
+        "report": res.get("report"),
+        "sync": {**sync_info, "volumeClipsSkippedUpload": skipped_clips},
+        "reusedVolumeClips": res.get("reusedVolumeClips", len(skipped_clips)),
+        "warm": bool(res.get("warm")),
+        "masterS": res.get("masterS"),
+        "totalS": res.get("totalS"),
+    }
+
+
 HANDLERS = {
     "check": _cmd_check,
     "record-deploy": _cmd_record_deploy,
@@ -271,6 +322,7 @@ HANDLERS = {
     "render_share": _cmd_render_share,
     "stills": _cmd_stills,
     "animate": _cmd_animate,
+    "master": _cmd_master,
 }
 
 

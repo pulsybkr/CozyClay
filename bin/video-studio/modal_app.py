@@ -374,3 +374,72 @@ def animate(slug: str, job: dict[str, Any], expected_version: str = "") -> dict[
         "compileS": compile_s,
         "totalS": round(time.time() - t0, 2),
     }
+
+
+_MASTER_CALLS = 0
+MASTER_SCRIPT = "/app/bin/video-studio/modal-master-job.mjs"
+
+
+@app.function(
+    image=cpu_image, timeout=1800, scaledown_window=SCALEDOWN_WINDOW,
+    min_containers=MIN_CONTAINERS, max_containers=MAX_MASTER, volumes={"/cache": volume},
+)
+def master(slug: str, scope_hash: str, options: dict[str, Any], expected_version: str = "") -> dict[str, Any]:
+    """CPU-only final assembly, mixing, and MP4 mastering on the volume; returns only the final MP4 and report."""
+    global _MASTER_CALLS
+    stale = _check_version(expected_version)
+    if stale:
+        return stale
+    t0 = time.time()
+    warm = _MASTER_CALLS > 0
+    _MASTER_CALLS += 1
+    volume.reload()
+    src_dir = pathlib.Path(f"/cache/episodes/{slug}/{scope_hash}")
+    if not src_dir.exists():
+        return {"ok": False, "error": f"episode master inputs missing on volume: {src_dir}", "warm": warm}
+    clips_hash = str(options.get("clipsProjectHash") or "")
+    vol_clips = pathlib.Path(f"/cache/episodes/{slug}/{clips_hash}/clips") if clips_hash else None
+    with tempfile.TemporaryDirectory(prefix=f"cozyclay-master-{slug}-") as tmp:
+        work_root = pathlib.Path(tmp) / "root"
+        ep_dir = work_root / "episodes" / slug
+        shutil.copytree(src_dir, ep_dir, ignore=shutil.ignore_patterns(".files.json", "project.cclayproject", "clips"))
+        clips_dst = ep_dir / "out" / "clips"
+        clips_dst.mkdir(parents=True, exist_ok=True)
+        reused = 0
+        if vol_clips and vol_clips.exists():
+            for mp4 in vol_clips.glob("*.mp4"):
+                dst = clips_dst / mp4.name
+                if not dst.exists():
+                    os.symlink(mp4, dst)
+                    reused += 1
+        job_file = pathlib.Path(tmp) / "job.json"
+        job_file.write_text(json.dumps({
+            "rootDir": str(work_root),
+            "slug": slug,
+            "subtitles": options.get("subtitles", True),
+            "targetLufs": options.get("targetLufs", -14),
+            "truePeak": options.get("truePeak", -1.5),
+        }), "utf-8")
+        m0 = time.time()
+        done = subprocess.run(["node", MASTER_SCRIPT, str(job_file)], capture_output=True, text=True, timeout=1700)
+        master_s = round(time.time() - m0, 2)
+        lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
+        if done.returncode != 0 or not lines:
+            return {"ok": False, "error": (done.stderr or done.stdout)[-1200:], "warm": warm, "totalS": round(time.time() - t0, 2)}
+        result = json.loads(lines[-1])
+        mp4_path = pathlib.Path(result["finalMp4"])
+        report_path = pathlib.Path(result["reportFile"])
+        if not mp4_path.exists():
+            return {"ok": False, "error": f"master produced no MP4 at {mp4_path}", "warm": warm}
+        mp4_bytes = mp4_path.read_bytes()
+        report = json.loads(report_path.read_text("utf-8")) if report_path.exists() else None
+    return {
+        "ok": True,
+        "mp4Bytes": mp4_bytes,
+        "report": report,
+        "result": {k: v for k, v in result.items() if k not in ("finalMp4", "reportFile")},
+        "reusedVolumeClips": reused,
+        "warm": warm,
+        "masterS": master_s,
+        "totalS": round(time.time() - t0, 2),
+    }

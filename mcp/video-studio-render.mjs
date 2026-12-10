@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { renderEpisodeClips } from "../bin/video-studio/render-clips.mjs";
 import { buildEpisodeSubtitles } from "../bin/video-studio/subtitles.mjs";
-import { masterEpisode } from "../bin/video-studio/master.mjs";
+import { masterEpisodeAuto } from "../bin/video-studio/modal-master.mjs";
 
 export const VIDEO_RENDER_TOOL_ANNOTATIONS = Object.freeze({
 	video_render_clips: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -91,9 +91,9 @@ export function videoRenderTools({ tool, text }) {
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, subtitles, targetLufs, truePeak, rootDir }) => {
+			async ({ slug, subtitles, targetLufs, truePeak, rootDir }, extra) => {
 				try {
-					const res = masterEpisode({ slug, rootDir, subtitles: subtitles !== false, targetLufs: targetLufs ?? -14, truePeak: truePeak ?? -1.5 });
+					const res = await masterEpisodeAuto({ slug, rootDir, subtitles: subtitles !== false, targetLufs: targetLufs ?? -14, truePeak: truePeak ?? -1.5, signal: extra?.signal ?? null });
 					return text(JSON.stringify(res, null, 2));
 				} catch (error) { return errResult("video_master", error); }
 			},

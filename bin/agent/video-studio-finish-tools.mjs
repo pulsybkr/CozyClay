@@ -3,7 +3,7 @@ import { buildEpisodeSfx, listSfxLibrary } from "../video-studio/sfx.mjs";
 import { runEpisodeMixcheck } from "../video-studio/mixcheck.mjs";
 import { renderEpisodeClips } from "../video-studio/render-clips.mjs";
 import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
-import { masterEpisode } from "../video-studio/master.mjs";
+import { masterEpisodeAuto } from "../video-studio/modal-master.mjs";
 
 export function createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }) {
 	return [
@@ -65,7 +65,7 @@ export function createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }) {
 			"Assemble final MP4 with cuts, FX, burned ASS captions, and two-pass EBU R128 -14 LUFS mastering into out/<slug>-final.mp4.",
 			{ slug: { type: "string" }, subtitles: { type: "boolean" }, targetLufs: { type: "number" } },
 			["slug"],
-			async ({ slug, subtitles, targetLufs }) => masterEpisode({ slug, rootDir, subtitles: subtitles !== false, targetLufs: targetLufs ?? -14 }),
+			async ({ slug, subtitles, targetLufs }) => masterEpisodeAuto({ slug, rootDir, subtitles: subtitles !== false, targetLufs: targetLufs ?? -14 }),
 		),
 	];
 }

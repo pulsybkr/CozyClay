@@ -241,7 +241,7 @@ export async function renderEpisodeClips({
 	}
 
 	const engine = !toRender.length ? "cached" : mock ? "mock" : fallback ? (Object.keys(providers).some((p) => p.startsWith("modal-")) ? "modal+local-fallback" : "local-fallback") : effectiveMode === "local" ? "local" : "modal";
-	manifest.lastRender = { at: new Date().toISOString(), engine, providers, ...(fallback ? { fallback } : {}), ...(remote?.error ? { remoteError: remote.error } : {}) };
+	manifest.lastRender = { at: new Date().toISOString(), engine, providers, ...(fallback ? { fallback } : {}), ...(remote?.projectHash ? { projectHash: remote.projectHash } : {}), ...(remote?.error ? { remoteError: remote.error } : {}) };
 	manifest.moves = { restored: moves.restored, skipped: moves.skipped };
 	saveManifest();
 	const rendered = new Set(tasks.map((t) => t.shot.id));
