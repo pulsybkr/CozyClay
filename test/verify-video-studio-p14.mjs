@@ -25,7 +25,7 @@ try {
 	// 1. One light rule: an interior lit as lightGuide asks (bright exposure and ambient, a full key, a front light with
 	// range 0, a lamp whose range reaches its target) gets no light issue; a closed room with no lamp still does.
 	const wall = (id, x, z, sx, sz) => ({ id, renderer: "cube", x, y: 0, z, scaleX: sx, scaleY: 2.6, scaleZ: sz, color: "#d8c4a8", material: "concrete" });
-	const lamp = (id, range, y = 2.5) => ({ id, name: id, renderer: "light", x: 0.5, y, z: 1, light: { type: "point", range, shadow: true } });
+	const lamp = (id, range, y = 2.5) => ({ id, name: id, renderer: "light", x: 0.5, y, z: 1, light: { type: "point", range, shadow: false } });
 	const props = Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, renderer: "asset", x: i * 0.4 - 2, y: 0, z: -2 }));
 	const bright = (objects) => ({
 		id: "set-salon", name: "Salon", objects,
