@@ -34,13 +34,13 @@ const APP_HINTS = [
 
 const LABELS = Object.freeze({
 	fr: {
-		online: "en ligne", msgPlaceholder: "Message…", following: "Suivis", forYou: "Pour toi",
+		online: "en ligne", today: "Aujourd’hui", msgPlaceholder: "Message…", following: "Suivis", forYou: "Pour toi",
 		subscribe: "S’abonner", follow: "Suivre", votes: "votes", play: "JOUER",
 		gameHub: "BOUTIQUE DU JEU", search: "Recherche", tabs: ["Tous", "Images", "Vidéos"],
 		inbox: "Boîte de réception", reply: "Répondre", msg: "Message", profile: "Profil",
 	},
 	en: {
-		online: "online", msgPlaceholder: "Message…", following: "Following", forYou: "For You",
+		online: "online", today: "Today", msgPlaceholder: "Message…", following: "Following", forYou: "For You",
 		subscribe: "Subscribe", follow: "Follow", votes: "votes", play: "PLAY",
 		gameHub: "ITEM SHOP", search: "Search", tabs: ["All", "Images", "Videos"],
 		inbox: "Inbox", reply: "Reply", msg: "Message", profile: "Profile",
@@ -83,7 +83,8 @@ function messagingHtml({ p, bar, items, L, compact }) {
 	const head = esc(p.title || p.from || items[0]?.from || p.app || L.msg);
 	const status = esc(p.status || p.subtitle || L.online);
 	const heart = p.heart ? ` ${HEART_SVG(36)}` : "";
-	const fontPx = compact ? 48 : 44;
+	const fontPx = compact && items.length <= 2 ? 50 : 44;
+	const dayPill = `<div style="align-self:center;background:#182229;color:#8696A0;padding:8px 22px;border-radius:999px;font-size:24px;font-weight:600;margin-bottom:auto;">${esc(p.date || L.today)}</div>`;
 	const bubbles = items.slice(0, 5).map((it) => {
 		const out = Boolean(it.out || it.side === "right" || it.me);
 		const ticks = out ? `<span style="font-size:24px;color:${isImessage ? "#D7EBFF" : "#53BDEB"};margin-left:10px;">✓✓</span>` : "";
@@ -92,7 +93,7 @@ function messagingHtml({ p, bar, items, L, compact }) {
 		return `<div style="display:flex;justify-content:${out ? "flex-end" : "flex-start"};margin-bottom:20px;"><div style="max-width:86%;background:${out ? outBg : inBg};border-radius:28px;padding:22px 28px;font-size:${fontPx}px;line-height:1.28;color:#F6F8FA;overflow-wrap:break-word;">${sender}<span>${esc(it.text || "")}</span><div style="text-align:right;margin-top:6px;">${stamp}${ticks}</div></div></div>`;
 	}).join("");
 	const composer = `<div style="padding:18px 26px 26px;background:${isImessage ? "#15161B" : "#111B21"};border-top:2px solid #233138;display:flex;align-items:center;gap:16px;"><div style="flex:1;background:#202C33;border-radius:999px;padding:18px 28px;font-size:30px;color:#8696A0;">${esc(L.msgPlaceholder)}</div><div style="width:66px;height:66px;border-radius:50%;background:${sendBg};display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${ICON.send}</div></div>`;
-	return `<div data-screen-style="messaging" style="width:100%;height:100%;background:${canvasBg};display:flex;flex-direction:column;">${bar}<div style="background:${headBg};padding:20px 30px;display:flex;align-items:center;gap:18px;"><div style="width:68px;height:68px;border-radius:50%;background:#25D366;color:#0B141A;font-size:34px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${initialOf(p.title || p.from || items[0]?.from)}</div><div style="min-width:0;flex:1;"><div style="font-size:42px;font-weight:700;color:#FFFFFF;display:flex;align-items:center;gap:10px;"><span>${head}</span>${heart}</div><div style="font-size:26px;color:#CBE8E2;opacity:0.9;">${status}</div></div>${p.app ? `<span style="font-family:${FONT.ui};font-size:24px;color:#D8F3DC;opacity:0.9;">${esc(p.app)}</span>` : ""}</div><div style="padding:28px 28px 18px;flex:1;display:flex;flex-direction:column;justify-content:flex-end;">${bubbles}</div>${composer}</div>`;
+	return `<div data-screen-style="messaging" style="width:100%;height:100%;background:${canvasBg};display:flex;flex-direction:column;">${bar}<div style="background:${headBg};padding:20px 30px;display:flex;align-items:center;gap:18px;"><div style="width:68px;height:68px;border-radius:50%;background:#25D366;color:#0B141A;font-size:34px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${initialOf(p.title || p.from || items[0]?.from)}</div><div style="min-width:0;flex:1;"><div style="font-size:42px;font-weight:700;color:#FFFFFF;display:flex;align-items:center;gap:10px;"><span>${head}</span>${heart}</div><div style="font-size:26px;color:#CBE8E2;opacity:0.9;">${status}</div></div>${p.app ? `<span style="font-family:${FONT.ui};font-size:24px;color:#D8F3DC;opacity:0.9;">${esc(p.app)}</span>` : ""}</div><div data-zone="phone-bubbles" style="padding:24px 28px 18px;flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:16px;">${dayPill}${bubbles}</div>${composer}</div>`;
 }
 
 function videoFeedHtml({ p, bar, items, L, horiz, colW }) {

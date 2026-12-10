@@ -17,11 +17,21 @@ const normView = (p, dev) => String(p.view ?? p.screen ?? DEFAULT_VIEW[dev] ?? "
 const isHorizDevice = (dev, p) => dev === "laptop" || dev === "monitor" || dev === "tv" || (dev === "tablet" && p.orientation === "landscape");
 const uiLabels = (p) => UI[p.lang === "en" ? "en" : "fr"];
 
-function nativeSize(dev, p, full = true) {
+function isSparsePhone(p, view) {
+	const items = phoneItems(p);
+	const lines = Array.isArray(p.lines) ? p.lines.filter(Boolean) : [];
+	if (view === "lock") return items.length <= 1;
+	if (view === "thread" || view === "messaging" || view === "chat") return items.length <= 2;
+	return items.length <= 2 && lines.length <= 2;
+}
+
+function nativeSize(dev, p, full = true, view = "lock") {
 	if (dev === "tv") return [1600, 900];
 	if (dev === "laptop" || dev === "monitor") return [1600, 1000];
 	if (dev === "tablet") return p.orientation === "landscape" ? [1440, 1000] : [960, 1320];
-	return [840, full ? 1440 : 1140];
+	const sparse = isSparsePhone(p, view);
+	if (full) return sparse ? [680, 1000] : [760, 1116];
+	return sparse ? [700, 950] : [780, 1058];
 }
 
 function cropBox(natW, natH, focus, boxW, boxH, zoomIn) {
@@ -37,7 +47,7 @@ function cropBox(natW, natH, focus, boxW, boxH, zoomIn) {
 	return { x, y, w, h: ch };
 }
 
-const fo = (x, y, w, h, html) => `<foreignObject x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${r2(w)}px;height:${r2(h)}px;box-sizing:border-box;overflow:hidden;font-family:${FONT.title};color:#F6F1E8;-webkit-font-smoothing:antialiased;"><style>*{box-sizing:border-box}</style>${html}</div></foreignObject>`;
+const fo = (x, y, w, h, html, zone = "") => `<foreignObject${zone ? ` data-zone="${zone}"` : ""} x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${r2(w)}px;height:${r2(h)}px;box-sizing:border-box;overflow:hidden;font-family:${FONT.title};color:#F6F1E8;-webkit-font-smoothing:antialiased;"><style>*{box-sizing:border-box}</style>${html}</div></foreignObject>`;
 
 function phoneItems(p) {
 	if (Array.isArray(p.items) && p.items.length) return p.items;
@@ -54,13 +64,17 @@ function phoneHtml(p, view) {
 	const L = uiLabels(p), items = phoneItems(p);
 	const bar = statusBarHtml(p.clock, view !== "page");
 	if (view === "lock") {
+		const single = items.length <= 1;
+		const bodyPx = single ? 54 : 46;
+		const fromPx = single ? 48 : 42;
 		const cards = items.slice(0, 3).map((it) => {
-			const heart = it.heart || p.heart ? ` ${HEART_SVG(46)}` : "";
+			const heart = it.heart || p.heart ? ` ${HEART_SVG(single ? 48 : 42)}` : "";
 			const initial = esc(Array.from(String(it.from || p.title || "?").trim())[0] || "?");
-			return `<div style="background:#262D42;border:3px solid #445074;border-radius:34px;padding:34px 36px;margin-bottom:24px;"><div style="display:flex;align-items:center;gap:18px;margin-bottom:18px;"><div style="width:62px;height:62px;border-radius:50%;background:#6A4C82;color:#FAF6FF;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;flex:0 0 auto;">${initial}</div><div style="font-size:48px;font-weight:700;color:#FAF5EC;display:flex;align-items:center;gap:12px;flex:1;min-width:0;"><span>${esc(it.from || p.from || L.msg)}</span>${heart}</div>${it.time ? `<span style="font-family:${FONT.ui};font-size:26px;color:#A5B2CC;">${esc(it.time)}</span>` : ""}</div><div style="font-size:50px;line-height:1.32;color:#F5EFE6;overflow-wrap:break-word;word-break:break-word;">${esc(it.text || "")}</div></div>`;
+			return `<div data-zone="phone-card" style="background:#262D42;border:3px solid #445074;border-radius:32px;padding:${single ? "34px 32px" : "26px 28px"};"><div style="display:flex;align-items:center;gap:16px;margin-bottom:16px;"><div style="width:62px;height:62px;border-radius:50%;background:#6A4C82;color:#FAF6FF;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;flex:0 0 auto;">${initial}</div><div style="font-size:${fromPx}px;font-weight:700;color:#FAF5EC;display:flex;align-items:center;gap:12px;flex:1;min-width:0;"><span>${esc(it.from || p.from || L.msg)}</span>${heart}</div>${it.time ? `<span style="font-family:${FONT.ui};font-size:26px;color:#A5B2CC;">${esc(it.time)}</span>` : ""}</div><div style="font-size:${bodyPx}px;line-height:1.28;color:#F5EFE6;overflow-wrap:break-word;word-break:break-word;">${esc(it.text || "")}</div></div>`;
 		}).join("");
 		const date = p.date ? `<div style="font-size:34px;color:#B8C4DC;margin-top:8px;">${esc(p.date)}</div>` : "";
-		return `<div style="width:100%;height:100%;background:#181D2B;display:flex;flex-direction:column;">${bar}<div style="text-align:center;padding:34px 30px 44px;"><div style="font-family:${FONT.ui};font-size:126px;font-weight:500;letter-spacing:2px;color:#FAF5EC;line-height:1;">${esc(p.clock || "17:42")}</div>${date}</div><div style="padding:0 36px;flex:1;">${cards}</div></div>`;
+		const footer = `<div data-zone="phone-footer" style="padding:18px 44px 24px;display:flex;flex-direction:column;align-items:center;gap:18px;"><div style="width:100%;display:flex;justify-content:space-between;align-items:center;"><span style="width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,0.12);border:2px solid rgba(255,255,255,0.22);display:inline-block;"></span><span style="width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,0.12);border:2px solid rgba(255,255,255,0.22);display:inline-block;"></span></div><div style="width:210px;height:8px;border-radius:999px;background:rgba(246,241,232,0.45);"></div></div>`;
+		return `<div data-phone-density="${single ? "compact" : "rich"}" style="width:100%;height:100%;background:#181D2B;display:flex;flex-direction:column;justify-content:space-between;"><div>${bar}<div data-zone="phone-clock" style="text-align:center;padding:22px 26px 14px;"><div style="font-family:${FONT.ui};font-size:128px;font-weight:500;letter-spacing:2px;color:#FAF5EC;line-height:1;">${esc(p.clock || "17:42")}</div>${date}</div></div><div data-zone="phone-cards" style="padding:14px 28px;flex:1;display:flex;flex-direction:column;justify-content:center;gap:20px;">${cards}</div>${footer}</div>`;
 	}
 	if (view === "thread") {
 		const head = esc(p.title || p.from || items[0]?.from || L.msg);
@@ -87,22 +101,34 @@ function phoneHtml(p, view) {
 }
 
 function gameSurface(p, w, h, t) {
-	const L = uiLabels(p), cx = w / 2, cy = h * 0.48;
+	const L = uiLabels(p), cx = w / 2;
 	const pulse = 1 + 0.06 * Math.sin((t / 12) * Math.PI);
 	const lines = Array.isArray(p.items) && p.items.length ? p.items : (Array.isArray(p.lines) ? p.lines.map((tx) => ({ text: tx })) : (p.text ? [{ from: p.from || "", text: p.text }] : []));
-	const comms = lines.slice(0, 3).map((it) => `<div style="display:flex;align-items:baseline;gap:16px;background:rgba(15,23,36,0.92);border-left:6px solid ${it.accent ? PAL.bad : PAL.live};border-radius:14px;padding:16px 22px;margin-top:12px;font-size:42px;line-height:1.25;overflow-wrap:break-word;">${it.from ? `<span style="font-weight:800;color:${it.accent ? "#FF8A7A" : "#FFC27A"};flex:0 0 auto;">${esc(it.from)} :</span>` : ""}<span style="color:#F6F1E8;">${esc(it.text || "")}</span></div>`).join("");
-	const alertHtml = p.alert || p.objective ? `<div style="margin:26px auto 0;display:inline-block;background:${p.alert ? "#C93D3B" : "#D97A2B"};color:#FFF9F0;border-radius:16px;padding:14px 32px;font-size:44px;font-weight:800;letter-spacing:1px;">${esc(p.alert || p.objective)}</div>` : "";
-	const bg = `<rect width="${w}" height="${h}" fill="#0E1726"/>`
-		+ `<g stroke="#1C2C45" stroke-width="2">${Array.from({ length: 13 }, (_, i) => `<line x1="0" y1="${r2(i * (h / 12))}" x2="${w}" y2="${r2(i * (h / 12))}"/>`).join("")}${Array.from({ length: 17 }, (_, i) => `<line x1="${r2(i * (w / 16))}" y1="0" x2="${r2(i * (w / 16))}" y2="${h}"/>`).join("")}</g>`
-		+ `<polygon points="${r2(cx - 420)},${h} ${r2(cx - 190)},${r2(cy + 40)} ${r2(cx + 190)},${r2(cy + 40)} ${r2(cx + 420)},${h}" fill="#15243A" stroke="#284266" stroke-width="3"/>`
-		+ `<rect x="${r2(cx - 250)}" y="${r2(cy - 60)}" width="130" height="170" rx="8" fill="#1B304D" stroke="#355A88" stroke-width="3"/>`
-		+ `<rect x="${r2(cx + 120)}" y="${r2(cy - 90)}" width="150" height="200" rx="8" fill="#1B304D" stroke="#355A88" stroke-width="3"/>`
-		+ `<g transform="translate(${r2(cx)} ${r2(cy)}) scale(${r2(pulse)})" stroke="${PAL.cool}" stroke-width="4" fill="none"><circle r="44" opacity="0.7"/><circle r="10" fill="${PAL.live}" stroke="none"/><path d="M -68 0 H -22 M 22 0 H 68 M 0 -68 V -22 M 0 22 V 68"/></g>`
-		+ `<rect x="44" y="44" width="210" height="210" rx="18" fill="#132033" stroke="#2D4669" stroke-width="3"/><circle cx="149" cy="149" r="76" fill="none" stroke="#2E547A" stroke-width="2"/><circle cx="149" cy="149" r="9" fill="${PAL.good}"/><circle cx="182" cy="122" r="8" fill="${PAL.bad}"/>`
-		+ `<rect x="${w - 254}" y="44" width="210" height="140" rx="18" fill="#132033" stroke="#2D4669" stroke-width="3"/><rect x="${w - 226}" y="86" width="154" height="20" rx="10" fill="#233754"/><rect x="${w - 226}" y="86" width="116" height="20" rx="10" fill="${PAL.good}"/><rect x="${w - 226}" y="128" width="154" height="20" rx="10" fill="#233754"/><rect x="${w - 226}" y="128" width="94" height="20" rx="10" fill="${PAL.cool}"/>`;
-	const hudW = Math.min(820, w - 120), hudX = (w - hudW) / 2;
-	const hud = `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:34px 20px 44px;"><div style="text-align:center;"><div style="display:inline-flex;align-items:center;gap:28px;background:rgba(15,23,36,0.94);border:3px solid #355078;border-radius:24px;padding:16px 34px;"><span style="font-family:${FONT.ui};font-size:32px;color:#9FB6D8;">${esc(p.map || p.title || L.game)}</span><span style="font-family:${FONT.ui};font-size:60px;font-weight:700;color:#FAF5EC;">${esc(p.score || "12 — 14")}</span><span style="font-family:${FONT.ui};font-size:34px;color:${PAL.live};">${esc(p.clock || p.round || "0:42")}</span></div><div>${alertHtml}</div></div><div>${comms}</div></div>`;
-	return bg + fo(hudX, 0, hudW, h, hud);
+	const hasComms = lines.length > 0;
+	const hudH = 216, sceneTop = 220, sceneBottom = hasComms ? 630 : h, sceneH = sceneBottom - sceneTop;
+	const cy = sceneTop + sceneH * 0.48;
+	const hudW = Math.min(780, w - 120), hudX = (w - hudW) / 2;
+	const clipId = `gs-${w}-${h}-${hasComms ? 1 : 0}`;
+	const comms = lines.slice(0, 3).map((it) => `<div data-zone="game-msg" style="display:flex;align-items:baseline;gap:14px;background:rgba(18,28,44,0.96);border-left:6px solid ${it.accent ? PAL.bad : PAL.live};border-radius:14px;padding:14px 20px;font-size:36px;line-height:1.22;overflow-wrap:break-word;">${it.from ? `<span style="font-weight:800;color:${it.accent ? "#FF8A7A" : "#FFC27A"};flex:0 0 auto;">${esc(it.from)} :</span>` : ""}<span style="color:#F6F1E8;">${esc(it.text || "")}</span></div>`).join("");
+	const alertHtml = p.alert || p.objective ? `<div style="margin:14px auto 0;display:inline-block;background:${p.alert ? "#C93D3B" : "#D97A2B"};color:#FFF9F0;border-radius:14px;padding:10px 28px;font-size:36px;font-weight:800;letter-spacing:1px;">${esc(p.alert || p.objective)}</div>` : "";
+	const gridY = Array.from({ length: 7 }, (_, i) => `<line x1="0" y1="${r2(sceneTop + i * (sceneH / 6))}" x2="${w}" y2="${r2(sceneTop + i * (sceneH / 6))}"/>`).join("");
+	const gridX = Array.from({ length: 17 }, (_, i) => `<line x1="${r2(i * (w / 16))}" y1="${sceneTop}" x2="${r2(i * (w / 16))}" y2="${sceneBottom}"/>`).join("");
+	const scene = `<defs><clipPath id="${clipId}"><rect x="0" y="${sceneTop}" width="${w}" height="${sceneH}"/></clipPath></defs>`
+		+ `<rect width="${w}" height="${h}" fill="#0E1726"/>`
+		+ `<g data-zone="game-scene" clip-path="url(#${clipId})">`
+		+ `<g stroke="#1C2C45" stroke-width="2">${gridY}${gridX}</g>`
+		+ `<polygon points="${r2(cx - 380)},${sceneBottom} ${r2(cx - 170)},${r2(cy + 36)} ${r2(cx + 170)},${r2(cy + 36)} ${r2(cx + 380)},${sceneBottom}" fill="#15243A" stroke="#284266" stroke-width="3"/>`
+		+ `<rect x="${r2(cx - 240)}" y="${r2(cy - 68)}" width="124" height="148" rx="8" fill="#1B304D" stroke="#355A88" stroke-width="3"/>`
+		+ `<rect x="${r2(cx + 116)}" y="${r2(cy - 88)}" width="142" height="168" rx="8" fill="#1B304D" stroke="#355A88" stroke-width="3"/>`
+		+ `<g transform="translate(${r2(cx)} ${r2(cy)}) scale(${r2(pulse)})" stroke="${PAL.cool}" stroke-width="4" fill="none"><circle r="38" opacity="0.7"/><circle r="9" fill="${PAL.live}" stroke="none"/><path d="M -56 0 H -18 M 18 0 H 56 M 0 -56 V -18 M 0 18 V 56"/></g></g>`
+		+ `<rect x="40" y="24" width="180" height="180" rx="16" fill="#132033" stroke="#2D4669" stroke-width="3"/><circle cx="130" cy="114" r="64" fill="none" stroke="#2E547A" stroke-width="2"/><circle cx="130" cy="114" r="8" fill="${PAL.good}"/><circle cx="158" cy="92" r="7" fill="${PAL.bad}"/>`
+		+ `<rect x="${w - 220}" y="24" width="180" height="132" rx="16" fill="#132033" stroke="#2D4669" stroke-width="3"/><rect x="${w - 196}" y="62" width="132" height="18" rx="9" fill="#233754"/><rect x="${w - 196}" y="62" width="98" height="18" rx="9" fill="${PAL.good}"/><rect x="${w - 196}" y="102" width="132" height="18" rx="9" fill="#233754"/><rect x="${w - 196}" y="102" width="80" height="18" rx="9" fill="${PAL.cool}"/>`;
+	const topHud = `<div style="width:100%;height:100%;padding:20px 14px 10px;text-align:center;"><div style="display:inline-flex;align-items:center;gap:24px;background:rgba(15,23,36,0.94);border:3px solid #355078;border-radius:22px;padding:12px 26px;"><span style="font-family:${FONT.ui};font-size:28px;color:#9FB6D8;">${esc(p.map || p.title || L.game)}</span><span style="font-family:${FONT.ui};font-size:52px;font-weight:700;color:#FAF5EC;">${esc(p.score || "12 — 14")}</span><span style="font-family:${FONT.ui};font-size:30px;color:${PAL.live};">${esc(p.clock || p.round || "0:42")}</span></div><div>${alertHtml}</div></div>`;
+	const commsPanel = hasComms
+		? `<rect data-zone="game-comms-bg" x="0" y="${sceneBottom}" width="${w}" height="${h - sceneBottom}" fill="#0A111D"/><line x1="0" y1="${sceneBottom}" x2="${w}" y2="${sceneBottom}" stroke="#284266" stroke-width="3"/>`
+			+ fo(hudX, sceneBottom + 10, hudW, h - sceneBottom - 26, `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:12px;">${comms}</div>`, "game-comms")
+		: "";
+	return scene + fo(hudX, 0, hudW, hudH, topHud, "game-hud") + commsPanel;
 }
 
 function desktopHtml(p, view, w) {
@@ -160,7 +186,7 @@ function surfaceInner(p, dev, view, w, h, t) {
 export function screenSurfaceSvg(props, { width, height, t = 0 } = {}) {
 	const p = props && typeof props === "object" ? props : {};
 	const dev = normDevice(p), view = normView(p, dev);
-	const [defW, defH] = nativeSize(dev, p);
+	const [defW, defH] = nativeSize(dev, p, true, view);
 	const w = Math.round(num(width, defW)), h = Math.round(num(height, defH));
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${surfaceInner(p, dev, view, w, h, t)}</svg>`;
 }
@@ -174,9 +200,9 @@ export const screen = {
 	},
 	draw(props, st, ctx) {
 		const { W, H, portrait } = ctx, dev = st.device, horiz = isHorizDevice(dev, props), full = st.full;
-		const [natW, natH] = nativeSize(dev, props, full || !portrait);
-		const boxW = full ? (portrait ? (horiz ? 1020 : 880) : (horiz ? 1640 : 540)) : (portrait ? (horiz ? 940 : 840) : (horiz ? 1160 : 480));
-		const boxH = full ? (portrait ? (horiz ? 1180 : 1440) : (horiz ? 940 : 940)) : (portrait ? (horiz ? 900 : 1140) : (horiz ? 720 : 840));
+		const [natW, natH] = nativeSize(dev, props, full || !portrait, st.view);
+		const boxW = full ? (portrait ? (horiz ? 1020 : 900) : (horiz ? 1640 : 540)) : (portrait ? (horiz ? 940 : 840) : (horiz ? 1160 : 480));
+		const boxH = full ? (portrait ? (horiz ? 1180 : 1320) : (horiz ? 940 : 940)) : (portrait ? (horiz ? 900 : 1140) : (horiz ? 720 : 840));
 		const zoomIn = portrait && horiz;
 		const crop = cropBox(natW, natH, st.focus, boxW, boxH, zoomIn);
 		const inner = surfaceInner(props, dev, st.view, natW, natH, st.frame);
