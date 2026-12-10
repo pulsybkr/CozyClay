@@ -1,9 +1,9 @@
 // Per-shot 3D Toon clip renderer (headless CozyClay Studio -> PNG frames -> H.264 MP4) with content-hash caching.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { makeSlugTmpDir, withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, finalResolution, readEpisode, RESOLUTIONS } from "./episode.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
@@ -116,7 +116,10 @@ export async function renderEpisodeClips({
 	let projectRaw = readFileSync(paths.projectFile, "utf8");
 	// a character at rest (the T) holds its last pose through the shots nobody animated (hold-pose.mjs)
 	const held = JSON.parse(projectRaw);
-	if (holdRestPoses(held)) { projectRaw = JSON.stringify(held); writeFileSync(paths.projectFile, projectRaw, "utf8"); }
+	if (holdRestPoses(held)) {
+		projectRaw = JSON.stringify(held);
+		withEpisodeLockSync(paths, () => writeJsonAtomic(paths.projectFile, held, { indent: null }));
+	}
 	// a move the plan asked for that a reframe left still is given back here, in memory only: the file stays the one an
 	// open Studio holds (move-restore.mjs). The keys change, so the clip's hash does too: no still clip is served again.
 	const moves = restorePlannedMoves(held, timeline);
@@ -159,7 +162,7 @@ export async function renderEpisodeClips({
 	const emitProgress = (message) => { try { onProgress?.({ progress: doneSteps, total: totalSteps, message }); } catch { /* ignore */ } };
 	emitProgress(`Préparation terminée (${toRender.length} plan(s) à rendre)`);
 	phase("préparation (projet, poses, plans à rendre)", lap());
-	const saveManifest = () => writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+	const saveManifest = () => writeJsonAtomic(manifestPath, manifest);
 	const effectiveMode = mock ? "mock" : (renderMode || remoteRenderMode());
 	const providers = {};
 	let remote = null, fallback = null;
@@ -189,7 +192,7 @@ export async function renderEpisodeClips({
 		let local = clipTasks;
 		if (effectiveMode !== "local") {
 			emitProgress(`Envoi de ${clipTasks.length} plan(s) sur Modal GPU`);
-			remote = await onModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut, occlusion: useOcclusion, signal });
+			remote = await onModal({ slug: paths.slug, projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut, occlusion: useOcclusion, signal });
 			phase("rendu Modal (envoi du projet, rendu sur GPU, retour des clips)", lap());
 			for (const share of remote.shares ?? []) if (share?.ok && Array.isArray(share.shots)) {
 				if (Number.isFinite(share.renderS)) phase("GPU : rendu de la part", share.renderS * 1000, share.shots.join("+"));
@@ -219,9 +222,8 @@ export async function renderEpisodeClips({
 		if (local.length) {
 			if (signal?.aborted) throw createAbortError(signal, "Local clip render aborted");
 			emitProgress(`Rendu local headless (${local.length} plan(s))`);
-			const studio = await openStudio({ studioUrl, signal });
-			const scratch = join(tmpdir(), `cozyclay-clips-${paths.slug}-${Date.now()}`);
-			mkdirSync(scratch, { recursive: true });
+			const studio = await openStudio({ studioUrl, signal, slug: paths.slug });
+			const scratch = makeSlugTmpDir(paths.slug, "clips-");
 			try {
 				await studio.openProject(projectRaw);
 				if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');

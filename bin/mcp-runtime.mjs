@@ -1,8 +1,11 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import {
+	copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+	renameSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +34,10 @@ function defaultCacheRuntimeDir(env = process.env) {
 
 const MCP_RUNTIME = defaultCacheRuntimeDir();
 const hasBuiltDist = (root) => existsSync(join(root, "dist", "app", "index.html"));
+const revIdFor = (manifest) => `${manifest.depsHash.slice(0, 12)}-${manifest.payloadHash.slice(0, 12)}`;
+const revisionsDir = (base) => join(base, "revisions");
+const depsStoreDir = (base, depsHash) => join(base, "deps", depsHash.slice(0, 12));
+const currentLinkPath = (base) => join(base, "current");
 
 function hashDirMeta(hash, baseDir, prefix) {
 	if (!existsSync(baseDir)) return;
@@ -64,20 +71,11 @@ function sourceManifest() {
 		hashDirMeta(payloadHash, join(PKG_ROOT, "dist"), "dist");
 		payloadHash.update(readFileSync(join(PKG_ROOT, "dist", "app", "index.html")));
 	}
-	return {
-		version: PACKAGE_VERSION,
-		depsHash: depsHash.digest("hex"),
-		payloadHash: payloadHash.digest("hex"),
-		hasDist: sourceHasDist,
-	};
+	return { version: PACKAGE_VERSION, depsHash: depsHash.digest("hex"), payloadHash: payloadHash.digest("hex"), hasDist: sourceHasDist };
 }
 
 function readRuntimeManifest(runtime) {
-	try {
-		return JSON.parse(readFileSync(join(runtime, MANIFEST_FILE), "utf8"));
-	} catch {
-		return null;
-	}
+	try { return JSON.parse(readFileSync(join(runtime, MANIFEST_FILE), "utf8")); } catch { return null; }
 }
 
 function probeMcpRuntime(runtime = MCP_RUNTIME, { requireDist = false } = {}) {
@@ -90,85 +88,100 @@ function probeMcpRuntime(runtime = MCP_RUNTIME, { requireDist = false } = {}) {
 	return server;
 }
 
-function copyPayload(target, manifest) {
-	const dirs = ["mcp", "bin", "src", ...(manifest.hasDist ? ["dist"] : [])];
-	for (const name of dirs) {
-		const src = join(PKG_ROOT, name);
-		if (!existsSync(src)) continue;
-		const dst = join(target, name);
-		const tmp = join(target, `.${name}.sync-${process.pid}-${Date.now()}`);
-		const old = join(target, `.${name}.old-${process.pid}-${Date.now()}`);
-		try {
-			cpSync(src, tmp, { recursive: true, filter: (p) => basename(p) !== "node_modules" });
-			if (existsSync(dst)) renameSync(dst, old);
-			renameSync(tmp, dst);
-		} catch (error) {
-			if (!existsSync(dst) && existsSync(old)) {
-				try { renameSync(old, dst); } catch { /* best effort */ }
-			}
-			rmSync(tmp, { recursive: true, force: true });
-			throw error;
-		} finally {
-			rmSync(old, { recursive: true, force: true });
-		}
-	}
-	const manifestTmp = join(target, `.${MANIFEST_FILE}.${process.pid}.tmp`);
-	writeFileSync(manifestTmp, `${JSON.stringify(manifest, null, "\t")}\n`, "utf8");
-	renameSync(manifestTmp, join(target, MANIFEST_FILE));
-}
-
-function publishStaging(staging, target, manifest) {
-	probeMcpRuntime(staging, { requireDist: manifest.hasDist });
-	const backup = join(dirname(target), `${basename(target)}.old-${process.pid}-${Date.now()}`);
+function probeDepsTree(dir) {
+	const anchor = join(dir, "package.json");
+	if (!existsSync(anchor) || !existsSync(join(dir, "node_modules"))) return false;
 	try {
-		if (existsSync(target)) renameSync(target, backup);
-		renameSync(staging, target);
-	} catch {
-		if (!existsSync(target) && existsSync(backup)) {
-			try { renameSync(backup, target); } catch { /* another winner won */ }
+		const req = createRequire(anchor);
+		for (const dep of REQUIRED_DEPS) req.resolve(dep);
+		return true;
+	} catch { return false; }
+}
+
+function findReusableNodeModules(base, manifest) {
+	const shared = depsStoreDir(base, manifest.depsHash);
+	if (probeDepsTree(shared)) return join(shared, "node_modules");
+	const revRoot = revisionsDir(base);
+	if (existsSync(revRoot)) {
+		for (const entry of readdirSync(revRoot, { withFileTypes: true })) {
+			if (!entry.isDirectory() || !entry.name.startsWith(`${manifest.depsHash.slice(0, 12)}-`)) continue;
+			const cand = join(revRoot, entry.name);
+			if (probeDepsTree(cand)) return join(cand, "node_modules");
 		}
-		probeMcpRuntime(target, { requireDist: manifest.hasDist });
-		rmSync(staging, { recursive: true, force: true });
-	} finally {
-		rmSync(backup, { recursive: true, force: true });
+	}
+	// Legacy flat cache seeded before versioned revisions: adopt its node_modules without mutating it in place.
+	const legacy = readRuntimeManifest(base);
+	if ((!legacy || legacy.depsHash === manifest.depsHash) && probeDepsTree(base)) return join(base, "node_modules");
+	return null;
+}
+
+function attachNodeModules(staging, sourceNodeModules) {
+	const dst = join(staging, "node_modules");
+	try {
+		symlinkSync(sourceNodeModules, dst, process.platform === "win32" ? "junction" : "dir");
+	} catch {
+		cpSync(sourceNodeModules, dst, { recursive: true, verbatimSymlinks: true });
 	}
 }
 
-function installMcpRuntime(manifest) {
+function stagePayload(staging, manifest) {
+	copyFileSync(join(MCP_RUNTIME_SOURCE, "package.json"), join(staging, "package.json"));
+	copyFileSync(join(MCP_RUNTIME_SOURCE, "package-lock.json"), join(staging, "package-lock.json"));
+	cpSync(join(PKG_ROOT, "mcp"), join(staging, "mcp"), { recursive: true, filter: (p) => basename(p) !== "node_modules" });
+	// bin/: the live endpoint file, and the video studio and asset library the MCP tools run (mcp/video-studio*.mjs)
+	cpSync(join(PKG_ROOT, "bin"), join(staging, "bin"), { recursive: true });
+	cpSync(join(PKG_ROOT, "src"), join(staging, "src"), { recursive: true });
+	if (manifest.hasDist) cpSync(join(PKG_ROOT, "dist"), join(staging, "dist"), { recursive: true });
+	writeFileSync(join(staging, MANIFEST_FILE), `${JSON.stringify(manifest, null, "\t")}\n`, "utf8");
+}
+
+function switchCurrentLink(base, revDir) {
+	const link = currentLinkPath(base);
+	const tmp = join(base, `.current-${process.pid}-${randomBytes(6).toString("hex")}`);
+	try {
+		symlinkSync(revDir, tmp, process.platform === "win32" ? "junction" : "dir");
+		renameSync(tmp, link);
+	} catch {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+}
+
+function publishRevision(base, staging, revDir, manifest) {
+	probeMcpRuntime(staging, { requireDist: manifest.hasDist });
+	try {
+		renameSync(staging, revDir);
+	} catch {
+		// Another process won the race for this exact immutable revision.
+		rmSync(staging, { recursive: true, force: true });
+		probeMcpRuntime(revDir, { requireDist: manifest.hasDist });
+	}
+	switchCurrentLink(base, revDir);
+	return revDir;
+}
+
+function installDepsTree(base, manifest) {
 	return new Promise((done) => {
-		const parent = dirname(MCP_RUNTIME);
+		const target = depsStoreDir(base, manifest.depsHash);
+		if (probeDepsTree(target)) { done({ code: 0, nodeModules: join(target, "node_modules") }); return; }
+		const parent = join(base, "deps");
 		mkdirSync(parent, { recursive: true });
-		const staging = mkdtempSync(join(parent, `${basename(MCP_RUNTIME)}.install-`));
+		const staging = mkdtempSync(join(parent, ".install-"));
 		copyFileSync(join(MCP_RUNTIME_SOURCE, "package.json"), join(staging, "package.json"));
 		copyFileSync(join(MCP_RUNTIME_SOURCE, "package-lock.json"), join(staging, "package-lock.json"));
-		cpSync(join(PKG_ROOT, "mcp"), join(staging, "mcp"), { recursive: true, filter: (p) => basename(p) !== "node_modules" });
-		// bin/: the live endpoint file, and the video studio and asset library the MCP tools run (mcp/video-studio*.mjs)
-		cpSync(join(PKG_ROOT, "bin"), join(staging, "bin"), { recursive: true });
-		cpSync(join(PKG_ROOT, "src"), join(staging, "src"), { recursive: true });
-		if (manifest.hasDist) cpSync(join(PKG_ROOT, "dist"), join(staging, "dist"), { recursive: true });
-		writeFileSync(join(staging, MANIFEST_FILE), `${JSON.stringify(manifest, null, "\t")}\n`, "utf8");
-
 		const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 		const child = spawn(npm, ["ci", "--no-audit", "--no-fund"], {
-			cwd: staging,
-			stdio: ["ignore", "pipe", "pipe"],
-			shell: process.platform === "win32",
+			cwd: staging, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32",
 		});
 		child.stdout.pipe(process.stderr);
 		child.stderr.pipe(process.stderr);
-		child.on("error", (error) => {
-			rmSync(staging, { recursive: true, force: true });
-			done({ code: 1, error });
-		});
+		child.on("error", (error) => { rmSync(staging, { recursive: true, force: true }); done({ code: 1, error }); });
 		child.on("exit", (code) => {
-			if (code !== 0) {
-				rmSync(staging, { recursive: true, force: true });
-				done({ code: code ?? 1 });
-				return;
-			}
+			if (code !== 0) { rmSync(staging, { recursive: true, force: true }); done({ code: code ?? 1 }); return; }
 			try {
-				publishStaging(staging, MCP_RUNTIME, manifest);
-				done({ code: 0 });
+				if (!probeDepsTree(staging)) throw new Error("required dependencies missing after npm ci");
+				try { renameSync(staging, target); } catch { rmSync(staging, { recursive: true, force: true }); }
+				if (!probeDepsTree(target)) throw new Error("published deps tree is incomplete");
+				done({ code: 0, nodeModules: join(target, "node_modules") });
 			} catch (error) {
 				rmSync(staging, { recursive: true, force: true });
 				done({ code: 1, error });
@@ -177,49 +190,50 @@ function installMcpRuntime(manifest) {
 	});
 }
 
-/** The staged runtime root, installing or refreshing it on use. Every failure is an
- * Error whose `code` names the stage (`MISSING_RUNTIME`, `INSTALL_FAILED`,
- * `INCOMPLETE_RUNTIME`) and whose `lines` are the launcher's diagnostics; the
- * Studio hub loader reports them and keeps serving, `cclay mcp` exits. */
+/** The staged immutable runtime root for this build, installing into a fresh versioned folder
+ * and switching `current` atomically — never mutating an in-use runtime in place. */
 export async function ensureMcpRuntime() {
 	if (!existsSync(join(PKG_ROOT, "mcp", "server.mjs")) || !existsSync(join(MCP_RUNTIME_SOURCE, "package-lock.json"))) {
 		throw Object.assign(new Error("this build does not include the MCP server runtime."), { code: "MISSING_RUNTIME" });
 	}
-	// If COZYCLAY_MCP_RUNTIME_DIR explicitly points to a git checkout (e.g. test/verify-live-cli.mjs), never mutate it.
 	if (existsSync(join(MCP_RUNTIME, ".git"))) {
 		probeMcpRuntime(MCP_RUNTIME, { requireDist: false });
 		return MCP_RUNTIME;
 	}
 	const manifest = sourceManifest();
-	const current = readRuntimeManifest(MCP_RUNTIME);
-	const depsMatch = current ? current.depsHash === manifest.depsHash : true;
-	if (depsMatch) {
-		try {
-			probeMcpRuntime(MCP_RUNTIME, { requireDist: false });
-			if (current && current.payloadHash === manifest.payloadHash && (!manifest.hasDist || hasBuiltDist(MCP_RUNTIME))) {
-				return MCP_RUNTIME;
-			}
-			copyPayload(MCP_RUNTIME, manifest);
-			probeMcpRuntime(MCP_RUNTIME, { requireDist: manifest.hasDist });
-			return MCP_RUNTIME;
-		} catch {
-			// Fall through to full install below.
-		}
-	}
-	console.error("cozyclay: installing MCP server dependencies (one-time per CozyClay version)...");
-	const result = await installMcpRuntime(manifest);
-	if (result.code !== 0) {
-		throw Object.assign(
-			new Error(`npm ci failed${result.error ? `: ${result.error.message}` : ` (exit ${result.code})`}. Check your network connection and retry.`),
-			{ code: "INSTALL_FAILED", lines: [`the published package was not changed; remove ${JSON.stringify(MCP_RUNTIME)} before retrying a damaged cache.`] },
-		);
-	}
+	const revRoot = revisionsDir(MCP_RUNTIME);
+	const revDir = join(revRoot, revIdFor(manifest));
 	try {
-		probeMcpRuntime(MCP_RUNTIME, { requireDist: manifest.hasDist });
-	} catch (error) {
-		throw Object.assign(new Error(`MCP runtime is incomplete after npm ci: ${error.message}`), { code: "INCOMPLETE_RUNTIME" });
+		const existing = readRuntimeManifest(revDir);
+		if (existing?.payloadHash === manifest.payloadHash && existing?.depsHash === manifest.depsHash) {
+			probeMcpRuntime(revDir, { requireDist: manifest.hasDist });
+			switchCurrentLink(MCP_RUNTIME, revDir);
+			return revDir;
+		}
+	} catch { /* stage a clean revision below */ }
+
+	let nodeModules = findReusableNodeModules(MCP_RUNTIME, manifest);
+	if (!nodeModules) {
+		console.error("cozyclay: installing MCP server dependencies (one-time per CozyClay version)...");
+		const result = await installDepsTree(MCP_RUNTIME, manifest);
+		if (result.code !== 0) {
+			throw Object.assign(
+				new Error(`npm ci failed${result.error ? `: ${result.error.message}` : ` (exit ${result.code})`}. Check your network connection and retry.`),
+				{ code: "INSTALL_FAILED", lines: [`the published package was not changed; remove ${JSON.stringify(MCP_RUNTIME)} before retrying a damaged cache.`] },
+			);
+		}
+		nodeModules = result.nodeModules;
 	}
-	return MCP_RUNTIME;
+	mkdirSync(revRoot, { recursive: true });
+	const staging = mkdtempSync(join(revRoot, ".stage-"));
+	try {
+		stagePayload(staging, manifest);
+		attachNodeModules(staging, nodeModules);
+		return publishRevision(MCP_RUNTIME, staging, revDir, manifest);
+	} catch (error) {
+		rmSync(staging, { recursive: true, force: true });
+		throw Object.assign(new Error(`MCP runtime is incomplete: ${error.message}`), { code: "INCOMPLETE_RUNTIME" });
+	}
 }
 
 /** Resolve which runtime tree `cclay mcp` executes: direct source checkout when available, else the staged cache. */
@@ -228,9 +242,7 @@ export async function resolveMcpRuntimeRoot({ env = process.env } = {}) {
 		try {
 			probeMcpRuntime(PKG_ROOT, { requireDist: false });
 			return { runtime: PKG_ROOT, mode: "checkout", distDir: hasBuiltDist(PKG_ROOT) ? join(PKG_ROOT, "dist") : null };
-		} catch {
-			// Source checkout missing local deps: fall back to staged cache runtime.
-		}
+		} catch { /* Source checkout missing local deps: fall back to staged cache runtime. */ }
 	}
 	const runtime = await ensureMcpRuntime();
 	const distDir = hasBuiltDist(runtime) ? join(runtime, "dist") : (hasBuiltDist(PKG_ROOT) ? join(PKG_ROOT, "dist") : null);

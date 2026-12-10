@@ -2,10 +2,10 @@
 // (no npm package), so the cloud worker can run it as it is. Frames come from frameSvg() (a pure function of the
 // frame), so a re-render writes the same pixels; identical neighbouring frames are copied, not drawn again.
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeSlugTmpDir } from "./episode-io.mjs";
 import { activeRuns } from "./overlay-cues.mjs";
 import { frameSvg } from "./overlay-frame.mjs";
 import { connectCdp, killChildTree, trackChildProcess } from "./process-guard.mjs";
@@ -43,10 +43,10 @@ function overlayPageHtml(fontDir = resolveOverlayFontDir()) {
 	return `<!doctype html><meta charset="utf-8"><style>${css}html,body{margin:0;background:transparent;overflow:hidden}svg{display:block}</style><div id="s"></div>`;
 }
 
-async function openChrome(width, height, timeoutMs = 30_000) {
+async function openChrome(width, height, timeoutMs = 30_000, slug = null) {
 	const chromePath = CHROME_CANDIDATES.find(existsSync);
 	if (!chromePath) throw new Error("Chrome/Chromium not found; set CHROME_PATH (the on-screen layer is drawn with it).");
-	const profileDir = mkdtempSync(join(tmpdir(), "cozyclay-overlay-chrome-"));
+	const profileDir = makeSlugTmpDir(slug, "overlay-chrome-");
 	const env = { ...process.env };
 	if (process.platform === "linux") { delete env.DBUS_SESSION_BUS_ADDRESS; delete env.XDG_RUNTIME_DIR; }
 	const detachedGroup = process.platform !== "win32";
@@ -77,10 +77,10 @@ async function openChrome(width, height, timeoutMs = 30_000) {
  * Draws every frame where something is on screen into outDir/run01/00001.png ... (a run per stretch of screen time).
  * Returns { runs: [{ start, end, dir, frames }] } with the frame numbers of the whole timeline.
  */
-export async function renderOverlayRuns({ overlays, width, height, fps, outDir, onFrame = null }) {
+export async function renderOverlayRuns({ overlays, width, height, fps, outDir, slug = null, onFrame = null }) {
 	const runs = activeRuns(overlays);
 	if (!runs.length) return { runs: [] };
-	const { cdp, close } = await openChrome(width, height);
+	const { cdp, close } = await openChrome(width, height, 30_000, slug);
 	try {
 		await cdp.call("Page.enable");
 		await cdp.call("Runtime.enable");

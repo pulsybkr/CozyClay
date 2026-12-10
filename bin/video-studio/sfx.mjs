@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { withEpisodeLock, writeJsonAtomic } from "./episode-io.mjs";
 import { loadVideoEnv } from "./nouveau-voice.mjs";
 import { resolveCue } from "./plan.mjs";
 import { mixEpisodeStems } from "./sfx-mix.mjs";
@@ -206,11 +207,14 @@ export async function buildEpisodeSfx({
 	const voice = existsSync(paths.voiceWav) ? { path: paths.voiceWav, vol: Number.isFinite(Number(timeline.audio?.voiceVol)) ? Number(timeline.audio.voiceVol) : 1.0 } : null;
 	const mix = mixEpisodeStems({ sr: SAMPLE_RATE, fps, durationSec: timeline.durationSec, clipFiles, events: resolvedEvents, ambiences, music: musicCfg, voice, sfxOut: paths.sfxWav, musicOut });
 
-	timeline.audio = {
-		...(timeline.audio ?? {}), sfxPath: paths.sfxWav,
-		sfxVol: Number.isFinite(Number(sound.sfxVol)) ? Number(sound.sfxVol) : 1.0,
-		...(mix.musicWritten ? { musicPath: musicOut, musicVol: Number.isFinite(Number(sound.musicVol)) ? Number(sound.musicVol) : 1.0 } : {}),
-	};
-	writeFileSync(paths.timelineFile, `${JSON.stringify(timeline, null, 2)}\n`, "utf8");
+	await withEpisodeLock(paths, () => {
+		const latest = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
+		latest.audio = {
+			...(latest.audio ?? {}), sfxPath: paths.sfxWav,
+			sfxVol: Number.isFinite(Number(sound.sfxVol)) ? Number(sound.sfxVol) : 1.0,
+			...(mix.musicWritten ? { musicPath: musicOut, musicVol: Number.isFinite(Number(sound.musicVol)) ? Number(sound.musicVol) : 1.0 } : {}),
+		};
+		writeJsonAtomic(paths.timelineFile, latest);
+	});
 	return { ok: true, slug: paths.slug, sfxWav: paths.sfxWav, ...(mix.musicWritten ? { musicWav: musicOut } : {}), eventCount: resolvedEvents.length, ambienceSegments: ambiences.length, generatedCount: generated.length, cachedCount: clipSpecs.size - missing.length, ...mix };
 }

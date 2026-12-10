@@ -10,6 +10,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { adaptCharacterScene } from "../../src/character-import.js";
 import { meshIdForBytes } from "../../src/scene-assets.js";
 import { episodePaths } from "./episode.mjs";
+import { withEpisodeLock, withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { generateFigure } from "./vroid.mjs";
 
 const SCHEMA = "cozyclay.cast.v1";
@@ -28,9 +29,12 @@ export function readCast(slug, rootDir) {
 
 /** The service did not answer during setup: the episode goes on with the Studio's figures (the setup's check stands down). */
 export function markCastUnavailable(slug, rootDir) {
-	const paths = episodePaths(slug, { rootDir }), cast = readCast(slug, rootDir);
-	mkdirSync(castDir(paths), { recursive: true });
-	writeFileSync(castFile(paths), `${JSON.stringify({ ...cast, unavailable: true })}\n`, "utf8");
+	const paths = episodePaths(slug, { rootDir });
+	withEpisodeLockSync(paths, () => {
+		const cast = readCast(slug, rootDir);
+		mkdirSync(castDir(paths), { recursive: true });
+		writeJsonAtomic(castFile(paths), { ...cast, unavailable: true }, { indent: null });
+	});
 }
 
 /** The characters the plan names, in the order the sets first list them. */
@@ -74,7 +78,7 @@ async function madeOnce(args, options, { pauseMs = 3000 } = {}) {
  * Each figure is made (about 45 s, two at a time), kept in cast/ and recorded; a name made again replaces its figure.
  */
 export async function generateCast({ slug, rootDir, characters, env = process.env, fetchImpl = fetch }) {
-	const paths = episodePaths(slug, { rootDir }), dir = castDir(paths), cast = readCast(slug, rootDir), results = [];
+	const paths = episodePaths(slug, { rootDir }), dir = castDir(paths), results = [], updated = {};
 	mkdirSync(dir, { recursive: true });
 	const queue = [...characters];
 	const work = async () => {
@@ -88,7 +92,7 @@ export async function generateCast({ slug, rootDir, characters, env = process.en
 				writeFileSync(join(dir, `${key}.vrm`), figure.vrm);
 				if (figure.portrait) writeFileSync(join(dir, `${key}.png`), figure.portrait);
 				const { assetId, skin } = await skinOfFile(figure.vrm, name);
-				cast.members[name] = { key, file: `cast/${key}.vrm`, portrait: figure.portrait ? `cast/${key}.png` : null, vroidId: figure.id, recipe, assetId, skin };
+				updated[name] = { key, file: `cast/${key}.vrm`, portrait: figure.portrait ? `cast/${key}.png` : null, vroidId: figure.id, recipe, assetId, skin };
 				results.push({ name, ok: true, portrait: figure.portrait ? join(dir, `${key}.png`) : null });
 			} catch (error) {
 				results.push({ name, ok: false, error: error.message });
@@ -96,7 +100,11 @@ export async function generateCast({ slug, rootDir, characters, env = process.en
 		}
 	};
 	await Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, work));
-	delete cast.unavailable;
-	writeFileSync(castFile(paths), `${JSON.stringify(cast)}\n`, "utf8");
+	await withEpisodeLock(paths, () => {
+		const cast = readCast(slug, rootDir);
+		Object.assign(cast.members, updated);
+		delete cast.unavailable;
+		writeJsonAtomic(castFile(paths), cast, { indent: null });
+	});
 	return { members: results };
 }

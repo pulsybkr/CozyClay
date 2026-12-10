@@ -1,5 +1,6 @@
 // Dress a 3D set inside episodes/<slug>/project.cclayproject (atmosphere/lighting, practical lights, textures, cast, primitives, Polyfork/Poly Pizza GLBs).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { withEpisodeLock, writeJsonAtomic } from "./episode-io.mjs";
 import { MATERIAL_FINISHES, MATERIAL_PRESETS } from "../../src/material-presets.js";
 import { normalizeObjectLight } from "../../src/object-look.js";
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
@@ -160,8 +161,9 @@ export async function dressEpisodeSet({
 	rootDir, env = process.env, client = null,
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
-	ensureEpisodeDirs(paths);
-	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });
+	return withEpisodeLock(paths, async () => {
+		ensureEpisodeDirs(paths);
+		if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });
 
 	const parsed = readProjectDocument(readFileSync(paths.projectFile, "utf8"));
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}).`);
@@ -191,7 +193,7 @@ export async function dressEpisodeSet({
 		name: episode.title || paths.slug, castStyle: project.castStyle,
 		assets: projectAssets, savedAt: Date.now(), workflow: project.workflow,
 	});
-	writeFileSync(paths.projectFile, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
+	writeJsonAtomic(paths.projectFile, nextDoc);
 	let activeScene = scene;
 	if (refitCameras && Array.isArray(characters) && characters.length && existsSync(paths.timelineFile)) {
 		syncEpisodeScene({ slug, rootDir, resetCameras: true });
@@ -221,4 +223,5 @@ export async function dressEpisodeSet({
 			...(issues.length ? { next: "Corrige chaque point de quality.issues avant de passer à la suite." } : {}),
 		},
 	};
+	});
 }

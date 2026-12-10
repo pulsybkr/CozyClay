@@ -3,7 +3,8 @@
 // point (focusAt { x, y, z }); resolveFocus finds it among the set's objects by name and answers the point to aim at,
 // how big it is and which way it faces, so computeShotFraming puts the camera at the right distance for a phone or a
 // building. seedFocusCameras re-aims those shots on the BUILT set (the plan's first sync had an empty set to read).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { episodePaths } from "./episode.mjs";
 import { computeShotFraming } from "./framing.mjs";
 import { isFocusShot } from "./shot-kind.mjs";
@@ -92,7 +93,8 @@ export function focusCameraKeys(scene, shot, { startFrame, endFrame, aspect }) {
  */
 export function seedFocusCameras({ slug, rootDir, dry = false }) {
 	const paths = episodePaths(slug, { rootDir });
-	if (!existsSync(paths.projectFile) || !existsSync(paths.timelineFile)) return { changed: false, seeded: [] };
+	return withEpisodeLockSync(paths, () => {
+		if (!existsSync(paths.projectFile) || !existsSync(paths.timelineFile)) return { changed: false, seeded: [] };
 	const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
 	const planned = new Map((timeline.shots ?? []).filter(isFocusShot).map((shot) => [shot.id, shot]));
 	if (!planned.size) return { changed: false, seeded: [] };
@@ -108,6 +110,7 @@ export function seedFocusCameras({ slug, rootDir, dry = false }) {
 			seeded.push(row.id);
 		}
 	}
-	if (seeded.length && !dry) writeFileSync(paths.projectFile, `${JSON.stringify(project, null, 2)}\n`, "utf8");
+	if (seeded.length && !dry) writeJsonAtomic(paths.projectFile, project);
 	return { changed: seeded.length > 0, seeded };
+	});
 }

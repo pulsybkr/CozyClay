@@ -1,5 +1,6 @@
 // Word-cued timeline compiler, pace/anti-monotony auditor, and shotlist generator.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { withEpisodeLockSync, writeJsonAtomic, writeTextAtomic } from "./episode-io.mjs";
 import { compileFxPlan, fxShotlistLines } from "./fx-spec.mjs";
 import { aspectDimensions, DEFAULT_FPS, DEFAULT_LEAD_FRAMES, DEFAULT_TAIL_SEC, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { compileActs, renderActsMarkdown } from "./acts.mjs";
@@ -132,7 +133,9 @@ function renderShotlistMarkdown(timeline) {
 }
 
 export function planEpisode({ slug, rootDir } = {}) {
-	const { episode, paths } = readEpisode(slug, { rootDir });
+	const { paths } = readEpisode(slug, { rootDir });
+	return withEpisodeLockSync(paths, () => {
+		const { episode } = readEpisode(slug, { rootDir });
 	ensureEpisodeDirs(paths);
 	const fps = Number(episode.fps || DEFAULT_FPS);
 	const defaultLead = Number.isFinite(Number(episode.lead)) ? Number(episode.lead) : DEFAULT_LEAD_FRAMES;
@@ -259,7 +262,8 @@ export function planEpisode({ slug, rootDir } = {}) {
 		pace,
 	};
 
-	writeFileSync(paths.timelineFile, `${JSON.stringify(timeline, null, 2)}\n`, "utf8");
-	writeFileSync(paths.shotlistFile, renderShotlistMarkdown(timeline), "utf8");
+	writeJsonAtomic(paths.timelineFile, timeline);
+	writeTextAtomic(paths.shotlistFile, renderShotlistMarkdown(timeline));
 	return { timeline, paths };
+	});
 }

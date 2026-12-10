@@ -1,5 +1,6 @@
 // Sync timeline.json sets & shots into CozyClay's native .cclayproject document (9:16 or 16:9).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
 import { createCharacterEntry, createScene, createSceneStage, NEW_CHARACTER_MODEL, SCENES_VERSION } from "../../src/scenes.js";
 import { FRAMING_PIVOT_Y } from "../../src/shot.js";
@@ -102,7 +103,9 @@ function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
 }
 
 export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast = true } = {}) {
-	const { episode, paths } = readEpisode(slug, { rootDir });
+	const { paths } = readEpisode(slug, { rootDir });
+	return withEpisodeLockSync(paths, () => {
+		const { episode } = readEpisode(slug, { rootDir });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) {
 		throw new Error(`Timeline missing for "${paths.slug}". Run plan first (${paths.timelineFile}).`);
@@ -183,6 +186,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 		savedAt: Date.now(),
 		workflow: existingProject?.workflow,
 	});
-	writeFileSync(paths.projectFile, `${JSON.stringify(projectDoc, null, 2)}\n`, "utf8");
+	writeJsonAtomic(paths.projectFile, projectDoc);
 	return { ok: true, slug: paths.slug, projectFile: paths.projectFile, aspect: timeline.aspect, sets: summarySets, totalShots: timeline.shots.length, ...(lightWarnings.length ? { warnings: lightWarnings } : {}) };
+	});
 }

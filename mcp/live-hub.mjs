@@ -5,6 +5,7 @@ import { bucketMs, sanitizeProps } from "../src/analytics.js";
 import { mcpToolCategory, mcpToolName } from "../src/execution-telemetry.js";
 
 import { WebSocket, WebSocketServer } from "ws";
+import { handlesInLane, laneMatches, parseLiveLane, verifyLiveClient } from "./live-lane.mjs";
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 5_000;
 /** A per-call override may extend a non-motion command, never past this ceiling. */
@@ -91,6 +92,7 @@ export class LiveHub {
 		this.pending = new Map();
 		this.workspaceIds = new Map();
 		this.workspaceMeta = new Map();
+		this.workspaceLanes = new Map();
 		this.workspaceQueues = new Map();
 		this.onWorkspaceConnected = null;
 		this.onEvent = null;
@@ -121,20 +123,17 @@ export class LiveHub {
 		return [...this.editors.keys()].map((handle) => ({ handle, meta: this.workspaceMeta.get(handle) ?? null }));
 	}
 
-	resolveWorkspace(name, workspaceHandle) {
+	resolveWorkspace(name, workspaceHandle, lane = null) {
 		if (workspaceHandle !== undefined) {
 			const socket = this.editors.get(workspaceHandle);
-			if (socket?.readyState === WebSocket.OPEN) return workspaceHandle;
+			const okLane = laneMatches(lane, this.workspaceLanes.get(workspaceHandle));
+			if (socket?.readyState === WebSocket.OPEN && okLane) return workspaceHandle;
 			throw hubError("STALE_HANDLE", `Unknown or stale live workspace handle "${workspaceHandle}".`);
 		}
-		const handles = this.workspaceHandles;
-		if (handles.length === 0) throw hubError("NO_EDITOR", "No live editor is connected.");
+		const handles = handlesInLane(this.editors, this.workspaceLanes, lane);
+		if (handles.length === 0) throw hubError("NO_EDITOR", lane ? `No live editor is connected on lane "${lane}".` : "No live editor is connected.");
 		if (handles.length === 1) return handles[0];
-		throw hubError(
-			"AMBIGUOUS_WORKSPACE",
-			`Live command ${name} requires workspace_handle; connected workspaces: ${handles.join(", ")}.`,
-			{ candidates: handles },
-		);
+		throw hubError("AMBIGUOUS_WORKSPACE", `Live command ${name} requires workspace_handle; connected workspaces: ${handles.join(", ")}.`, { candidates: handles });
 	}
 
 	static commandTimeoutMs(name) {
@@ -301,8 +300,8 @@ export class LiveHub {
 		return delivered;
 	}
 
-	async command(name, args, workspaceHandle, { timeoutMs } = {}) {
-		const handle = this.resolveWorkspace(name, workspaceHandle);
+	async command(name, args, workspaceHandle, { timeoutMs, lane = null } = {}) {
+		const handle = this.resolveWorkspace(name, workspaceHandle, lane);
 		const current = executionObserver.getStore();
 		const observer = current?.hub === this && current.handle === handle ? current : null;
 		if (observer && safely(() => observer.before(name))) {
@@ -371,7 +370,8 @@ export class LiveHub {
 			}
 		}
 		const now = Date.now();
-		this.sockets.set(socket, { role: null, connectedAt: now, lastSeenAt: now, awaitingPong: false });
+		const lane = parseLiveLane(request?.url).lane;
+		this.sockets.set(socket, { role: null, lane, connectedAt: now, lastSeenAt: now, awaitingPong: false });
 		socket.on("pong", () => this.markAlive(socket));
 		socket.on("ping", () => this.markAlive(socket));
 		let role = null;
@@ -406,7 +406,7 @@ export class LiveHub {
 					const state = this.sockets.get(socket);
 					if (state) state.role = role;
 					this.controllers.add(socket);
-					socket.send(JSON.stringify({ type: "ready", role, heartbeatMs: this.heartbeatMs, server: this.status().server }));
+					socket.send(JSON.stringify({ type: "ready", role, lane, heartbeatMs: this.heartbeatMs, server: this.status(lane).server }));
 					return;
 				}
 				role = "editor";
@@ -423,12 +423,12 @@ export class LiveHub {
 				if (state) state.role = role;
 				this.editors.set(workspaceHandle, socket);
 				this.workspaceIds.set(workspaceHandle, workspaceId);
-				// The editor can label itself so live_status can tell tabs apart.
+				this.workspaceLanes.set(workspaceHandle, lane);
 				const meta = frame.meta && typeof frame.meta === "object" ? frame.meta : null;
 				this.workspaceMeta.set(workspaceHandle, meta);
-				socket.send(JSON.stringify({ type: "workspace", handle: workspaceHandle, heartbeatMs: this.heartbeatMs }));
-				this.broadcastControllerEvent("editor_connected", { handle: workspaceHandle, workspaceId, meta });
-				this.onWorkspaceConnected?.({ workspaceHandle, workspaceId });
+				socket.send(JSON.stringify({ type: "workspace", handle: workspaceHandle, ...(lane ? { lane } : {}), heartbeatMs: this.heartbeatMs }));
+				this.broadcastControllerEvent("editor_connected", { handle: workspaceHandle, workspaceId, ...(lane ? { lane } : {}), meta }, lane);
+				this.onWorkspaceConnected?.({ workspaceHandle, workspaceId, lane });
 				return;
 			}
 			// An editor watching for a dead hub can ask at the application level;
@@ -468,12 +468,9 @@ export class LiveHub {
 		this.controllers.delete(socket);
 		for (const [handle, editor] of this.editors) {
 			if (editor === socket) {
-				const workspaceId = this.workspaceIds.get(handle) ?? null;
-				const meta = this.workspaceMeta.get(handle) ?? null;
-				this.editors.delete(handle);
-				this.workspaceIds.delete(handle);
-				this.workspaceMeta.delete(handle);
-				this.broadcastControllerEvent("editor_disconnected", { handle, workspaceId, meta });
+				const workspaceId = this.workspaceIds.get(handle) ?? null, meta = this.workspaceMeta.get(handle) ?? null, lane = this.workspaceLanes.get(handle) ?? null;
+				this.editors.delete(handle); this.workspaceIds.delete(handle); this.workspaceMeta.delete(handle); this.workspaceLanes.delete(handle);
+				this.broadcastControllerEvent("editor_disconnected", { handle, workspaceId, ...(lane ? { lane } : {}), meta }, lane);
 			}
 		}
 		for (const [id, pending] of this.pending) {
@@ -529,26 +526,23 @@ export class LiveHub {
 		}
 	}
 
-	broadcastControllerEvent(name, payload) {
+	broadcastControllerEvent(name, payload, lane = null) {
 		for (const socket of this.controllers) {
 			if (socket.readyState !== WebSocket.OPEN) continue;
+			if (!laneMatches(this.sockets.get(socket)?.lane ?? null, lane)) continue;
 			safely(() => socket.send(JSON.stringify({ type: "event", name, payload })));
 		}
 	}
 
-	/** What a controller needs to pick a workspace without guessing: who owns
-	 * the hub, and how long ago each editor was last heard from. */
-	status() {
+	status(lane = null) {
 		const now = Date.now();
 		return {
-			server: { port: this.port, owner: this.owner, pid: process.pid },
-			editors: [...this.editors].map(([handle, socket]) => {
-				const state = this.sockets.get(socket);
+			server: { port: this.port, owner: this.owner, pid: process.pid, ...(lane ? { lane } : {}) },
+			editors: handlesInLane(this.editors, this.workspaceLanes, lane).map((handle) => {
+				const socket = this.editors.get(handle), state = this.sockets.get(socket), editorLane = this.workspaceLanes.get(handle) ?? null;
 				return {
-					handle,
-					workspaceId: this.workspaceIds.get(handle) ?? null,
-					meta: this.workspaceMeta.get(handle) ?? null,
-					connectedAt: state?.connectedAt ?? null,
+					handle, workspaceId: this.workspaceIds.get(handle) ?? null, ...(editorLane ? { lane: editorLane } : {}),
+					meta: this.workspaceMeta.get(handle) ?? null, connectedAt: state?.connectedAt ?? null,
 					lastSeenMs: state ? now - state.lastSeenAt : null,
 					inFlight: [...this.pending.values()].filter((entry) => entry.socket === socket).length,
 				};
@@ -562,18 +556,19 @@ export class LiveHub {
 		const id = typeof frame?.id === "string" ? frame.id : null;
 		if (!id) return;
 		const reply = (body) => safely(() => socket.send(JSON.stringify(body)));
+		const lane = this.sockets.get(socket)?.lane ?? null;
 		try {
 			let value;
 			if (frame.type === "cmd" || frame.type === "tool") {
 				if (typeof frame.name !== "string" || !frame.name) throw hubError("EDITOR_ERROR", `A controller ${frame.type} frame must name what to run.`);
 				if (frame.type === "cmd") {
-					value = await this.command(frame.name, frame.args ?? {}, frame.workspaceHandle, { timeoutMs: frame.timeoutMs });
+					value = await this.command(frame.name, frame.args ?? {}, frame.workspaceHandle, { timeoutMs: frame.timeoutMs, lane });
 				} else {
 					if (typeof this.serveTool !== "function") throw hubError("CAPABILITY_MISSING", "This live hub owner does not serve registry tools.");
 					value = await this.serveTool(frame.name, frame.args ?? {}, frame.workspaceHandle);
 				}
 			} else if (frame.type === "status") {
-				value = this.status();
+				value = this.status(lane);
 			} else {
 				throw hubError("UNKNOWN_FRAME", `Unsupported controller frame "${frame.type}".`);
 			}
@@ -588,7 +583,7 @@ export class LiveHub {
 export async function startLiveHub(port, { token = null, owner = null, heartbeatMs = DEFAULT_HEARTBEAT_MS } = {}) {
 	let server;
 	try {
-		server = new WebSocketServer({ host: "127.0.0.1", port, path: "/live" });
+		server = new WebSocketServer({ host: "127.0.0.1", port, verifyClient: verifyLiveClient });
 		await new Promise((resolve, reject) => {
 			server.once("listening", resolve);
 			server.once("error", reject);

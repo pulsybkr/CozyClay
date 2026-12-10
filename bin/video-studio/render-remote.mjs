@@ -2,10 +2,11 @@
 // COZYCLAY_RENDER=modal-strict fails explicitly instead of falling back to local CPU). The shots go out in shares, one GPU each: a scene's
 // shots stay together (its figures load once per GPU) up to about COZYCLAY_MODAL_FRAMES frames a share, a long scene split between GPUs.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeSlugTmpDir } from "./episode-io.mjs";
 import { createAbortError, killChildTree, trackChildProcess } from "./process-guard.mjs";
 
 const WORKER = resolve(dirname(fileURLToPath(import.meta.url)), "modal_render.py");
@@ -93,9 +94,9 @@ function diagnosticDetail(out, err) {
  * renderOnModal({ projectFile, tasks: [{ id, sceneId, shotRow, startF, frameCount, outMp4 }], fps, captureOut, signal })
  * -> { ok, done: [ids], failed: [ids], shares: [lines], error?, aborted? }. run: the modal runner (a test gives its own).
  */
-export async function renderOnModal({ projectFile, tasks, fps, captureOut = null, occlusion = false, env = process.env, signal = null, run = runModal }) {
+export async function renderOnModal({ slug = null, projectFile, tasks, fps, captureOut = null, occlusion = false, env = process.env, signal = null, run = runModal }) {
 	const shares = planShares(tasks, Number(env.COZYCLAY_MODAL_FRAMES) || 240);
-	const dir = mkdtempSync(join(tmpdir(), "cozyclay-modal-"));
+	const dir = makeSlugTmpDir(slug, "modal-");
 	try {
 		const job = join(dir, "job.json");
 		writeFileSync(job, JSON.stringify({

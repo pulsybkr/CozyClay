@@ -1,10 +1,10 @@
 // Reusable headless CozyClay Studio browser runner (CDP over WebSocket + optional dist/ static server).
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeSlugTmpDir } from "./episode-io.mjs";
 import { connectCdp, createAbortError, killChildTree, trackChildProcess } from "./process-guard.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -99,13 +99,13 @@ export async function resolveStudioEndpoint(studioUrl, { moduleRoot = REPO_ROOT,
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000, signal = null } = {}) {
+export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000, signal = null, slug = null } = {}) {
 	if (signal?.aborted) throw createAbortError(signal, "Headless Studio launch aborted");
 	const chromePath = CHROME_CANDIDATES.find(existsSync);
 	if (!chromePath) throw new Error("Chrome/Chromium not found; set CHROME_PATH.");
 
 	const endpoint = await resolveStudioEndpoint(studioUrl);
-	const profileDir = mkdtempSync(join(tmpdir(), "cozyclay-video-chrome-"));
+	const profileDir = makeSlugTmpDir(slug, "chrome-");
 	const chromeEnv = { ...process.env };
 	if (process.platform === "linux") {
 		delete chromeEnv.DBUS_SESSION_BUS_ADDRESS;

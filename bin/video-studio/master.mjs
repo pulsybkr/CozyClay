@@ -1,8 +1,8 @@
 // Post-production assembly (cuts, reverse, flash/shake/freeze/look FX, ASS captions) and -14 LUFS mastering.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { makeSlugTmpDir, writeJsonAtomic } from "./episode-io.mjs";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
@@ -156,8 +156,7 @@ export function masterEpisode({
 	}
 
 	const overlayFrames = loadOverlayFrames(paths, timeline); // the on-screen layer, drawn by video_render_clips
-	const scratch = join(tmpdir(), `cozyclay-master-${paths.slug}-${Date.now()}`);
-	mkdirSync(scratch, { recursive: true });
+	const scratch = makeSlugTmpDir(paths.slug, "master-");
 	try {
 		const segFiles = [];
 		const lifts = shotLifts(timeline, (shot) => join(paths.clipsDir, `${shot}.mp4`));
@@ -234,7 +233,7 @@ export function masterEpisode({
 			...light,
 			builtAt: new Date().toISOString(),
 		};
-		writeFileSync(paths.reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+		writeJsonAtomic(paths.reportFile, report);
 		phase("contrôle du MP4 et rapport", lap());
 		let timing = null;
 		try { timing = writeEpisodeTiming({ slug: paths.slug, rootDir }); } catch { /* the timing never fails the master */ }

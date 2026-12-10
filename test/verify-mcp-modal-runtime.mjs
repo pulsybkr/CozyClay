@@ -121,17 +121,23 @@ try {
 		);
 
 		const first = runEnsure();
-		assert.equal(first.status, 0, `legacy cache without dist/ should refresh payload without npm ci: ${first.stderr}`);
-		assert.equal(readFileSync(join(fakeCache, "dist", "app", "index.html"), "utf8"), "<html>v1</html>", "dist/ must be synced into cache");
-		assert.equal(existsSync(join(fakeCache, ".runtime-manifest.json")), true, "runtime manifest must be written");
+		assert.equal(first.status, 0, `legacy cache without dist/ should stage versioned runtime without npm ci: ${first.stderr}`);
+		const rev1 = first.stdout.trim();
+		assert.equal(readFileSync(join(rev1, "dist", "app", "index.html"), "utf8"), "<html>v1</html>", "dist/ must be staged into versioned runtime");
+		assert.equal(existsSync(join(rev1, ".runtime-manifest.json")), true, "runtime manifest must be written");
 
-		// Now simulate `npm run build` updating dist/ and code update in src/ WITHOUT version bump
+		// Now simulate `npm run build` updating dist/ and code update in src/ WITHOUT version bump:
+		// must stage into a NEW versioned dir and switch `current` without mutating rev1 in place!
 		writeFileSync(join(fakePkg, "dist", "app", "index.html"), "<html>v2-rebuilt</html>");
 		writeFileSync(join(fakePkg, "src", "marker.js"), "export const v = 2;\n");
 		const second = runEnsure();
-		assert.equal(second.status, 0, `payload refresh after dist/ rebuild failed: ${second.stderr}`);
-		assert.equal(readFileSync(join(fakeCache, "dist", "app", "index.html"), "utf8"), "<html>v2-rebuilt</html>", "rebuilt dist/ must refresh cached dist/");
-		assert.equal(readFileSync(join(fakeCache, "src", "marker.js"), "utf8"), "export const v = 2;\n", "updated src/ must refresh cached src/");
+		assert.equal(second.status, 0, `versioned runtime refresh after dist/ rebuild failed: ${second.stderr}`);
+		const rev2 = second.stdout.trim();
+		assert.notEqual(rev2, rev1, "rebuild must produce a new versioned directory, never overwrite in place");
+		assert.equal(readFileSync(join(rev1, "dist", "app", "index.html"), "utf8"), "<html>v1</html>", "previous versioned runtime stays intact for running agents");
+		assert.equal(readFileSync(join(rev2, "dist", "app", "index.html"), "utf8"), "<html>v2-rebuilt</html>", "rebuilt dist/ must be in new versioned dir");
+		assert.equal(readFileSync(join(rev2, "src", "marker.js"), "utf8"), "export const v = 2;\n", "updated src/ must be in new versioned dir");
+		assert.equal(readFileSync(join(fakeCache, "current", "dist", "app", "index.html"), "utf8"), "<html>v2-rebuilt</html>", "current symlink points to latest revision");
 
 		// Keep any pre-existing episodes dir untouched if present inside an old cache during payload sync
 		mkdirSync(join(fakeCache, "episodes", "legacy-keep"), { recursive: true });
@@ -139,7 +145,7 @@ try {
 		writeFileSync(join(fakePkg, "dist", "app", "index.html"), "<html>v3</html>");
 		const third = runEnsure();
 		assert.equal(third.status, 0, third.stderr);
-		assert.equal(readFileSync(join(fakeCache, "episodes", "legacy-keep", "keep.txt"), "utf8"), "safe", "payload refresh must not delete unrelated dirs in cache");
+		assert.equal(readFileSync(join(fakeCache, "episodes", "legacy-keep", "keep.txt"), "utf8"), "safe", "versioned refresh must not delete unrelated dirs in cache");
 	}
 
 	// 1d. modal_render.py dist resolution (COZYCLAY_DIST_DIR, ROOT/dist, COZYCLAY_PKG_ROOT/dist, and explicit error)

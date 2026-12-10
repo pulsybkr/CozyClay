@@ -1,8 +1,8 @@
 // 6-9 frame motion flipbook contact-sheet generator per shot (out/grids/<shotId>.jpg).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { makeSlugTmpDir } from "./episode-io.mjs";
 import { requirePython } from "./preflight.mjs";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
@@ -107,12 +107,11 @@ export async function renderMotionGrid({
 	});
 	if (!targets.length) throw new Error(`No matching shots to build motion grid for "${paths.slug}".`);
 
-	const scratchDir = join(tmpdir(), `cozyclay-mgrid-${paths.slug}-${Date.now()}`);
-	mkdirSync(scratchDir, { recursive: true });
+	const scratchDir = makeSlugTmpDir(paths.slug, "mgrid-");
 	let studio = null;
 	try {
 		if (!mock) {
-			studio = await openHeadlessStudio({ studioUrl });
+			studio = await openHeadlessStudio({ studioUrl, slug: paths.slug });
 			await studio.openProject(projectRaw);
 		}
 		let activeSceneId = null;

@@ -4,9 +4,9 @@
 //   node render-job.mjs --probe      the Studio opens empty and says which WebGL renderer draws it
 // Prints one JSON line: { ok, webgl, frames, renderS, totalS }. A software renderer (SwiftShader, llvmpipe) refuses the
 // job when requireGpu: a cloud GPU that draws on its CPU would be paid for nothing, ten times slower.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { makeSlugTmpDir } from "./episode-io.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
 
@@ -17,8 +17,8 @@ const SOFTWARE = /swiftshader|llvmpipe|software/i;
 const t0 = Date.now();
 const arg = process.argv[2];
 const job = arg === "--probe" ? null : JSON.parse(readFileSync(arg, "utf8"));
-const studio = await openHeadlessStudio({ timeoutMs: 120_000 });
-const scratch = mkdtempSync(join(tmpdir(), "cozyclay-job-"));
+const studio = await openHeadlessStudio({ timeoutMs: 120_000, slug: job?.slug ?? null });
+const scratch = makeSlugTmpDir(job?.slug ?? null, "job-");
 try {
 	const webgl = await studio.evaluate(RENDERER);
 	if (!job) {

@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeJsonAtomic } from "./episode-io.mjs";
 import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
@@ -138,7 +139,7 @@ export async function renderEpisodeStills({
 			manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "mock" };
 		}
 	} else if (toRender.length) {
-		const studio = await openHeadlessStudio({ studioUrl, signal });
+		const studio = await openHeadlessStudio({ studioUrl, signal, slug: paths.slug });
 		try {
 			await studio.openProject(projectRaw);
 			if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
@@ -161,7 +162,7 @@ export async function renderEpisodeStills({
 		}
 	}
 
-	writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+	writeJsonAtomic(manifestPath, manifest);
 	return {
 		ok: true,
 		slug: paths.slug,

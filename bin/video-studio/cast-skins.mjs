@@ -5,7 +5,8 @@
 // shot gives it (says) as its mouth; episode.json springs: false marks each one springs: false (its hair and loose
 // clothes stiff, src/character-skin.js), the mark going again without it. Returns whether the file changed: the page,
 // which saved its live project into the file just before, then opens it again.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { join } from "node:path";
 import { episodePaths } from "./episode.mjs";
 import { castKey, readCast } from "./cast.mjs";
@@ -160,7 +161,9 @@ const readJson = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "ut
  * plan's lines leave unmet] }; dry: nothing written. episode.json mouth: false keeps every mouth shut, springs: false every
  * figure's hair and loose clothes stiff. */
 export function applyCastSkins({ slug, rootDir, dry = false }) {
-	const paths = episodePaths(slug, { rootDir }), cast = readCast(slug, rootDir), members = Object.entries(cast.members ?? {});
+	const paths = episodePaths(slug, { rootDir });
+	return withEpisodeLockSync(paths, () => {
+		const cast = readCast(slug, rootDir), members = Object.entries(cast.members ?? {});
 	if (!members.length || !existsSync(paths.projectFile)) return { changed: false, skinned: [], unmatched: [] };
 	const project = JSON.parse(readFileSync(paths.projectFile, "utf8"));
 	const timeline = readJson(paths.timelineFile), words = readJson(paths.wordsFile) ?? [];
@@ -189,6 +192,7 @@ export function applyCastSkins({ slug, rootDir, dry = false }) {
 			}
 		}
 	}
-	if (changed && !dry) writeFileSync(paths.projectFile, `${JSON.stringify(project, null, 2)}\n`, "utf8");
+	if (changed && !dry) writeJsonAtomic(paths.projectFile, project);
 	return { changed, skinned: [...skinned], unmatched, ...(said.issues.length ? { says: said.issues } : {}) };
+	});
 }

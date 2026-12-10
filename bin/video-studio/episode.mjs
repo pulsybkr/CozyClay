@@ -1,8 +1,9 @@
 // Episode contract and storage helpers for CozyClay 3D Video Studio (episodes/<slug>/).
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeJsonAtomic } from "./episode-io.mjs";
 import { normalizeLength } from "./length.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -232,21 +233,20 @@ export function createEpisode({
 		fx: [],
 		sound: { events: [], ambiences: {} },
 	};
-	writeFileSync(paths.episodeFile, `${JSON.stringify(episode, null, 2)}\n`, "utf8");
+	writeJsonAtomic(paths.episodeFile, episode);
 	return { episode, paths };
 }
 
 export function readEpisode(slug, { rootDir } = {}) {
 	const paths = episodePaths(slug, { rootDir });
 	if (!existsSync(paths.episodeFile)) throw new Error(`Episode "${paths.slug}" does not exist (${paths.episodeFile}).`);
-	const episode = JSON.parse(readFileSync(paths.episodeFile, "utf8"));
-	return { episode, paths };
+	return { episode: JSON.parse(readFileSync(paths.episodeFile, "utf8")), paths };
 }
 
 export function writeEpisode(slug, episode, { rootDir } = {}) {
 	const paths = episodePaths(slug, { rootDir });
 	ensureEpisodeDirs(paths);
-	writeFileSync(paths.episodeFile, `${JSON.stringify(episode, null, 2)}\n`, "utf8");
+	writeJsonAtomic(paths.episodeFile, episode);
 	return { episode, paths };
 }
 

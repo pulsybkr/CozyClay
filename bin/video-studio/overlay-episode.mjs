@@ -1,9 +1,10 @@
 // Draws an episode's on-screen layer: reads timeline.overlays, renders the frames (cached by content hash) into
 // out/overlays/ and writes the manifest the master reads. Run by video_render_clips.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { aspectDimensions, ensureEpisodeDirs, finalResolution, readEpisode, RESOLUTIONS } from "./episode.mjs";
+import { writeJsonAtomic } from "./episode-io.mjs";
 import { overlayHash, overlayManifestPath } from "./overlay-composite.mjs";
 import { activeRuns } from "./overlay-cues.mjs";
 import { renderOverlayRuns } from "./overlay-render.mjs";
@@ -53,7 +54,7 @@ export async function renderEpisodeOverlays({ slug, rootDir, width = null, heigh
 	}
 	const outDir = dirname(manifestFile);
 	mkdirSync(outDir, { recursive: true });
-	const { runs } = mock ? { runs: mockOverlayRuns({ overlays, ...size, fps, outDir }) } : await renderOverlayRuns({ overlays, ...size, fps, outDir });
-	writeFileSync(manifestFile, `${JSON.stringify({ schema: "cozyclay.overlay-frames.v1", hash, ...size, fps, mock, runs }, null, 2)}\n`, "utf8");
+	const { runs } = mock ? { runs: mockOverlayRuns({ overlays, ...size, fps, outDir }) } : await renderOverlayRuns({ overlays, ...size, fps, outDir, slug: paths.slug });
+	writeJsonAtomic(manifestFile, { schema: "cozyclay.overlay-frames.v1", hash, ...size, fps, mock, runs });
 	return { ok: true, slug: paths.slug, overlays: overlays.length, frames: runs.reduce((n, r) => n + r.frames, 0), runs: runs.length, cached: false, ...size, dir: outDir };
 }

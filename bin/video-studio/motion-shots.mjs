@@ -2,7 +2,8 @@
 // A shot is compiled as the Studio's motion tool compiles (bin/agent/motion-run.mjs): the studio variant, the set's drawn
 // shapes (motion-shapes.mjs), the bodies' scale and tint. The set objects its motion moves ride tracks of the takes
 // (motion-objects.mjs), and a motion that misses an object or goes through a prop is refused (motion-gate.mjs).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { withEpisodeLock, withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { join } from "node:path";
 import xBot from "../../src/motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
@@ -89,7 +90,9 @@ export async function lowvisSceneForShot({ slug, shotId, rootDir } = {}) {
 
 /** Stitch all compiled per-shot lowvis tracks for a scene into each character's motionTake in project.cclayproject. */
 export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
-	const { episode, paths } = readEpisode(slug, { rootDir });
+	const { paths } = readEpisode(slug, { rootDir });
+	return withEpisodeLockSync(paths, () => {
+		const { episode } = readEpisode(slug, { rootDir });
 	const parsed = readProjectDocument(readFileSync(paths.projectFile, "utf8"));
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}).`);
 	const project = parsed.project;
@@ -114,7 +117,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 			scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout, name: episode.title || paths.slug,
 			castStyle: project.castStyle, assets: project.assets, savedAt: Date.now(), workflow: project.workflow,
 		});
-		writeFileSync(paths.projectFile, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
+		writeJsonAtomic(paths.projectFile, nextDoc);
 		return { ok: true, sceneId, stitchedCharacters: [] };
 	}
 
@@ -182,9 +185,10 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 		savedAt: Date.now(),
 		workflow: project.workflow,
 	});
-	writeFileSync(paths.projectFile, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
+	writeJsonAtomic(paths.projectFile, nextDoc);
 	const stale = staleShotIssues(scene, shotRecords);
 	return { ok: true, sceneId, stitchedCharacters, ...(stale.notes.length ? { staleShots: stale.notes } : {}) };
+	});
 }
 
 /**
@@ -237,9 +241,10 @@ export async function animateEpisodeShot({
 		frameCount: clip.frameCount, targetFrames: info.frameCount, scene: result.scene, spec: result.spec,
 		tracks, checksText: result.text ?? "", ...(refused.length ? { accepted: refused } : {}), compiledAt: new Date().toISOString(),
 	};
-	writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
-
-	const stitched = install ? stitchSceneMotions({ slug, sceneId: info.sceneId, rootDir }) : null;
+	const stitched = await withEpisodeLock(paths, () => {
+		writeJsonAtomic(recordPath, record);
+		return install ? stitchSceneMotions({ slug, sceneId: info.sceneId, rootDir }) : null;
+	});
 	const moved = [...new Set(Object.values(tracks).flatMap((t) => Object.keys(t.objects ?? {})))];
 	return {
 		ok: true, shotId, set: info.set, sceneId: info.sceneId, clipFrames: clip.frameCount, targetFrames: info.frameCount,

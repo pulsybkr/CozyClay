@@ -7,7 +7,8 @@
  * so it is written by the owner that started the hub and removed when that hub
  * closes or its process exits.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -25,10 +26,15 @@ export function publishLiveEndpoint({ port, token, owner, cwd = process.cwd() })
 	const record = { port, token, pid: process.pid, owner, cwd, startedAt: new Date().toISOString() };
 	const path = liveEndpointPath(port);
 	mkdirSync(liveDirectory(), { recursive: true, mode: 0o700 });
-	// `mode` only applies to a file this call creates, and a stale file from an
-	// earlier run may carry anything. Replace it rather than writing into it.
-	rmSync(path, { force: true });
-	writeFileSync(path, `${JSON.stringify(record, null, "\t")}\n`, { mode: 0o600 });
+	// Atomic temp file + rename with mode 0600 so concurrent readers never see a missing or half-written token file.
+	const tmp = `${path}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
+	try {
+		writeFileSync(tmp, `${JSON.stringify(record, null, "\t")}\n`, { mode: 0o600 });
+		renameSync(tmp, path);
+	} catch (error) {
+		rmSync(tmp, { force: true });
+		throw error;
+	}
 	published.add(port);
 	if (!exitHookInstalled) {
 		exitHookInstalled = true;

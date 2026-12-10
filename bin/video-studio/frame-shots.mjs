@@ -4,7 +4,8 @@
 // insert is never framed on a character: left as it is, or aimed at the focus it is given (focus.mjs). Two shots in a row
 // of one set left with the same camera (same size and view, cameras under SAME_M and SAME_DEG apart) are told.
 // reframeHint is video_animate_shot's line when the motion it installed takes the subject out of its shot's camera.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
 import { fovToFocalMm, shotAspectRatio } from "../../src/shot.js";
 import { readEpisode } from "./episode.mjs";
@@ -119,7 +120,9 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 	if (!ids.length) throw new Error("video_frame_shot needs shotId (or shots: [ids]).");
 	const settings = Object.fromEntries(Object.entries({ size, view, height, offset, focus }).filter(([, v]) => v !== undefined && v !== null && v !== ""));
 	if (ids.length > 1 && Object.keys(settings).length) throw new Error("size, view, height, offset and focus set one shot's camera: send them with one shotId.");
-	const state = load(slug, rootDir), report = [];
+	const { paths: lockPaths } = readEpisode(slug, { rootDir });
+	return withEpisodeLockSync(lockPaths, () => {
+		const state = load(slug, rootDir), report = [];
 	let timelineChanged = false;
 	for (const id of ids) {
 		const shot = state.planned.get(id), at = state.where.get(id);
@@ -133,12 +136,13 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 	const framed = report.filter((r) => r.status === "framed").map((r) => r.id), written = framed.length > 0 && !dry;
 	if (written) {
 		const { project, paths, episode } = state;
-		writeFileSync(paths.projectFile, `${JSON.stringify(createProjectDocument({ scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout, name: project.name || episode.title || paths.slug, castStyle: project.castStyle, assets: project.assets, savedAt: Date.now(), workflow: project.workflow }), null, 2)}\n`, "utf8");
-		if (timelineChanged) writeFileSync(paths.timelineFile, `${JSON.stringify(state.timeline, null, 2)}\n`, "utf8");
+		writeJsonAtomic(paths.projectFile, createProjectDocument({ scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout, name: project.name || episode.title || paths.slug, castStyle: project.castStyle, assets: project.assets, savedAt: Date.now(), workflow: project.workflow }));
+		if (timelineChanged) writeJsonAtomic(paths.timelineFile, state.timeline);
 	}
 	const sameFraming = sameFramings(state, new Set(framed), (id) => (ids.length === 1 && id === ids[0] ? settings : {}));
 	const sceneId = framed.length ? state.where.get(framed[0]).scene.id : null;
 	return { ok: report.every((r) => r.status !== "blocked"), slug: state.paths.slug, sceneId, framed, written, shots: report, ...(sameFraming.length ? { sameFraming } : {}) };
+	});
 }
 
 /**
