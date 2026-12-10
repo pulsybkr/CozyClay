@@ -214,7 +214,9 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 				if (step === "master") return masterEpisodeAuto({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
 				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, occlusion, journal: STUDIO });
 				const subs = existsSync(episodePaths(slug, { rootDir }).wordsFile) ? buildEpisodeSubtitles({ slug, rootDir }) : null;
-				const mastered = await masterEpisodeAuto({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
+				// mock clips never leave the machine: their master stays local too
+				const masterEnv = body.mock === true ? { ...process.env, COZYCLAY_RENDER: "local" } : process.env;
+				const mastered = await masterEpisodeAuto({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO, env: masterEnv });
 				return { ok: true, clips: clips.clips.length, renderedClips: clips.rendered, subtitles: Boolean(subs), ...mastered };
 			});
 			json(res, 200, { ok: true, step, result, status: episodeDetail(slug, rootDir) });
