@@ -165,7 +165,8 @@ src = pathlib.Path(${JSON.stringify(join(REPO, "bin", "video-studio", "modal_ren
 mod = ast.parse(src)
 fn = next((n for n in mod.body if isinstance(n, ast.FunctionDef) and n.name == "_resolve_dist_dir"), None)
 assert fn is not None, "_resolve_dist_dir helper missing in modal_render.py"
-ns = {"pathlib": pathlib}
+from collections.abc import Mapping
+ns = {"pathlib": pathlib, "Mapping": Mapping}  # the lone function is compiled without the module's imports
 exec(compile(ast.Module(body=[fn], type_ignores=[]), "modal_render.py", "exec"), ns)
 resolve_dist = ns["_resolve_dist_dir"]
 no_dist = pathlib.Path(${JSON.stringify(noDistRoot)})
