@@ -27,7 +27,7 @@ try {
 
 	const described = bounded.content[0].text;
 	assert.doesNotMatch(described, /previsMode/);
-	assert.match(described, /model: y-bot-tpose  kind: rig/);
+	assert.match(described, /model: y-bot-tpose {2}kind: rig/);
 	const before = s.describe().document;
 	const refused = await s.call("add_scene", { name: "REFUSED", expectedRevision: s.f.binding.refresh().revision + 1 });
 	assert.equal(refused.isError, true);
