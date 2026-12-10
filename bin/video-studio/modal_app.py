@@ -61,12 +61,14 @@ def _resolve_dist_dir(root: pathlib.Path, env: Mapping[str, str] | None = None) 
 
 
 def _attach_app_code(img: modal.Image, *, include_dist: bool) -> modal.Image:
+    img = img.env({"COZYCLAY_DEPLOYED_VERSION": DEPLOYED_VERSION, "COZYCLAY_DIST_DIR": "/app/dist"})
     if not modal.is_local():
         return img
     img = img.add_local_dir(ROOT / "bin" / "video-studio", "/app/bin/video-studio", ignore=IGNORE_PATTERNS)
-    journal_file = ROOT / "bin" / "agent" / "video-journal.mjs"
-    if journal_file.exists():
-        img = img.add_local_file(journal_file, "/app/bin/agent/video-journal.mjs")
+    for rel in ("bin/agent/video-journal.mjs", "bin/agent/motion-files.mjs"):
+        f = ROOT / rel
+        if f.exists():
+            img = img.add_local_file(f, f"/app/{rel}")
     img = img.add_local_dir(ROOT / "src", "/app/src", ignore=IGNORE_PATTERNS)
     dist_dir = _resolve_dist_dir(ROOT)
     fonts_dir = ROOT / "public" / "fonts" if (ROOT / "public" / "fonts").exists() else dist_dir / "fonts"
@@ -88,7 +90,6 @@ cpu_base_image = (
         "mkdir -p /app && printf '{\"name\":\"cozyclay-modal\",\"private\":true,\"type\":\"module\"}\\n' > /app/package.json",
         "cd /app && npm install --no-audit --no-fund three@0.187.0 three-mesh-bvh@0.9.16 three-bvh-csg@0.0.18 jpeg-js@0.4.4",
     )
-    .env({"COZYCLAY_DEPLOYED_VERSION": DEPLOYED_VERSION, "COZYCLAY_DIST_DIR": "/app/dist"})
 )
 
 cpu_image = _attach_app_code(cpu_base_image, include_dist=False)
