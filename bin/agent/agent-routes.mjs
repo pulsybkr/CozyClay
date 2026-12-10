@@ -189,7 +189,7 @@ async function liveToolsModules(mcpRuntime) {
 	if (!mcpRuntime) return Promise.all([import("../../mcp/tool-handlers.mjs"), import("../../mcp/live-hub.mjs"), import("../../mcp/journal-hook.mjs")]);
 	const root = await mcpRuntime.ensure();
 	const staged = (file) => pathToFileURL(join(root, "mcp", file)).href;
-	return Promise.all([import(staged("tool-handlers.mjs")), import(staged("live-hub.mjs")), import(staged("journal-hook.mjs"))]);
+	return Promise.all([import(staged("tool-handlers.mjs")), import(staged("live-hub.mjs")), import(staged("journal-hook.mjs")).catch(() => import("../../mcp/journal-hook.mjs").catch(() => ({ createJournalHook: () => ({ wrap: (_n, fn) => fn }) })))]);
 }
 // Video Studio agent bridges depend on `three` through bin/video-studio/* and src/*: in a packaged
 // install they load from the staged MCP runtime (bin/mcp-runtime.mjs copies bin/ and src/ there).
