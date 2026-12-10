@@ -204,14 +204,15 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 					emitVideoStudioEvent({ type: "project.updated", slug, sceneId: synced.sets?.[0]?.sceneId ?? null, step: "sync" });
 					return synced;
 				}
-				if (step === "stills") return renderEpisodeStills({ slug, rootDir, scale: body.scale ?? 0.5, force: body.force === true, mock: body.mock === true });
+				const occlusion = typeof body.occlusion === "boolean" ? body.occlusion : null;
+				if (step === "stills") return renderEpisodeStills({ slug, rootDir, scale: body.scale ?? 0.5, force: body.force === true, mock: body.mock === true, occlusion });
 				if (step === "board") return buildEpisodeStoryboard({ slug, rootDir, mode: body.mode === "shots" ? "shots" : "segments" });
 				if (step === "sfx") return buildEpisodeSfx({ slug, rootDir, dry: body.dry === true, mock: body.mock === true });
 				if (step === "mixcheck") return runEpisodeMixcheck({ slug, rootDir, marginDb: body.marginDb ?? 3.0 });
-				if (step === "render") return renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, journal: STUDIO });
+				if (step === "render") return renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, occlusion, journal: STUDIO });
 				if (step === "subtitles") return buildEpisodeSubtitles({ slug, rootDir });
 				if (step === "master") return masterEpisodeAuto({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
-				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, journal: STUDIO });
+				const clips = await renderEpisodeClips({ slug, rootDir, scale: body.scale ?? 1.0, resolution: body.resolution ?? null, force: body.force === true, mock: body.mock === true, occlusion, journal: STUDIO });
 				const subs = existsSync(episodePaths(slug, { rootDir }).wordsFile) ? buildEpisodeSubtitles({ slug, rootDir }) : null;
 				const mastered = await masterEpisodeAuto({ slug, rootDir, subtitles: body.subtitles !== false, journal: STUDIO });
 				return { ok: true, clips: clips.clips.length, renderedClips: clips.rendered, subtitles: Boolean(subs), ...mastered };
