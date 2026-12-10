@@ -92,6 +92,26 @@ try {
 		assert.deepEqual(particles(gate(shoot, episodeFacts(slug, tmpRoot), null)), [], "a steam emitter (hidden outside its window) answers it");
 	}
 
+	// 2b. The shoot's room check frames with the episode's aspect: one high plunging camera in an 8 x 8 m room sees
+	// ~20 % of the floor through a 9:16 frame (oversized room) but over 45 % through a 16:9 frame (no defect).
+	{
+		const projectBytes = readFileSync(paths.projectFile, "utf8"), timelineBytes = readFileSync(paths.timelineFile, "utf8");
+		const doc = JSON.parse(projectBytes);
+		const scene = doc.scenes.scenes.find((sc) => sc.id === "set-salon");
+		const wall = (id, x, z, scaleX, scaleZ) => ({ id, renderer: "cube", x, y: 1.25, z, scaleX, scaleY: 2.5, scaleZ });
+		scene.objects = [wall("w-n", 0, -4, 8, 0.2), wall("w-s", 0, 4, 8, 0.2), wall("w-e", 4, 0, 0.2, 8), wall("w-w", -4, 0, 0.2, 8), { id: "sofa", renderer: "cube", x: 0, y: 0.4, z: -2, scaleX: 2, scaleY: 0.8, scaleZ: 1 }];
+		scene.stage.characters = [{ id: "a", x: -2.5, z: -2.5 }, { id: "b", x: 2.5, z: -2.5 }, { id: "c", x: 0, z: 2.5 }];
+		const key = { frame: 0, framing: { pos: { x: 0, y: 2.5, z: 0.3 }, yaw: 0, pitch: -0.9, fovDeg: 75 } };
+		for (const row of scene.shotDocument.shots) row.cameraKeys = [key];
+		writeFileSync(paths.projectFile, JSON.stringify(doc), "utf8");
+		const oversized = () => gate({ kind: "shoot", set: "salon" }, episodeFacts(slug, tmpRoot), null).filter((i) => i.startsWith("le décor fait"));
+		assert.equal(oversized().length, 1, "9:16: the narrow frame leaves most of the room unseen");
+		writeFileSync(paths.timelineFile, JSON.stringify({ ...JSON.parse(timelineBytes), aspect: "16:9" }), "utf8");
+		assert.deepEqual(oversized(), [], "16:9: the same camera sees enough of the room");
+		writeFileSync(paths.projectFile, projectBytes, "utf8");
+		writeFileSync(paths.timelineFile, timelineBytes, "utf8");
+	}
+
 	// 3. The finish: a music track (or music === false) and a fresh video_mixcheck that passed. The master warns, never refuses.
 	{
 		const finish = (sentAt = null) => gate({ kind: "finish" }, episodeFacts(slug, tmpRoot), sentAt);
