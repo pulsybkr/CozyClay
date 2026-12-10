@@ -22,9 +22,24 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Forward slashes on every platform, so the mcp/ cut-off also works on Windows.
 const repoPath = (file) => relative(root, file).split("\\").join("/");
+// Video Studio agent bridges depend on `three` via bin/video-studio/* and src/*: agent-routes.mjs
+// loads their entrypoints through stagedAgentModule(mcpRuntime, ...) from the staged MCP runtime
+// (which copies bin/ and src/ next to `three`). Any direct import of them from a non-staged root
+// is still walked below and fails this check.
+const STAGED_VIDEO_STUDIO_BRIDGES = new Set([
+	"video-cast-tool.mjs",
+	"video-check-tool.mjs",
+	"video-director-routes.mjs",
+	"video-director-tool.mjs",
+	"video-frame-tool.mjs",
+	"video-studio-finish-tools.mjs",
+	"video-studio-live-bridge.mjs",
+	"video-studio-routes.mjs",
+	"video-studio-tools.mjs",
+]);
 const roots = [
 	"bin/cozyclay.mjs",
-	...readdirSync(join(root, "bin", "agent")).filter((name) => name.endsWith(".mjs")).map((name) => `bin/agent/${name}`),
+	...readdirSync(join(root, "bin", "agent")).filter((name) => name.endsWith(".mjs") && !STAGED_VIDEO_STUDIO_BRIDGES.has(name)).map((name) => `bin/agent/${name}`),
 	...readdirSync(join(root, "bin", "live")).filter((name) => name.endsWith(".mjs")).map((name) => `bin/live/${name}`),
 ];
 
@@ -66,6 +81,9 @@ function walk(file, chain) {
 
 for (const entry of roots) walk(join(root, entry), []);
 
+const mcpRuntimeSource = readFileSync(join(root, "bin", "mcp-runtime.mjs"), "utf8");
+assert.ok(mcpRuntimeSource.includes('cpSync(join(PKG_ROOT, "bin")') && mcpRuntimeSource.includes('cpSync(join(PKG_ROOT, "src")'),
+	"bin/mcp-runtime.mjs must stage bin/ and src/ so staged Video Studio bridges can resolve three");
 assert.ok(seen.size > 20, `expected to walk the sidecar's import graph, walked ${seen.size} files`);
 assert.deepEqual(offenders, [], `the npm package cannot resolve \`three\`; these launcher/agent import chains reach it:\n${offenders.join("\n")}`);
 console.log(`verify-package-agent-imports: ${seen.size} files reachable from bin/ stay off three`);

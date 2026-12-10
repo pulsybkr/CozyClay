@@ -191,6 +191,9 @@ async function liveToolsModules(mcpRuntime) {
 	const staged = (file) => pathToFileURL(join(root, "mcp", file)).href;
 	return Promise.all([import(staged("tool-handlers.mjs")), import(staged("live-hub.mjs"))]);
 }
+// Video Studio agent bridges depend on `three` through bin/video-studio/* and src/*: in a packaged
+// install they load from the staged MCP runtime (bin/mcp-runtime.mjs copies bin/ and src/ there).
+const stagedAgentModule = async (mcpRuntime, file) => import(mcpRuntime ? pathToFileURL(join(await mcpRuntime.ensure(), "bin", "agent", file)).href : new URL(`./${file}`, import.meta.url).href);
 
 /** Start the optional registry/live dependencies without making signed-out
  * startup depend on an MCP dependency install. Failures remain visible on use. */
@@ -376,7 +379,7 @@ export function createAgentHandler({ auth = defaultAuth, codex, models, codexBas
 	const handleStudioTurn = async (req, res, value, path) => {
 		const { StudioProtocolError, validateStudioContextFreshness } = await import("../../src/studio-agent-protocol.js");
 		const [{ createStudioTools }, { encodeStudioContext }, { createScriptTool }, { runSupervisor, shouldSupervise }, { createPlanTool }, { reviewedStart, createTurnReview, turnRelations }, { followUpExchange }, { createAssetLibraryStudioTools }, { createVideoStudioAgentTools }] = await Promise.all([
-			import("./studio-tools.mjs"), import("../../src/studio-agent-context.js"), import("./script-tool.mjs"), import("./supervisor.mjs"), import("./plan-tool.mjs"), import("./studio-review.mjs"), import("./supervisor-followup.mjs"), import("./asset-library/studio-tools.mjs"), import("./video-studio-tools.mjs"),
+			import("./studio-tools.mjs"), import("../../src/studio-agent-context.js"), import("./script-tool.mjs"), import("./supervisor.mjs"), import("./plan-tool.mjs"), import("./studio-review.mjs"), import("./supervisor-followup.mjs"), import("./asset-library/studio-tools.mjs"), stagedAgentModule(mcpRuntime, "video-studio-tools.mjs"),
 		]);
 		const hubDeps = await runtime; const hub = hubDeps.liveHub || liveHub;
 		if (path === "/agent/stop") {
@@ -619,7 +622,7 @@ export function createAgentHandler({ auth = defaultAuth, codex, models, codexBas
 		if (port !== undefined && !allowAgentOrigin(req, typeof port === "function" ? port() : port)) {
 			json(res, 403, { error: "forbidden origin" }); return true;
 		}
-		if (path.startsWith("/agent/video/") && path !== "/agent/video/providers") return (await import("./video-studio-routes.mjs")).handleVideoStudioRoute(req, res, path);
+		if (path.startsWith("/agent/video/") && path !== "/agent/video/providers") return (await stagedAgentModule(mcpRuntime, "video-studio-routes.mjs")).handleVideoStudioRoute(req, res, path);
 		if (path.startsWith("/agent/turn/") && path.endsWith("/events") && req.method === "GET") {
 			if (!await hasAnyCredential()) { json(res, 401, { error: { code: "AUTH_REQUIRED", message: "Sign in or configure a provider key." } }); return true; }
 			const turnId = decodeURIComponent(path.slice("/agent/turn/".length, -"/events".length));
