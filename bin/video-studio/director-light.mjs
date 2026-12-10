@@ -13,13 +13,17 @@ export function lightGuide({ interior }) {
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
-/** The lights of a saved scene whose range stops before their target (a spot's aim, else the floor under the light). */
+/** The lights of a saved scene with a shadowed point-light or a range that stops before their target (a spot's aim, else the floor under the light). */
 export function lightIssues(scene) {
 	const issues = [];
 	for (const o of scene?.objects ?? []) {
 		const light = o?.renderer === "light" && !o.hidden ? o.light : null;
+		if (!light) continue;
+		if (light.type === "point" && light.shadow === true) {
+			issues.push(`la point-light « ${o.name || o.id} » a shadow: true : mets shadow: false (une point-light à ombre n'éclaire rien en intérieur ; réserve shadow: true aux spot-light)`);
+		}
 		const range = Number(light?.range) || 0;
-		if (!light || range <= 0) continue;
+		if (range <= 0) continue;
 		const at = { x: Number(o.x) || 0, y: Number(o.y) || 0, z: Number(o.z) || 0 };
 		const aim = light.aim && Number.isFinite(Number(light.aim.x)) ? { x: Number(light.aim.x), y: Number(light.aim.y) || 0, z: Number(light.aim.z) || 0 } : { ...at, y: 0 };
 		const reach = dist(at, aim);

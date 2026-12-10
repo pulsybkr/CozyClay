@@ -16,6 +16,7 @@ import { masterEpisodeAuto } from "../video-studio/modal-master.mjs";
 import { episodeMarkOf, markProjectText, writeProjectSafely } from "./video-studio-live-bridge.mjs";
 import { handleDirectorRoute } from "./video-director-routes.mjs";
 import { journalSave, noteStudioEpisode } from "./video-journal.mjs";
+import { guardProjectText } from "../video-studio/light-guard.mjs";
 import { logEvent, timed } from "../video-studio/journal.mjs";
 
 // The Studio's own runs (the Video panel): their tool calls and phases are the Studio's in the episode journal.
@@ -182,8 +183,9 @@ export async function handleVideoStudioRoute(req, res, path, { rootDir } = {}) {
 			const p = episodePaths(slug, { rootDir });
 			ensureEpisodeDirs(p);
 			const replaced = existsSync(p.projectFile);
-			writeProjectSafely(p.projectFile, raw);
-			json(res, 200, { ok: true, slug, projectFile: p.projectFile, bytes: Buffer.byteLength(raw) });
+			const guarded = guardProjectText(raw);
+			writeProjectSafely(p.projectFile, guarded.text);
+			json(res, 200, { ok: true, slug, projectFile: p.projectFile, bytes: Buffer.byteLength(guarded.text), ...(guarded.warnings.length ? { warnings: guarded.warnings } : {}) });
 			// once answered: what changed against the file it replaced (kept as .bak by writeProjectSafely), in the episode journal
 			noteStudioEpisode({ slug, rootDir });
 			journalSave({ rootDir, slug, previous: replaced ? `${p.projectFile}.bak` : null, after: parsed.project });

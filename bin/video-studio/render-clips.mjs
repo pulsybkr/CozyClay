@@ -10,6 +10,7 @@ import { openHeadlessStudio } from "./headless-studio.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
 import { holdRestPoses } from "./hold-pose.mjs";
+import { guardProjectLights } from "./light-guard.mjs";
 import { remoteRenderMode, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
 import { restorePlannedMoves } from "./move-restore.mjs";
@@ -115,11 +116,8 @@ export async function renderEpisodeClips({
 	const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
 	let projectRaw = readFileSync(paths.projectFile, "utf8");
 	// a character at rest (the T) holds its last pose through the shots nobody animated (hold-pose.mjs)
-	const held = JSON.parse(projectRaw);
-	if (holdRestPoses(held)) {
-		projectRaw = JSON.stringify(held);
-		withEpisodeLockSync(paths, () => writeJsonAtomic(paths.projectFile, held, { indent: null }));
-	}
+	const held = JSON.parse(projectRaw), lightWarnings = guardProjectLights(held);
+	if (holdRestPoses(held) || lightWarnings.length) { projectRaw = JSON.stringify(held); withEpisodeLockSync(paths, () => writeJsonAtomic(paths.projectFile, held, { indent: null })); }
 	// a move the plan asked for that a reframe left still is given back here, in memory only: the file stays the one an
 	// open Studio holds (move-restore.mjs). The keys change, so the clip's hash does too: no still clip is served again.
 	const moves = restorePlannedMoves(held, timeline);
@@ -166,7 +164,7 @@ export async function renderEpisodeClips({
 	const effectiveMode = mock ? "mock" : (renderMode || remoteRenderMode());
 	const providers = {};
 	let remote = null, fallback = null;
-	const warnings = [];
+	const warnings = [...lightWarnings];
 	const recordProvider = (provider) => { providers[provider] = (providers[provider] || 0) + 1; };
 	if (toRender.length && mock) {
 		for (const task of toRender) {

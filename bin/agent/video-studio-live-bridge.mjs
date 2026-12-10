@@ -4,6 +4,7 @@ import { readEpisode } from "../video-studio/episode.mjs";
 import { EPISODE_MARK } from "../video-studio/sync-scene.mjs";
 import { readDirector } from "../video-studio/director.mjs";
 import { mergeOpenScene } from "../video-studio/project-merge.mjs";
+import { guardProjectText } from "../video-studio/light-guard.mjs";
 import { emitVideoStudioEvent } from "./video-studio-routes.mjs";
 
 const STUDIO_PROJECT_TIMEOUT_MS = 30_000;
@@ -136,7 +137,8 @@ export async function saveEpisodeFromLiveStudio({
 	const lanes = readDirector({ slug: paths.slug, rootDir });
 	const merged = lanes?.status === "running" && lanes.input?.lanes === 2 && existsSync(paths.projectFile)
 		? mergeOpenScene(readFileSync(paths.projectFile, "utf8"), exported.text) : null;
-	writeProjectSafely(paths.projectFile, merged?.text ?? exported.text);
+	const guarded = guardProjectText(merged?.text ?? exported.text);
+	writeProjectSafely(paths.projectFile, guarded.text);
 	emitVideoStudioEvent({ type: "episode.saved", slug: paths.slug });
 	const scenes = liveScenes.map((sc) => ({
 		id: sc.id,
@@ -153,5 +155,6 @@ export async function saveEpisodeFromLiveStudio({
 		activeSceneId: parsed.project.scenesDocument?.activeSceneId ?? null, // this tab's open scene (the file's may be another tab's)
 		sceneCount: scenes.length,
 		scenes,
+		...(guarded.warnings.length ? { warnings: guarded.warnings } : {}),
 	};
 }

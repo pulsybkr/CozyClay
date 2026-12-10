@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { writeJsonAtomic } from "./episode-io.mjs";
+import { withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
+import { guardProjectText } from "./light-guard.mjs";
 import { join } from "node:path";
 import { readProjectDocument } from "../../src/project.js";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
@@ -108,7 +109,9 @@ export async function renderEpisodeStills({
 	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });
 
 	const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
-	const projectRaw = readFileSync(paths.projectFile, "utf8");
+	const guarded = guardProjectText(readFileSync(paths.projectFile, "utf8"));
+	const projectRaw = guarded.text;
+	if (guarded.changed) withEpisodeLockSync(paths, () => writeJsonAtomic(paths.projectFile, JSON.parse(projectRaw), { indent: null }));
 	const parsed = readProjectDocument(projectRaw);
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}): ${paths.projectFile}`);
 
@@ -186,6 +189,7 @@ export async function renderEpisodeStills({
 		height: output.height,
 		rendered: toRender.length,
 		cached: tasks.length - toRender.length,
+		...(guarded.warnings.length ? { warnings: guarded.warnings } : {}),
 		stills: tasks.map((t) => ({ shot: t.shot.id, set: t.shot.set, frame: t.frame, path: t.outPath, cached: t.cached })),
 	};
 }

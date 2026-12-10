@@ -38,3 +38,26 @@ export function guardSceneLights(scene) {
 	}
 	return warnings;
 }
+
+/**
+ * Guard every scene of a parsed CozyClay project document (live Studio save, WebUI PUT, stills, clips) in place.
+ * Returns all POINT_LIGHT_SHADOW receipt warnings across all scenes.
+ */
+export function guardProjectLights(doc) {
+	const scenes = doc?.scenes?.scenes ?? doc?.scenesDocument?.scenes ?? [];
+	const warnings = [];
+	for (const scene of scenes) warnings.push(...guardSceneLights(scene));
+	return warnings;
+}
+
+/**
+ * Guard serialized `.cclayproject` JSON text without re-serializing clean projects (which can weigh 40–180 MB).
+ * Returns `{ text, warnings, changed }`.
+ */
+export function guardProjectText(text) {
+	if (typeof text !== "string" || !/"shadow"\s*:\s*true\b/.test(text)) return { text, warnings: [], changed: false };
+	const doc = JSON.parse(text);
+	const warnings = guardProjectLights(doc);
+	if (!warnings.length) return { text, warnings: [], changed: false };
+	return { text: JSON.stringify(doc), warnings, changed: true };
+}
