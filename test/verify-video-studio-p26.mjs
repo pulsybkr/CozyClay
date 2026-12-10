@@ -24,6 +24,7 @@ import { createToolHandlers } from "../mcp/tool-handlers.mjs";
 import { createVideoStudioAgentTools } from "../bin/agent/video-studio-tools.mjs";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "cozyclay-video-p26-"));
+process.env.COZYCLAY_RENDER = "local";
 const SKEL = { model: "x-bot-tpose", names: xBot.bones.map((b) => b.name) };
 const slug = "p26-actions";
 const ROW = { rotX: 0, rotZ: 0, path: null, parent: null, attach: null, hidden: false, footprint: { width: 1, depth: 1 }, height: 1, supportY: 1 };

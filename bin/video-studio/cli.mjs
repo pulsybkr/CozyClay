@@ -8,6 +8,7 @@ import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderEpisodeStills } from "./stills.mjs";
 import { buildEpisodeStoryboard } from "./board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "./motion-shots.mjs";
+import { remoteRender } from "./render-remote.mjs";
 import { renderMotionGrid } from "./motiongrid.mjs";
 import { buildEpisodeSfx, listSfxLibrary } from "./sfx.mjs";
 import { runEpisodeMixcheck } from "./mixcheck.mjs";
@@ -169,7 +170,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 		const shotId = positional[2] || flags.shot;
 		const spec = flags["spec-file"] ? JSON.parse(readFileSync(String(flags["spec-file"]), "utf8")) : JSON.parse(String(flags.spec || "{}"));
 		const scene = flags["scene-file"] ? JSON.parse(readFileSync(String(flags["scene-file"]), "utf8")) : null;
-		return animateEpisodeShot({ slug, shotId, spec, scene, install: flags["no-install"] !== true, accept: flags.accept === true, rootDir });
+		return animateEpisodeShot({ slug, shotId, spec, scene, install: flags["no-install"] !== true, accept: flags.accept === true, rootDir, remote: remoteRender() });
 	}
 
 	if (cmd === "motiongrid") {

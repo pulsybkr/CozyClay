@@ -4,6 +4,8 @@
 // (motion-objects.mjs), and a motion that misses an object or goes through a prop is refused (motion-gate.mjs).
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { withEpisodeLock, withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
+import { compileShotOnModal } from "./modal-client.mjs";
+import { remoteRender } from "./render-remote.mjs";
 import { join } from "node:path";
 import xBot from "../../src/motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
@@ -199,13 +201,8 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
  * lines, as the Studio's motion writer reads them (hand off its target, inside, assist hinge, to the drawn...).
  */
 export async function animateEpisodeShot({
-	slug,
-	shotId,
-	spec,
-	scene: sceneOverride = null,
-	install = true,
-	accept = false,
-	rootDir,
+	slug, shotId, spec, scene: sceneOverride = null, install = true, accept = false, rootDir,
+	remote = null, env = process.env, signal = null, onModal = compileShotOnModal,
 } = {}) {
 	if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
 		throw new Error("animateEpisodeShot requires a lowvis spec object: { <charId>: [[frame, action, args], ...] }.");
@@ -222,10 +219,21 @@ export async function animateEpisodeShot({
 	// what each listed character already has (a scene that leaves its scale out keeps it), as the Studio's motion tool
 	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));
 	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes), camera = shotCameraFor(shotRow, sampleFraming, aspect);
-	const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies, camera });
 	const { spec: compiled, carried, carriedText } = carryHolds(spec, info.heldFromBefore, lowvisScene), kept = carried ? { carried, carriedText } : {}; // motion-carry.mjs
-	const result = await compileTool.call({ scene: lowvisScene, spec: compiled });
-	if (result.status !== "ok") return { ok: false, shotId, set: info.set, status: result.status, text: result.text ?? result.error ?? "lowvis compile rejected", ...kept };
+	const useRemote = remote !== null ? Boolean(remote) : (env.COZYCLAY_RENDER ? remoteRender(env) : false);
+	let result, modalMeta = null;
+	if (useRemote) {
+		const res = await onModal({
+			slug: paths.slug, outDir: runDir, env, signal,
+			job: { name: `${paths.slug}-${shotId}`, scene: lowvisScene, spec: compiled, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies, shotRow, aspect },
+		});
+		result = res.result;
+		modalMeta = { provider: "modal-cpu", warm: Boolean(res.warm), ...(res.compileS != null ? { compileS: res.compileS } : {}), ...(res.totalS != null ? { totalS: res.totalS } : {}) };
+	} else {
+		const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies, camera });
+		result = await compileTool.call({ scene: lowvisScene, spec: compiled });
+	}
+	if (result.status !== "ok") return { ok: false, shotId, set: info.set, status: result.status, text: result.text ?? result.error ?? "lowvis compile rejected", ...kept, ...(modalMeta ?? {}) };
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
 	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure), result.spec);
@@ -248,7 +256,7 @@ export async function animateEpisodeShot({
 	const moved = [...new Set(Object.values(tracks).flatMap((t) => Object.keys(t.objects ?? {})))];
 	return {
 		ok: true, shotId, set: info.set, sceneId: info.sceneId, clipFrames: clip.frameCount, targetFrames: info.frameCount,
-		characters: Object.keys(tracks), ...kept, ...(moved.length ? { objects: moved } : {}), ...(refused.length ? { accepted: refused } : {}),
+		characters: Object.keys(tracks), ...kept, ...(modalMeta ?? {}), ...(moved.length ? { objects: moved } : {}), ...(refused.length ? { accepted: refused } : {}),
 		motionFile: recordPath, ...(shotSheetFile ? { shotSheetFile } : {}),
 		...(camera?.unframed ? { shotCameraNote: `shot camera sheet not drawn (${camera.unframed} camera depends on the motion being compiled)` } : {}),
 		installed: install, stitched: stitched?.stitchedCharacters ?? [], checksText: result.text ?? "",

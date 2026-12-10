@@ -239,12 +239,38 @@ def _cmd_stills(spec: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "done": list(res["images"].keys()), "sync": sync_info, **{k: res.get(k) for k in ("webgl", "count", "renderS", "totalS", "warm", "warmProject")}}
 
 
+def _cmd_animate(spec: dict[str, Any]) -> dict[str, Any]:
+    expected = str(spec.get("expectedVersion") or "")
+    stale = _verify_version(expected)
+    if stale:
+        return stale
+    slug = str(spec.get("slug") or "_default")
+    kind, fn_obj = _lookup_target("animate")
+    fn_obj = _apply_options(kind, fn_obj, spec.get("resources"))
+    res = fn_obj.remote(slug, spec["job"], expected)
+    if not res.get("ok"):
+        return res
+    out_dir = pathlib.Path(spec["outDir"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if res.get("clipBytes"):
+        (out_dir / "clip.json").write_bytes(res["clipBytes"])
+    written_files: list[str] = []
+    for fname, raw in (res.get("sheets") or {}).items():
+        dst = out_dir / pathlib.Path(fname).name
+        dst.write_bytes(raw)
+        written_files.append(str(dst))
+    report = dict(res.get("result") or {})
+    report["files"] = written_files
+    return {"ok": True, "result": report, "warm": bool(res.get("warm")), "compileS": res.get("compileS"), "totalS": res.get("totalS")}
+
+
 HANDLERS = {
     "check": _cmd_check,
     "record-deploy": _cmd_record_deploy,
     "scale": _cmd_scale,
     "render_share": _cmd_render_share,
     "stills": _cmd_stills,
+    "animate": _cmd_animate,
 }
 
 

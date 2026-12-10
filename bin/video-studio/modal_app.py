@@ -327,3 +327,50 @@ class Stills(_GpuChromeWorker):
             "ok": True, "images": images, "flags": self._flags, "warm": warm, "warmProject": report.get("warmProject", False),
             "webgl": report.get("webgl"), "count": len(images), "renderS": report.get("renderS"), "totalS": round(time.time() - t0, 2),
         }
+
+
+_ANIMATE_CALLS = 0
+ANIMATE_SCRIPT = "/app/bin/video-studio/modal-animate-job.mjs"
+
+
+@app.function(
+    image=cpu_image, timeout=600, scaledown_window=SCALEDOWN_WINDOW,
+    min_containers=MIN_CONTAINERS, max_containers=MAX_ANIMATE,
+)
+def animate(slug: str, job: dict[str, Any], expected_version: str = "") -> dict[str, Any]:
+    """CPU-only lowvis compilation and contact sheet rendering for video_animate_shot."""
+    global _ANIMATE_CALLS
+    stale = _check_version(expected_version)
+    if stale:
+        return stale
+    t0 = time.time()
+    warm = _ANIMATE_CALLS > 0
+    _ANIMATE_CALLS += 1
+    with tempfile.TemporaryDirectory(prefix=f"cozyclay-anim-{slug}-") as tmp:
+        out_dir = pathlib.Path(tmp) / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        job_file = pathlib.Path(tmp) / "job.json"
+        job_file.write_text(json.dumps({**job, "outDir": str(out_dir)}), "utf-8")
+        c0 = time.time()
+        done = subprocess.run(["node", ANIMATE_SCRIPT, str(job_file)], capture_output=True, text=True, timeout=540)
+        compile_s = round(time.time() - c0, 2)
+        lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
+        if done.returncode != 0 or not lines:
+            return {"ok": False, "error": (done.stderr or done.stdout)[-1200:], "warm": warm, "totalS": round(time.time() - t0, 2)}
+        report = json.loads(lines[-1])
+        clip_path = out_dir / "clip.json"
+        clip_bytes = clip_path.read_bytes() if clip_path.exists() else None
+        sheets: dict[str, bytes] = {}
+        for fname in report.get("files") or []:
+            fpath = out_dir / pathlib.Path(fname).name
+            if fpath.exists():
+                sheets[fpath.name] = fpath.read_bytes()
+    return {
+        "ok": True,
+        "result": report,
+        "clipBytes": clip_bytes,
+        "sheets": sheets,
+        "warm": warm,
+        "compileS": compile_s,
+        "totalS": round(time.time() - t0, 2),
+    }

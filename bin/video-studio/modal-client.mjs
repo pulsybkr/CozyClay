@@ -181,3 +181,12 @@ export async function renderMotionGridOnModal({ slug, projectFile, targets, capt
 	if (!res.ok) throw createModalError(res, "video_motion_grid");
 	return res;
 }
+
+export async function compileShotOnModal({ slug, outDir, job, env = process.env, signal = null, run = spawnModalBridge, version = null } = {}) {
+	const expectedVersion = version ?? computeModalVersion({ env }).version;
+	const resources = modalResourceOptions("animate", env);
+	const res = await callModalBridge("animate", { slug, outDir, expectedVersion, resources, job }, { slug, env, signal, run });
+	if (res.aborted) throw createAbortError(signal, res.error || "Modal animate aborted");
+	if (!res.ok) throw createModalError(res, "video_animate_shot");
+	return res;
+}

@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { animateEpisodeShot, lowvisSceneForShot } from "../bin/video-studio/motion-shots.mjs";
+import { remoteRender } from "../bin/video-studio/render-remote.mjs";
 import { BODY_INSIDE_MM, HAND_MISS_MM, HAND_TOUCH_MM, TRUNK_HINGE_DEG } from "../bin/video-studio/motion-gate.mjs";
 import { renderMotionGrid } from "../bin/video-studio/motiongrid.mjs";
 import { dressEpisodeSet } from "../bin/video-studio/dress-set.mjs";
@@ -81,9 +82,9 @@ export function videoMotionTools({ tool, text }) {
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shotId, spec, scene, install, accept, rootDir }) => {
+			async ({ slug, shotId, spec, scene, install, accept, rootDir }, extra) => {
 				try {
-					const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, install: install !== false, accept: accept === true, rootDir });
+					const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, install: install !== false, accept: accept === true, rootDir, remote: remoteRender(), signal: extra?.signal ?? null });
 					return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }], ...(res.ok ? {} : { isError: true }) };
 				} catch (error) { return errResult("video_animate_shot", error); }
 			},

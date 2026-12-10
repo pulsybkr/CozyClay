@@ -10,6 +10,7 @@ import { keepStudioWork, openEpisodeInLiveStudio, saveEpisodeFromLiveStudio } fr
 import { renderEpisodeStills } from "../video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../video-studio/board.mjs";
 import { animateEpisodeShot, lowvisSceneForShot } from "../video-studio/motion-shots.mjs";
+import { remoteRender } from "../video-studio/render-remote.mjs";
 import { renderMotionGrid } from "../video-studio/motiongrid.mjs";
 import { createVideoStudioFinishTools } from "./video-studio-finish-tools.mjs";
 import { createVideoDirectorTool } from "./video-director-tool.mjs";
@@ -234,7 +235,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 			["slug", "shotId", "spec"],
 			async ({ slug, shotId, spec, scene, accept }) => {
 				await keepLiveWork(slug);
-				const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, accept: accept === true, rootDir });
+				const res = await animateEpisodeShot({ slug, shotId, spec, scene: scene ?? null, accept: accept === true, rootDir, remote: remoteRender() });
 				if (res.ok && liveHub?.command && workspaceHandle) await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sceneId, ...live });
 				return res;
 			},
