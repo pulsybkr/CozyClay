@@ -1,0 +1,89 @@
+{
+  "source": "episodes/ep-7708760859559955743/log/journal.jsonl",
+  "cases": {
+    "table_cuisine_s05_hand": {
+      "shotId": "S05",
+      "scene": {
+        "props": [
+          { "id": "table_cuisine", "at": [0, 0.375, 0.2], "size": [1.8, 0.75, 0.9] }
+        ]
+      },
+      "spec": { "ellie": [[0, "sit", { "on": "chaise_papa" }]] },
+      "rows": [
+        {
+          "key": "inside:ellie>table_cuisine",
+          "who": "ellie",
+          "prop": "table_cuisine",
+          "value": 58.0,
+          "frame": 13,
+          "note": "deepest part: RightForeArm; deeper than 23.6 mm on 14 frames, from f7 to f20"
+        }
+      ]
+    },
+    "table_cuisine_s05_deep": {
+      "shotId": "S05",
+      "scene": {
+        "props": [
+          { "id": "table_cuisine", "at": [0, 0.375, 0.2], "size": [1.8, 0.75, 0.9] }
+        ]
+      },
+      "spec": { "char_a": [[0, "sit", { "on": "chaise_papa" }]] },
+      "rows": [
+        {
+          "key": "inside:char_a>table_cuisine",
+          "who": "char_a",
+          "prop": "table_cuisine",
+          "value": 88.0,
+          "frame": 4,
+          "note": "deepest part: RightForeArm; deeper than 23.6 mm on 21 frames, from f0 to f20"
+        }
+      ]
+    },
+    "table_r2_g_s11_100mm": {
+      "shotId": "S11",
+      "scene": {
+        "props": [
+          { "id": "table_r2_g", "at": [-1, 0.32, 0.6], "size": [1.2, 0.64, 0.6] }
+        ]
+      },
+      "spec": { "char_a": [[0, "sit", { "on": "chaise_eleve" }]] },
+      "rows": [
+        {
+          "key": "inside:char_a>table_r2_g",
+          "who": "char_a",
+          "prop": "table_r2_g",
+          "value": 100.0,
+          "frame": 17,
+          "note": "deepest part: RightUpLeg; deeper than 23.6 mm on 30 frames, from f0 to f29"
+        }
+      ]
+    },
+    "chaise_papa_s04": {
+      "shotId": "S04",
+      "scene": {
+        "props": [
+          {
+            "id": "chaise_papa",
+            "at": [-0.45, 0.43, -0.42],
+            "size": [0.45, 0.86, 0.45],
+            "parts": [
+              { "at": [0, -0.1, 0], "size": [0.45, 0.08, 0.45] },
+              { "at": [0, 0.2, -0.2], "size": [0.45, 0.46, 0.05] }
+            ]
+          }
+        ]
+      },
+      "spec": { "char_a": [[0, "stand", {}]] },
+      "rows": [
+        {
+          "key": "inside:char_a>chaise_papa",
+          "who": "char_a",
+          "prop": "chaise_papa",
+          "value": 213.0,
+          "frame": 0,
+          "note": "deepest part: RightLeg; deeper than 23.6 mm on 56 frames, from f0 to f55"
+        }
+      ]
+    }
+  }
+}

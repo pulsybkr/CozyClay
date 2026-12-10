@@ -1,0 +1,51 @@
+{
+  "source": "episodes/xnlyioidv-e/log/journal.jsonl",
+  "cases": {
+    "lettre_s2": {
+      "shotId": "S2",
+      "scene": {
+        "props": [
+          { "id": "lettre", "at": [-0.45, 1, -0.15], "size": [0.24, 0.3, 0.015] }
+        ]
+      },
+      "spec": { "char_a": [[0, "pose", { "R": [-0.45, 1, -0.15] }]] },
+      "rows": [
+        {
+          "key": "inside:char_a>lettre",
+          "who": "char_a",
+          "prop": "lettre",
+          "value": 52.1,
+          "frame": 20,
+          "note": "deepest part: RightForeArm; deeper than 23.6 mm on 25 frames, from f5 to f29"
+        }
+      ]
+    },
+    "suspension_s13": {
+      "shotId": "S13",
+      "scene": {
+        "props": [
+          {
+            "id": "suspension_salon",
+            "at": [0, 2.5, -0.1],
+            "size": [0.27, 0.6, 0.27],
+            "parts": [
+              { "at": [0, 0.15, 0], "size": [0.04, 0.3, 0.04] },
+              { "at": [0, -0.15, 0], "size": [0.27, 0.3, 0.27] }
+            ]
+          }
+        ]
+      },
+      "spec": { "char_a": [[0, "pose", { "L": [0, 2.2, -0.1] }]] },
+      "rows": [
+        {
+          "key": "inside:char_a>suspension_salon",
+          "who": "char_a",
+          "prop": "suspension_salon",
+          "value": 124.2,
+          "frame": 17,
+          "note": "deepest part: LeftForeArm; deeper than 23.6 mm on 7 frames, from f16 to f22"
+        }
+      ]
+    }
+  }
+}

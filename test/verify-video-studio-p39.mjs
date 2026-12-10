@@ -45,7 +45,10 @@ assert.equal(inside.kind, "inside");
 assert.equal(inside.held, "R");
 assert.doesNotMatch(inside.text, /sit/, "no seat for an object in the hand");
 assert.match(inside.text, /^theo's body is 64 mm inside bouquet, which theo holds in its R hand on those frames \(deepest part: RightUpLeg; .*from f0 to f4\): the held object goes through the body\. Pose the holding hand clear of the body at once from the hold's frame, \[0, "pose", \{R: \[-0\.18,0\.32,0\.44\], over: 0\}\] \(where the pose at f0 sends it over 16 frames, from a hand at rest along the thigh\), before any pose that moves it, or hold it further from the body on f0 to f4\.$/);
-assert.match(refusals({ rows: [row], spec: { theo: [[0, "kneel", {}]] } })[0].text, /To sit on it: \[<frame>, "sit", \{on: "bouquet"\}\]/, "not held: the seat advice stays");
+const notHeld = refusals({ rows: [row], spec: { theo: [[0, "kneel", {}]] } })[0].text;
+assert.doesNotMatch(notHeld, /To sit on it/, "not held small object (bouquet): never advises sitting on it");
+assert.match(notHeld, /Move bouquet aside.*hold/, "not held small object: advises moving or holding it");
+assert.match(refusals({ rows: [{ ...row, key: "inside:theo>chair", prop: "chair" }], spec: { theo: [[0, "kneel", {}]] } })[0].text, /To sit on it: \[<frame>, "sit", \{on: "chair"\}\]/, "not held seat: the seat advice stays");
 assert.match(refusals({ rows: [row], spec: { theo: [[0, "hold", { prop: "bouquet", hand: "both" }]] } })[0].text, /\[0, "pose", \{L: \[x, y, z\], R: \[x, y, z\], over: 0\}\] \(a point of the body frame/, "two hands, no pose after the hold");
 
 // 3. Through video_animate_shot on two shots of one set

@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { animateEpisodeShot, lowvisSceneForShot } from "../bin/video-studio/motion-shots.mjs";
-import { BODY_INSIDE_MM, HAND_MISS_MM, TRUNK_HINGE_DEG } from "../bin/video-studio/motion-gate.mjs";
+import { BODY_INSIDE_MM, HAND_MISS_MM, HAND_TOUCH_MM, TRUNK_HINGE_DEG } from "../bin/video-studio/motion-gate.mjs";
 import { renderMotionGrid } from "../bin/video-studio/motiongrid.mjs";
 import { dressEpisodeSet } from "../bin/video-studio/dress-set.mjs";
 import { FRAME_SHOT_HELP, frameEpisodeShots } from "../bin/video-studio/frame-shots.mjs";
@@ -70,7 +70,7 @@ export function videoMotionTools({ tool, text }) {
 			{
 				title: "Compile and install a short lowvis animation for one episode shot",
 				description:
-					`Compile an independent short (1.5-3.5s) lowvis motion spec for one episode shot (motion_manual: the spec language and the episode-shot rules), save motions/<shotId>.json, and stitch its raw bone track, with the tracks of the set objects it holds, carries or places, into episodes/<slug>/project.cclayproject at that shot's exact frame range without affecting other shots. The answer's checksText has the engine's lines (hand off its target, inside a prop, trunk bent by the reach assist): read them and fix the spec. Refused, with what to change and nothing installed: a hand aimed at an object that ends more than ${HAND_MISS_MM} mm from its target, a body more than ${BODY_INSIDE_MM} mm inside a prop, a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist without a bow asked, or a moved prop that is not an object of the set.`,
+					`Compile an independent short (1.5-3.5s) lowvis motion spec for one episode shot (motion_manual: the spec language and the episode-shot rules), save motions/<shotId>.json, and stitch its raw bone track, with the tracks of the set objects it holds, carries or places, into episodes/<slug>/project.cclayproject at that shot's exact frame range without affecting other shots. The answer's checksText has the engine's lines (hand off its target, inside a prop, trunk bent by the reach assist): read them and fix the spec. Refused, with what to change and nothing installed: a hand aimed at an object that ends more than ${HAND_MISS_MM} mm from its target, a body more than ${BODY_INSIDE_MM} mm inside a prop (normal hand/forearm touch on a placed object accepted up to ${HAND_TOUCH_MM} mm; sit advice is only for seats, beds and sofas), a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist without a bow asked, or a moved prop that is not an object of the set.`,
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					shotId: z.string().min(1).max(64),

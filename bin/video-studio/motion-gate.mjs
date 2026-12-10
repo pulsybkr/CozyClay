@@ -15,8 +15,21 @@ import { bodyRideRefusals } from "./body-ride.mjs";
 export const HAND_MISS_MM = 150;
 /** A body deeper than this inside a prop (mm; the engine's own line starts at 25 mm) is refused. */
 export const BODY_INSIDE_MM = 50;
+/** A hand or forearm touching a placed object (letter, laptop, keyboard, phone, table) up to this depth (mm) is accepted. */
+export const HAND_TOUCH_MM = 60;
 /** A reach-assist hip hinge deeper than this (deg; held-rows.mjs HINGE = 45) without an asked bow/bend is refused. */
 export const TRUNK_HINGE_DEG = 45;
+const HAND_PARTS = new Set(["LeftHand", "RightHand", "LeftForeArm", "RightForeArm"]);
+const normId = (id) => String(id ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+const SEAT_PROP = /(?:^|[^a-z])(chair|chaise|stool|tabouret|bench|banc|sofa|canape|couch|fauteuil|armchair|loveseat|divan|pouf|banquette|seat|siege|bed|lit|matelas|mattress|recliner|transat|bleacher|gradin)(?:[^a-z]|$)/i;
+const HANGING_PROP = /(?:^|[^a-z])(suspension|lustre|chandelier|pendant|ceiling|plafond|plafonnier)(?:[^a-z]|$)/i;
+const STRUCTURAL_PROP = /(?:^|[^a-z])(wall|mur|floor|sol|ceiling|plafond|door|porte|window|fenetre|pillar|pilier|column|colonne)(?:[^a-z]|$)/i;
+const SMALL_PROP = /(?:^|[^a-z])(lettre|letter|feuille|paper|sheet|page|note|laptop|ordinateur|ordi|computer|clavier|keyboard|souris|mouse|phone|telephone|smartphone|tablet|tablette|lampe|lamp|suspension|lustre|chandelier|bouquet|livre|book|cahier|notebook|carnet|tasse|mug|cup|verre|glass|bouteille|bottle|assiette|plate|bol|bowl|stylo|pen|crayon|pencil|dossier|folder|journal|carte|card|manette|controller|telecommande|remote|sac|bag|boite|box|ventouse|plunger|micro|microphone|outil|tool|cadre|frame|horloge|clock|plante|plant|vase|pot)(?:[^a-z]|$)/i;
+const deepestPart = (row) => row.part ?? /deepest part:\s*([A-Za-z0-9_]+)/i.exec(String(row.note ?? ""))?.[1] ?? null;
+const isSeatProp = (id, p) => SEAT_PROP.test(normId(id)) && (!p || Math.max(...p.size) >= 0.3);
+const isHangingProp = (id, p) => HANGING_PROP.test(normId(id)) || (!!p && p.at[1] - half(p)[1] >= 1.7);
+const isSmallProp = (id, p) => !isSeatProp(id, p) && (SMALL_PROP.test(normId(id)) || (!!p && Math.max(...p.size) <= 0.7));
+const isNormalHandTouch = (row, p) => row.value <= HAND_TOUCH_MM && HAND_PARTS.has(deepestPart(row)) && !isSeatProp(row.prop, p) && !isHangingProp(row.prop, p) && !STRUCTURAL_PROP.test(normId(row.prop));
 const BEND_ACTION = /pench|baiss|inclin|ramass|accroupi|agenouill|à genoux|allong|couch|tomb|chut|bascul|bends?\b|bows?\b|leans?\b|kneel|crouch|lies? down|picks? up|falls?\b/i;
 const BEND_POSTURE = new Set(["crouch", "kneel", "lie"]);
 const RESET_POSTURE = new Set(["stand", "walk", "run", "sit", "push", "launch", "turn"]);
@@ -160,13 +173,26 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 	for (const row of rows) {
 		if (!row.key.startsWith("inside:") || !row.who || !(row.value > BODY_INSIDE_MM)) continue;
 		const p = props.get(row.prop), mm = Math.round(row.value);
+		const hold = heldOn(spec, row.frame).get(row.prop); // a prop this body holds on the worst frame: no seat, the hand clear of the body (inside-held.mjs)
+		if (hold?.who !== row.who && isNormalHandTouch(row, p)) continue;
 		const corners = p ? [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => world(p, [a * half(p)[0], 0, b * half(p)[2]])) : [];
 		const span = k => `${r2(Math.min(...corners.map(c => c[k])))}..${r2(Math.max(...corners.map(c => c[k])))}`;
-		// drawn with a top lower than its box's (a seat under a back): sit {on} finds it; drawn as one box: height says it
-		const seat = p?.parts?.some(q => q.at[1] + q.size[1] / 2 < half(p)[1] - 0.1), top = p ? ` (${r2(p.at[1] + half(p)[1])} m)` : "";
-		const hold = heldOn(spec, row.frame).get(row.prop); // a prop this body holds on the worst frame: no seat, the hand clear of the body (inside-held.mjs)
-		out.push({ kind: "inside", who: row.who, prop: row.prop, mm, frame: row.frame, ...(hold?.who === row.who ? { held: hold.hand } : {}),
-			text: hold?.who === row.who ? heldInsideText(row, hold, spec) : `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${p ? `: its box spans x ${span(0)}, z ${span(2)}` : ""}.` });
+		const boxSpan = p ? `: its box spans x ${span(0)}, z ${span(2)}` : "";
+		let text;
+		if (hold?.who === row.who) text = heldInsideText(row, hold, spec);
+		else if (isSeatProp(row.prop, p)) {
+			// drawn with a top lower than its box's (a seat under a back): sit {on} finds it; drawn as one box: height says it
+			const seat = p?.parts?.some(q => q.at[1] + q.size[1] / 2 < half(p)[1] - 0.1), top = p ? ` (${r2(p.at[1] + half(p)[1])} m)` : "";
+			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${boxSpan}.`;
+		} else if (isSmallProp(row.prop, p)) {
+			const advice = isHangingProp(row.prop, p)
+				? `Move ${row.prop} higher or aside (video_dress_set), or keep ${row.who} clear of it${boxSpan}.`
+				: `Move ${row.prop} aside or further away (video_dress_set), hold it in a hand ([<frame>, "hold", {prop: "${row.prop}", hand: "R"}]), or keep ${row.who} clear of it${boxSpan}.`;
+			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). ${advice}`;
+		} else {
+			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). Move ${row.prop} aside or stand ${row.who} clear of it${boxSpan} (or adjust the gesture above it).`;
+		}
+		out.push({ kind: "inside", who: row.who, prop: row.prop, mm, frame: row.frame, ...(hold?.who === row.who ? { held: hold.hand } : {}), text });
 	}
 	for (const row of rows) {
 		if (!row.key.startsWith("assist:") || !row.who) continue;
@@ -197,4 +223,4 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 }
 
 /** The answer's text for refusals: what keeps the motion out and what to do. */
-export const refusalText = list => [`Not installed: ${list.length} problem${list.length === 1 ? "" : "s"} (a hand more than ${HAND_MISS_MM} mm off an object it aims at, a body more than ${BODY_INSIDE_MM} mm inside a prop, a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist, a moved prop the set lacks, a prop riding the body without touching it, a prop riding a hand).`, ...list.map(r => `- ${r.text}`), "Fix the spec and call again. accept: true installs it as it is: only for a case you mean."].join("\n");
+export const refusalText = list => [`Not installed: ${list.length} problem${list.length === 1 ? "" : "s"} (a hand more than ${HAND_MISS_MM} mm off an object it aims at, a body more than ${BODY_INSIDE_MM} mm inside a prop [normal hand/forearm touch on a placed object accepted up to ${HAND_TOUCH_MM} mm], a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist, a moved prop the set lacks, a prop riding the body without touching it, a prop riding a hand).`, ...list.map(r => `- ${r.text}`), "Fix the spec and call again. accept: true installs it as it is: only for a case you mean."].join("\n");

@@ -1,0 +1,51 @@
+{
+  "source": "episodes/ujwhn9ajzkk/log/journal.jsonl",
+  "cases": {
+    "laptop_s1": {
+      "shotId": "S1",
+      "scene": {
+        "props": [
+          {
+            "id": "laptop",
+            "at": [0, 0.86, -1.36],
+            "size": [0.32, 0.22, 0.28],
+            "parts": [
+              { "at": [0, -0.09, 0], "size": [0.32, 0.04, 0.28] },
+              { "at": [0, 0.02, -0.12], "size": [0.32, 0.2, 0.03] }
+            ]
+          }
+        ]
+      },
+      "spec": { "char_1": [[0, "sit", { "on": "chair" }], [0, "pose", { "R": { "on": "laptop" } }]] },
+      "rows": [
+        {
+          "key": "inside:char_1>laptop",
+          "who": "char_1",
+          "prop": "laptop",
+          "value": 78.0,
+          "frame": 8,
+          "note": "deepest part: Head; deeper than 18.9 mm on 26 frames, from f7 to f32"
+        }
+      ]
+    },
+    "phone_s7": {
+      "shotId": "S7",
+      "scene": {
+        "props": [
+          { "id": "phone", "at": [0.3, 0.848, -1.55], "size": [0.091, 0.195, 0.013] }
+        ]
+      },
+      "spec": { "char_1": [[0, "sit", { "on": "chair" }]] },
+      "rows": [
+        {
+          "key": "inside:char_1>phone",
+          "who": "char_1",
+          "prop": "phone",
+          "value": 51.2,
+          "frame": 11,
+          "note": "deepest part: Head; deeper than 21.2 mm on 18 frames, from f11 to f28"
+        }
+      ]
+    }
+  }
+}
