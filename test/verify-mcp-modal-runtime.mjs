@@ -26,7 +26,7 @@ import { remoteRender, remoteRenderMode, renderOnModal } from "../bin/video-stud
 import { resolveStudioEndpoint } from "../bin/video-studio/headless-studio.mjs";
 import { resolveOverlayFontDir } from "../bin/video-studio/overlay-render.mjs";
 import { cleanupTrackedChildren, trackChildProcess } from "../bin/video-studio/process-guard.mjs";
-import { readJournal, summarizeResult } from "../bin/video-studio/journal.mjs";
+import { readJournal } from "../bin/video-studio/journal.mjs";
 import { journalReport } from "../bin/video-studio/journal-report.mjs";
 import { createJournalHook } from "../mcp/journal-hook.mjs";
 import { videoRenderTools } from "../mcp/video-studio-render.mjs";
@@ -340,40 +340,41 @@ print("MODAL_DIST_OK")
 			else process.env.COZYCLAY_RENDER = prevRender;
 		}
 
-		// 3b: default modal mode falls back locally AND reports engine, fallback, warnings, manifest, and journal!
+		// 3b: default modal mode also refuses silent local CPU fallback (clear error, manifest + journal record failure)
 		process.env.COZYCLAY_RENDER = "modal";
 		try {
 			const hook = createJournalHook();
 			hook.setClient({ name: "test-agent", version: "1.0" });
 			const wrapped = hook.wrap("video_render_clips", async (args) => {
-				const res = await renderEpisodeClips({ ...args, openStudio: fakeStudio, onModal: failingModal });
-				return { content: [{ type: "text", text: JSON.stringify(res) }] };
+				try {
+					const res = await renderEpisodeClips({ ...args, openStudio: fakeStudio, onModal: failingModal });
+					return { content: [{ type: "text", text: JSON.stringify(res) }] };
+				} catch (error) {
+					return { content: [{ type: "text", text: `video_render_clips failed (${error.code}): ${error.message}` }], isError: true };
+				}
 			});
 			const mcpReply = await wrapped({ slug, rootDir: epRoot, scale: 0.25, force: true });
-			const res = JSON.parse(mcpReply.content[0].text);
-			assert.equal(res.engine, "local-fallback");
-			assert.equal(res.fallback?.used, true);
-			assert.equal(res.fallback?.from, "modal");
-			assert.equal(res.fallback?.to, "cozyclay-headless");
-			assert.match(res.fallback?.reason ?? "", /no built Studio in dist/);
-			assert.ok(Array.isArray(res.warnings) && res.warnings.some((w) => /fallback|bascule|cozyclay-headless/i.test(w)));
+			assert.equal(mcpReply.isError, true, "default modal failure must return error without silent local fallback");
+			assert.equal(studioOpened, 0, "default modal mode must never launch local headless studio on Modal error");
+			assert.match(mcpReply.content[0].text, /no built Studio in dist/);
 
 			const manifest = JSON.parse(readFileSync(join(paths.clipsDir, "manifest.json"), "utf8"));
-			assert.equal(manifest.lastRender?.engine, "local-fallback");
+			assert.equal(manifest.lastRender?.engine, "modal-failed");
 			assert.match(manifest.lastRender?.remoteError ?? "", /no built Studio in dist/);
-
-			const summary = summarizeResult(mcpReply);
-			assert.equal(summary.engine, "local-fallback");
-			assert.match(summary.remoteError ?? "", /no built Studio in dist/);
 
 			const events = readJournal({ rootDir: epRoot, slug });
 			const toolEvent = events.find((e) => e.kind === "tool" && e.name === "video_render_clips");
-			assert.equal(toolEvent?.result?.engine, "local-fallback");
-			assert.match(toolEvent?.result?.remoteError ?? "", /no built Studio in dist/);
-			assert.ok(toolEvent?.result?.warnings?.count >= 1);
+			assert.equal(toolEvent?.ok, false);
+			assert.match(toolEvent?.error ?? "", /no built Studio in dist/);
 
 			const report = journalReport(events, { slug, timeZone: "UTC" });
-			assert.match(report.markdown, /local-fallback|warnings|Modal/i);
+			assert.match(report.markdown, /video_render_clips|Modal/i);
+
+			// Explicit COZYCLAY_RENDER=local runs local headless studio
+			process.env.COZYCLAY_RENDER = "local";
+			const localRes = await renderEpisodeClips({ slug, rootDir: epRoot, scale: 0.25, force: true, openStudio: fakeStudio, onModal: failingModal });
+			assert.equal(localRes.engine, "local");
+			assert.equal(studioOpened, 1, "COZYCLAY_RENDER=local runs local headless studio");
 		} finally {
 			if (prevRender === undefined) delete process.env.COZYCLAY_RENDER;
 			else process.env.COZYCLAY_RENDER = prevRender;
@@ -419,7 +420,7 @@ setInterval(() => {}, 1000);
 			projectFile: "/p.cclayproject",
 			tasks,
 			fps: 24,
-			env: { ...process.env, COZYCLAY_MODAL_BIN: fakeModalBin },
+			env: { ...process.env, COZYCLAY_MODAL_PYTHON: fakeModalBin },
 			signal: ac.signal,
 		});
 		const deadline = Date.now() + 4000;

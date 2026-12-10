@@ -9,6 +9,8 @@ import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs"
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { shotFraming } from "./clip-frames.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
+import { remoteRender } from "./render-remote.mjs";
+import { renderMotionGridOnModal } from "./modal-client.mjs";
 
 const GRID_PY = `
 import json, math, os, sys
@@ -79,6 +81,10 @@ export async function renderMotionGrid({
 	mock = false,
 	studioUrl = null,
 	rootDir,
+	signal = null,
+	env = process.env,
+	onModal = renderMotionGridOnModal,
+	openStudio = openHeadlessStudio,
 } = {}) {
 	const { paths } = readEpisode(slug, { rootDir });
 	ensureEpisodeDirs(paths);
@@ -107,11 +113,37 @@ export async function renderMotionGrid({
 	});
 	if (!targets.length) throw new Error(`No matching shots to build motion grid for "${paths.slug}".`);
 
+	if (!mock && !studioUrl && remoteRender(env)) {
+		const files = {};
+		const modalTargets = targets.map((item) => {
+			const outPath = join(paths.gridsDir, `${item.shot.id}.jpg`);
+			files[item.shot.id] = outPath;
+			const durSec = ((item.shotRow.endFrame - item.shotRow.startFrame + 1) / fps).toFixed(2);
+			return {
+				id: item.shot.id,
+				sceneId: item.scene.id,
+				shotRow: { cameraKeys: item.shotRow?.cameraKeys ?? [], ...(item.shotRow?.camera ? { camera: item.shotRow.camera } : {}) },
+				samples: item.samples.map((smp) => {
+					const localF = smp.frame - item.shotRow.startFrame;
+					return { index: smp.index, frame: smp.frame, label: `+${localF}f (f${smp.frame} · ${(localF / fps).toFixed(2)}s)` };
+				}),
+				gridMeta: {
+					title: `Motion Grid — ${item.shot.id} [${item.shot.set}] (${durSec}s)`,
+					subtitle: `${[item.shot.size, item.shot.view, item.shot.move].filter(Boolean).join(" · ") || "default"}${item.shot.action ? ` — ${item.shot.action}` : ""}`,
+					cols, tileW, tileH,
+				},
+			};
+		});
+		const remote = await onModal({ slug: paths.slug, projectFile: paths.projectFile, targets: modalTargets, captureOut, files, env, signal });
+		const grids = targets.map((item) => ({ shot: item.shot.id, set: item.shot.set, gridFile: files[item.shot.id], ...(remote.grids?.[item.shot.id] ?? {}) }));
+		return { ok: true, slug: paths.slug, provider: `modal-${env.COZYCLAY_MODAL_GPU || "T4"}`, warm: Boolean(remote.warm), grids };
+	}
+
 	const scratchDir = makeSlugTmpDir(paths.slug, "mgrid-");
 	let studio = null;
 	try {
 		if (!mock) {
-			studio = await openHeadlessStudio({ studioUrl, slug: paths.slug });
+			studio = await openStudio({ studioUrl, signal, slug: paths.slug });
 			await studio.openProject(projectRaw);
 		}
 		let activeSceneId = null;

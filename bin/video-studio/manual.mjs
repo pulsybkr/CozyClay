@@ -74,6 +74,7 @@ const MCP = [
 	`j) ${SOUND}`,
 	`k) ${EXPORT}`,
 	"4. Journal : à chaque choix important (décor retenu, plan abandonné ou simplifié, défaut laissé, contournement d'une erreur), écris video_note { slug, decision, why, about }. En fin d'épisode, video_journal { slug } écrit out/journal.md (temps, difficultés, décisions).",
+	"5. Modal et exécution locale : l'application déployée `cozyclay` gère `render_share` (GPU T4, max 3), `stills` (GPU T4, max 3 : video_stills + video_motion_grid), `animate` (CPU, max 4) et `master` (CPU, max 2), avec scaledown_window=300 s et min_containers=0. Redéploiement uniquement manuel via `node tools/modal-deploy.mjs` (`--check` pour vérifier la version, `--scale <fn> --max N --window S` à chaud sans redéployer ; un redéploiement remet les valeurs du code). Tailles réglables par appel sans redéployer via COZYCLAY_MODAL_GPU, COZYCLAY_MODAL_CPU et COZYCLAY_MODAL_MEMORY. En cas de version périmée ou d'erreur Modal, l'outil s'arrête avec un message clair sans redéploiement ni repli local silencieux. COZYCLAY_RENDER=local garde tout sur la machine.",
 ];
 
 /** The pointer each surface's entry tools carry in their description (video_create_episode; video_direct on the agent). */

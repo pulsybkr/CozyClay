@@ -41,7 +41,7 @@ export function videoRenderTools({ tool, text }) {
 					force: z.boolean().optional(),
 					mock: z.boolean().optional(),
 					occlusion: z.boolean().optional().describe("Opt-in contact occlusion (toonVideo look, default false)"),
-					renderMode: z.enum(["modal", "modal-strict", "local"]).optional().describe("modal (default: GPU with explicit local fallback), modal-strict (fail instead of local CPU fallback), or local"),
+					renderMode: z.enum(["modal", "modal-strict", "local"]).optional().describe("modal (default: deployed Modal app cozyclay, fails clearly on error without silent local fallback), modal-strict (same), or local"),
 					studioUrl: z.string().url().optional(),
 					rootDir: z.string().optional(),
 				},

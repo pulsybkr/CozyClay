@@ -11,6 +11,8 @@ import { requirePython } from "./preflight.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { shotFraming } from "./clip-frames.mjs";
 import { actionMoment } from "./action-view.mjs";
+import { remoteRender } from "./render-remote.mjs";
+import { renderStillsOnModal } from "./modal-client.mjs";
 
 const STILL_SAMPLE = 0.35; // the default: a third of the way in, or the contact of the shot's action when it is measured
 
@@ -93,6 +95,9 @@ export async function renderEpisodeStills({
 	studioUrl = null,
 	signal = null,
 	onProgress = null,
+	env = process.env,
+	onModal = renderStillsOnModal,
+	openStudio = openHeadlessStudio,
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
 	const useOcclusion = resolveOcclusion(occlusion, episode);
@@ -138,8 +143,16 @@ export async function renderEpisodeStills({
 			renderMockStill({ outPath: task.outPath, width: output.width, height: output.height, shot: task.shot });
 			manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "mock" };
 		}
+	} else if (toRender.length && !studioUrl && remoteRender(env)) {
+		const modalTasks = toRender.map((t) => ({ ...t, output }));
+		const remote = await onModal({ slug: paths.slug, projectFile: paths.projectFile, tasks: modalTasks, occlusion: useOcclusion, env, signal });
+		const provider = `modal-${env.COZYCLAY_MODAL_GPU || "T4"}`;
+		for (const task of toRender) {
+			manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider, ...(useOcclusion ? { occlusion: true } : {}) };
+		}
+		try { onProgress?.({ progress: toRender.length, total: toRender.length, message: `Stills Modal (${toRender.length}/${toRender.length}, ${remote.warm ? "chaud" : "froid"})` }); } catch { /* ignore */ }
 	} else if (toRender.length) {
-		const studio = await openHeadlessStudio({ studioUrl, signal, slug: paths.slug });
+		const studio = await openStudio({ studioUrl, signal, slug: paths.slug });
 		try {
 			await studio.openProject(projectRaw);
 			if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');

@@ -208,15 +208,10 @@ export async function renderEpisodeClips({
 			}
 			if (local.length) {
 				const reason = remote.error || `Modal did not return ${local.length} shot(s): ${local.map((t) => t.id).join(", ")}`;
-				if (effectiveMode === "modal-strict") {
-					manifest.lastRender = { at: new Date().toISOString(), engine: "modal-failed", remoteError: reason };
-					saveManifest();
-					throw Object.assign(new Error(`Modal strict render failed (${local.length}/${clipTasks.length} shot(s) missing): ${reason}`), { code: "MODAL_RENDER_FAILED", remote });
-				}
-				fallback = { used: true, from: "modal", to: "cozyclay-headless", count: local.length, shots: local.map((t) => t.id), reason };
-				warnings.push(`Modal render failed (${reason}); fell back to local cozyclay-headless for ${local.length} shot(s).`);
-				manifest.lastRender = { at: new Date().toISOString(), engine: done.size ? "modal+local-fallback" : "local-fallback", fallback, remoteError: reason };
+				const code = remote.code || "MODAL_RENDER_FAILED";
+				manifest.lastRender = { at: new Date().toISOString(), engine: "modal-failed", remoteError: reason };
 				saveManifest();
+				throw Object.assign(new Error(`Modal render failed (${local.length}/${clipTasks.length} shot(s) missing; aucun repli local silencieux, COZYCLAY_RENDER=local pour rester en local): ${reason}`), { code, remote });
 			}
 		}
 		if (local.length) {
