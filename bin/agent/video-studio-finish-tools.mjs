@@ -35,7 +35,7 @@ export function createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }) {
 
 		fn(
 			"video_mixcheck",
-			"Check voice-vs-SFX/music masking margin (default 3 dB in 0.4s windows) before mastering.",
+			"Check voice-vs-SFX/music masking margin (default 3 dB in 0.4s windows) before mastering; on ok: false, returns message, fix, suggestions (culprit targets and suggested gains), and next steps.",
 			{ slug: { type: "string" }, marginDb: { type: "number" } },
 			["slug"],
 			async ({ slug, marginDb }) => runEpisodeMixcheck({ slug, marginDb: marginDb ?? 3.0, rootDir }),

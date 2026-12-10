@@ -65,7 +65,7 @@ export function videoAudioTools({ tool, text }) {
 			{
 				title: "Audit voice-vs-SFX/music masking margin",
 				description:
-					"Measure voice, sfx, and music stems in 0.4 s sliding windows and report any spoken moment where SFX or music come within marginDb (default 3 dB) of the voice, plus pre-master peak level.",
+					"Measure voice, sfx, and music stems in 0.4 s sliding windows and report any spoken moment where SFX or music come within marginDb (default 3 dB) of the voice, plus pre-master peak level. On ok: false, returns reason, message, fix, suggestions (culprit event/ambience/music targets and suggested gains), and next steps.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					marginDb: z.number().min(0.5).max(12).optional().describe("Required clearance in dB below voice (default 3.0)"),

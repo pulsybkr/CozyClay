@@ -72,7 +72,7 @@ function episodeDetail(slug, rootDir) {
 		voice: voiceMeta,
 		scriptBeats: episode.script?.length ?? 0,
 		timeline: timeline ? { durationSec: timeline.durationSec, segments: timeline.segments.length, shots: timeline.shots.length, warnings: timeline.pace?.warnings ?? [] } : null,
-		mixcheck: mixcheck ? { ok: mixcheck.ok, flagCount: mixcheck.flagCount, mixPeak: mixcheck.mixPeak } : null,
+		mixcheck: mixcheck ? { ok: mixcheck.ok, flagCount: mixcheck.flagCount, mixPeak: mixcheck.mixPeak, ...(mixcheck.message ? { message: mixcheck.message } : {}) } : null,
 		report,
 		files: {
 			voice: existsSync(paths.voiceWav),
