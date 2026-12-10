@@ -2,7 +2,7 @@
 // Hashes only the files actually shipped in the Modal image (dist/, bin/video-studio/,
 // bin/agent/video-journal.mjs, src/lowvis/ + runtime src modules, fonts) — never git commits or docs/.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,13 +66,6 @@ function walkFiles(baseDir, mountPrefix, out) {
 	}
 }
 
-const RUNTIME_SRC_FILES = [
-	"src/project.js", "src/shot.js", "src/scenes.js", "src/scene-objects.js", "src/scene-assets.js",
-	"src/camera-move.js", "src/character-import.js", "src/character-skin.js", "src/vrm-face.js",
-	"src/object-colors.js", "src/object-look.js", "src/stage-lighting.js", "src/material-presets.js",
-	"src/cutout-normals.js", "src/imported-rig-root.js",
-];
-
 /**
  * Deterministic SHA-256 version over the exact files sent into the Modal image.
  * Returns `{ version, short, fileCount, distDir, hasDist }`.
@@ -84,13 +77,7 @@ export function computeModalVersion({ root = REPO_ROOT, env = process.env, distD
 	walkFiles(join(root, "bin", "video-studio"), "bin/video-studio", files);
 	const journalPath = join(root, "bin", "agent", "video-journal.mjs");
 	if (existsSync(journalPath)) files.push({ mountPath: "bin/agent/video-journal.mjs", fullPath: journalPath });
-	walkFiles(join(root, "src", "lowvis"), "src/lowvis", files);
-	walkFiles(join(root, "src", "motion-v4"), "src/motion-v4", files);
-	walkFiles(join(root, "src", "motion3", "rigs"), "src/motion3/rigs", files);
-	for (const rel of RUNTIME_SRC_FILES) {
-		const full = join(root, rel);
-		if (existsSync(full) && statSync(full).isFile()) files.push({ mountPath: rel, fullPath: full });
-	}
+	walkFiles(join(root, "src"), "src", files);
 	const fontsDir = existsSync(join(root, "public", "fonts")) ? join(root, "public", "fonts") : (resolvedDist ? join(resolvedDist, "fonts") : null);
 	if (fontsDir && existsSync(fontsDir)) walkFiles(fontsDir, "public/fonts", files);
 

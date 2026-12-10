@@ -44,12 +44,6 @@ GPU_LIBS = (
     "libxcomposite1", "libxdamage1", "libxext6", "libxfixes3", "libxkbcommon0", "libxrandr2",
     "libxshmfence1", "mesa-vulkan-drivers",
 )
-RUNTIME_SRC_FILES = (
-    "src/project.js", "src/shot.js", "src/scenes.js", "src/scene-objects.js", "src/scene-assets.js",
-    "src/camera-move.js", "src/character-import.js", "src/character-skin.js", "src/vrm-face.js",
-    "src/object-colors.js", "src/object-look.js", "src/stage-lighting.js", "src/material-presets.js",
-    "src/cutout-normals.js", "src/imported-rig-root.js",
-)
 IGNORE_PATTERNS = ["**/node_modules/**", "**/__pycache__/**", "**/*.pyc", "**/*.mp4", "**/demos/**", "**/engine-m3/**"]
 
 
@@ -73,13 +67,7 @@ def _attach_app_code(img: modal.Image, *, include_dist: bool) -> modal.Image:
     journal_file = ROOT / "bin" / "agent" / "video-journal.mjs"
     if journal_file.exists():
         img = img.add_local_file(journal_file, "/app/bin/agent/video-journal.mjs")
-    img = img.add_local_dir(ROOT / "src" / "lowvis", "/app/src/lowvis", ignore=IGNORE_PATTERNS)
-    img = img.add_local_dir(ROOT / "src" / "motion-v4", "/app/src/motion-v4", ignore=IGNORE_PATTERNS)
-    img = img.add_local_dir(ROOT / "src" / "motion3" / "rigs", "/app/src/motion3/rigs", ignore=IGNORE_PATTERNS)
-    for rel in RUNTIME_SRC_FILES:
-        src_path = ROOT / rel
-        if src_path.exists():
-            img = img.add_local_file(src_path, f"/app/{rel}")
+    img = img.add_local_dir(ROOT / "src", "/app/src", ignore=IGNORE_PATTERNS)
     dist_dir = _resolve_dist_dir(ROOT)
     fonts_dir = ROOT / "public" / "fonts" if (ROOT / "public" / "fonts").exists() else dist_dir / "fonts"
     if fonts_dir.exists():

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import pathlib
 import sys
@@ -126,7 +127,7 @@ def _sync_episode_files(slug: str, files: dict[str, pathlib.Path], *, scope_hash
             for rel, local_path in to_upload:
                 batch.put_file(str(local_path), f"{remote_root}/{rel}")
                 uploaded.append(rel)
-            batch.put_file(manifest_bytes, manifest_remote)
+            batch.put_file(io.BytesIO(manifest_bytes), manifest_remote)
     return {"remoteRoot": remote_root, "uploaded": uploaded, "skipped": [r for r in files if r not in uploaded]}
 
 
