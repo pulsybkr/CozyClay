@@ -10,7 +10,21 @@ export const VIDEO_RENDER_TOOL_ANNOTATIONS = Object.freeze({
 	video_master: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
 
-const errResult = (name, error) => ({ content: [{ type: "text", text: `${name} failed: ${error.message}` }], isError: true });
+const errResult = (name, error) => ({ content: [{ type: "text", text: `${name} failed${error?.code ? ` (${error.code})` : ""}: ${error.message}` }], isError: true });
+
+function progressBridge(extra) {
+	const token = extra?._meta?.progressToken;
+	const send = extra?.sendNotification;
+	if (token === undefined || typeof send !== "function") return { onProgress: null, stop: () => {} };
+	let last = { progress: 0, total: 1, message: "Rendu en cours" };
+	const emit = (update) => {
+		last = { ...last, ...update };
+		void Promise.resolve(send({ method: "notifications/progress", params: { progressToken: token, progress: last.progress, total: last.total, message: last.message } })).catch(() => {});
+	};
+	const timer = setInterval(() => emit({}), 15_000);
+	timer.unref?.();
+	return { onProgress: emit, stop: () => clearInterval(timer) };
+}
 
 export function videoRenderTools({ tool, text }) {
 	return [
@@ -27,15 +41,18 @@ export function videoRenderTools({ tool, text }) {
 					force: z.boolean().optional(),
 					mock: z.boolean().optional(),
 					occlusion: z.boolean().optional().describe("Opt-in contact occlusion (toonVideo look, default false)"),
+					renderMode: z.enum(["modal", "modal-strict", "local"]).optional().describe("modal (default: GPU with explicit local fallback), modal-strict (fail instead of local CPU fallback), or local"),
 					studioUrl: z.string().url().optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shots, scale, force, mock, occlusion, studioUrl, rootDir }) => {
+			async ({ slug, shots, scale, force, mock, occlusion, renderMode, studioUrl, rootDir }, extra) => {
+				const bridge = progressBridge(extra);
 				try {
-					const res = await renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true, occlusion: occlusion ?? null, studioUrl: studioUrl ?? null });
+					const res = await renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true, occlusion: occlusion ?? null, renderMode: renderMode ?? null, studioUrl: studioUrl ?? null, signal: extra?.signal ?? null, onProgress: bridge.onProgress });
 					return text(JSON.stringify(res, null, 2));
 				} catch (error) { return errResult("video_render_clips", error); }
+				finally { bridge.stop(); }
 			},
 		),
 

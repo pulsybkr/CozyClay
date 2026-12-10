@@ -20,6 +20,7 @@ import pathlib
 import subprocess
 import tempfile
 import time
+from collections.abc import Mapping
 from typing import Any
 
 import modal
@@ -28,7 +29,32 @@ import modal
 ROOT = pathlib.Path(__file__).resolve().parents[2] if modal.is_local() else pathlib.Path("/app")
 APP_NAME = "cozyclay-render"
 NODE = "v24.14.0"
-RENDER_CODE = ("headless-studio.mjs", "clip-frames.mjs", "render-job.mjs")
+RENDER_CODE = ("headless-studio.mjs", "clip-frames.mjs", "render-job.mjs", "process-guard.mjs")
+
+
+def _resolve_dist_dir(root: pathlib.Path, env: Mapping[str, str] | None = None, *, require: bool = False) -> pathlib.Path:
+    """Resolve the built Studio dist/ directory from COZYCLAY_DIST_DIR, root/dist, or COZYCLAY_PKG_ROOT/dist."""
+    environ = os.environ if env is None else env
+    candidates: list[pathlib.Path] = []
+    if environ.get("COZYCLAY_DIST_DIR"):
+        candidates.append(pathlib.Path(environ["COZYCLAY_DIST_DIR"]).expanduser().resolve())
+    candidates.append(root / "dist")
+    if environ.get("COZYCLAY_PKG_ROOT"):
+        candidates.append(pathlib.Path(environ["COZYCLAY_PKG_ROOT"]).expanduser().resolve() / "dist")
+    seen: list[pathlib.Path] = []
+    for cand in candidates:
+        if cand in seen:
+            continue
+        seen.append(cand)
+        if (cand / "app" / "index.html").exists():
+            return cand
+    if require:
+        checked = ", ".join(str(c / "app" / "index.html") for c in seen)
+        raise SystemExit(f"no built Studio in dist/ (checked: {checked}): run npm run build")
+    return root / "dist"
+
+
+DIST_DIR = _resolve_dist_dir(ROOT) if modal.is_local() else pathlib.Path("/app/dist")
 
 app = modal.App(APP_NAME)
 volume = modal.Volume.from_name("cozyclay-render", create_if_missing=True)
@@ -56,8 +82,8 @@ image = (
 if modal.is_local():
     for _name in RENDER_CODE:
         image = image.add_local_file(ROOT / "bin" / "video-studio" / _name, f"/app/bin/video-studio/{_name}")
-    if (ROOT / "dist" / "app" / "index.html").exists():
-        image = image.add_local_dir(ROOT / "dist", "/app/dist")
+    if (DIST_DIR / "app" / "index.html").exists():
+        image = image.add_local_dir(DIST_DIR, "/app/dist")
 
 BASE_FLAGS = "--no-sandbox --disable-dev-shm-usage --ignore-gpu-blocklist --enable-webgl"
 GPU_FLAGS = (
@@ -144,8 +170,7 @@ def main(mode: str = "probe", job: str = "") -> None:
         return
     if mode != "clips":
         raise SystemExit(f"unknown mode {mode!r}: probe | clips")
-    if not (ROOT / "dist" / "app" / "index.html").exists():
-        raise SystemExit("no built Studio in dist/: run npm run build")
+    _resolve_dist_dir(ROOT, require=True)
     spec = json.loads(pathlib.Path(job).read_text("utf-8"))
     key = _upload_project(pathlib.Path(spec["project"]))
     render = render_share.with_options(gpu=spec.get("gpu") or "T4")

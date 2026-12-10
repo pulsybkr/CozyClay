@@ -90,6 +90,8 @@ export async function renderEpisodeStills({
 	mock = false,
 	occlusion = null,
 	studioUrl = null,
+	signal = null,
+	onProgress = null,
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
 	const useOcclusion = resolveOcclusion(occlusion, episode);
@@ -136,12 +138,13 @@ export async function renderEpisodeStills({
 			manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "mock" };
 		}
 	} else if (toRender.length) {
-		const studio = await openHeadlessStudio({ studioUrl });
+		const studio = await openHeadlessStudio({ studioUrl, signal });
 		try {
 			await studio.openProject(projectRaw);
 			if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
-			let activeSceneId = null;
+			let activeSceneId = null, done = 0;
 			for (const task of toRender) {
+				if (signal?.aborted) break;
 				if (activeSceneId !== task.scene.id) {
 					await studio.switchScene(task.scene.id);
 					activeSceneId = task.scene.id;
@@ -150,6 +153,8 @@ export async function renderEpisodeStills({
 				const png = await studio.captureFraming(await shotFraming(studio, task.shotRow, task.frame), output);
 				writeFileSync(task.outPath, png);
 				manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "cozyclay-headless", ...(useOcclusion ? { occlusion: true } : {}) };
+				done += 1;
+				try { onProgress?.({ progress: done, total: toRender.length, message: `Still ${task.shot.id} (${done}/${toRender.length})` }); } catch { /* ignore */ }
 			}
 		} finally {
 			await studio.close();

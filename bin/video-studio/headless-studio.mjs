@@ -1,10 +1,11 @@
 // Reusable headless CozyClay Studio browser runner (CDP over WebSocket + optional dist/ static server).
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { connectCdp, createAbortError, killChildTree, trackChildProcess } from "./process-guard.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CHROME_CANDIDATES = [
@@ -70,50 +71,36 @@ function startDistServer(distDir) {
 	});
 }
 
-async function resolveStudioEndpoint(studioUrl) {
-	if (studioUrl) return { url: studioUrl, server: null, setProject: null };
-	const distDir = join(REPO_ROOT, "dist");
-	if (existsSync(join(distDir, "app", "index.html"))) {
-		return startDistServer(distDir);
+function resolveDistDir(moduleRoot = REPO_ROOT, env = process.env) {
+	const candidates = [
+		env.COZYCLAY_DIST_DIR,
+		join(moduleRoot, "dist"),
+		env.COZYCLAY_PKG_ROOT ? join(env.COZYCLAY_PKG_ROOT, "dist") : null,
+	].filter(Boolean);
+	for (const candidate of candidates) {
+		const dir = resolve(candidate);
+		if (existsSync(join(dir, "app", "index.html"))) return dir;
 	}
-	const defaultDev = process.env.COZYCLAY_STUDIO_URL || "http://127.0.0.1:5180/app/";
-	try {
-		const res = await fetch(defaultDev, { signal: AbortSignal.timeout(600) });
-		if (res.ok) return { url: defaultDev, server: null, setProject: null };
-	} catch { /* fall through */ }
-	throw new Error(`No CozyClay Studio built in ${distDir}/app/index.html and ${defaultDev} is not reachable. Run "npm run build" or start "npm run dev".`);
+	return null;
 }
 
-function connectCdp(wsUrl) {
-	return new Promise((resolvePromise, reject) => {
-		const ws = new WebSocket(wsUrl);
-		let nextId = 0;
-		const pending = new Map();
-		ws.onopen = () => resolvePromise({
-			call(method, params = {}) {
-				return new Promise((res, rej) => {
-					const id = ++nextId;
-					pending.set(id, { res, rej });
-					ws.send(JSON.stringify({ id, method, params }));
-				});
-			},
-			close() { try { ws.close(); } catch { /* ignore */ } },
-		});
-		ws.onerror = reject;
-		ws.onmessage = (event) => {
-			const msg = JSON.parse(event.data);
-			const entry = pending.get(msg.id);
-			if (!entry) return;
-			pending.delete(msg.id);
-			if (msg.error) entry.rej(new Error(JSON.stringify(msg.error)));
-			else entry.res(msg.result);
-		};
-	});
+export async function resolveStudioEndpoint(studioUrl, { moduleRoot = REPO_ROOT, env = process.env } = {}) {
+	if (studioUrl) return { url: studioUrl, server: null, setProject: null };
+	const distDir = resolveDistDir(moduleRoot, env);
+	if (distDir) return startDistServer(distDir);
+	const defaultDev = env.COZYCLAY_STUDIO_URL || "http://127.0.0.1:5180/app/";
+	const probeMs = Math.max(1000, Number(env.COZYCLAY_STUDIO_PROBE_MS) || 3000);
+	try {
+		const res = await fetch(defaultDev, { signal: AbortSignal.timeout(probeMs) });
+		if (res.ok) return { url: defaultDev, server: null, setProject: null };
+	} catch { /* fall through */ }
+	throw new Error(`No CozyClay Studio built in ${join(moduleRoot, "dist", "app", "index.html")} and ${defaultDev} is not reachable (probe ${probeMs}ms). Run "npm run build" or start "npm run dev".`);
 }
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 } = {}) {
+export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000, signal = null } = {}) {
+	if (signal?.aborted) throw createAbortError(signal, "Headless Studio launch aborted");
 	const chromePath = CHROME_CANDIDATES.find(existsSync);
 	if (!chromePath) throw new Error("Chrome/Chromium not found; set CHROME_PATH.");
 
@@ -126,6 +113,7 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 	}
 	const hasLinuxGpu = process.platform === "linux" && existsSync("/dev/dri/renderD128") && !process.env.COZYCLAY_CHROME_FLAGS;
 	const extraFlags = String(process.env.COZYCLAY_CHROME_FLAGS || "").trim().split(/\s+/).filter(Boolean);
+	const detachedGroup = process.platform !== "win32";
 	const chrome = spawn(chromePath, [
 		"--headless=new",
 		"--remote-debugging-port=0",
@@ -140,21 +128,24 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000 
 		...(hasLinuxGpu ? ["--use-gl=angle", "--use-angle=gl-egl", "--ignore-gpu-blocklist"] : []),
 		...extraFlags,
 		"about:blank",
-	], { env: chromeEnv, stdio: ["ignore", "ignore", "pipe"] });
+	], { env: chromeEnv, detached: detachedGroup, stdio: ["ignore", "ignore", "pipe"] });
+	const untrack = trackChildProcess(chrome, { detachedGroup, cleanupDirs: [profileDir] });
 
-	let cdp = null;
-	const cleanup = async () => {
-		cdp?.close();
-		if (chrome.exitCode === null) {
-			try { chrome.kill("SIGTERM"); } catch { /* ignore */ }
-			await Promise.race([
-				new Promise((r) => chrome.once("exit", r)),
-				pause(2000).then(() => { try { chrome.kill("SIGKILL"); } catch { /* ignore */ } }),
-			]);
-		}
-		if (endpoint.server) await new Promise((r) => endpoint.server.close(r));
-		try { rmSync(profileDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); } catch { /* ignore */ }
+	let cdp = null, closing = null;
+	const cleanup = async (reason) => {
+		if (closing) return closing;
+		closing = (async () => {
+			if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+			cdp?.close(reason);
+			await killChildTree(chrome, { detachedGroup, graceMs: 2000, cleanupDirs: [profileDir] });
+			untrack();
+			if (endpoint.server) await new Promise((r) => endpoint.server.close(r));
+		})();
+		return closing;
 	};
+	const onAbort = () => { void cleanup(createAbortError(signal, "Headless Studio aborted")); };
+	if (signal) signal.addEventListener("abort", onAbort, { once: true });
+	chrome.once("exit", (code) => { cdp?.close(new Error(`Headless Chrome exited (${code})`)); });
 
 	try {
 		const browserWs = await new Promise((res, rej) => {

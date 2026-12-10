@@ -10,9 +10,10 @@ import { openHeadlessStudio } from "./headless-studio.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
 import { holdRestPoses } from "./hold-pose.mjs";
-import { remoteRender, renderOnModal } from "./render-remote.mjs";
+import { remoteRenderMode, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
 import { restorePlannedMoves } from "./move-restore.mjs";
+import { createAbortError } from "./process-guard.mjs";
 import { BT709_ENCODE_ARGS, BT709_VF } from "./bt709.mjs";
 import { phaseJournal } from "../agent/video-journal.mjs";
 
@@ -93,6 +94,9 @@ export async function renderEpisodeClips({
 	mock = false,
 	occlusion = null,
 	studioUrl = null,
+	renderMode = null,
+	signal = null,
+	onProgress = null,
 	journal = null,
 	openStudio = openHeadlessStudio,
 	onModal = renderOnModal,
@@ -150,28 +154,43 @@ export async function renderEpisodeClips({
 	}
 
 	const toRender = tasks.filter((t) => !t.cached);
+	const totalSteps = Math.max(1, toRender.length + 1);
+	let doneSteps = 0;
+	const emitProgress = (message) => { try { onProgress?.({ progress: doneSteps, total: totalSteps, message }); } catch { /* ignore */ } };
+	emitProgress(`Préparation terminée (${toRender.length} plan(s) à rendre)`);
 	phase("préparation (projet, poses, plans à rendre)", lap());
-	// the manifest is saved after each clip: a render of hundreds of shots that is cut off resumes from the clips already made
 	const saveManifest = () => writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
-	let remote = null;
+	const effectiveMode = mock ? "mock" : (renderMode || remoteRenderMode());
+	const providers = {};
+	let remote = null, fallback = null;
+	const warnings = [];
+	const recordProvider = (provider) => { providers[provider] = (providers[provider] || 0) + 1; };
 	if (toRender.length && mock) {
 		for (const task of toRender) {
+			if (signal?.aborted) throw createAbortError(signal, "Mock clip render aborted");
 			renderMockClip(task.outMp4, { width: output.width, height: output.height, fps, frameCount: task.frameCount, shotId: task.shot.id });
 			phase("clip factice (ffmpeg)", lap(), task.shot.id);
 			manifest.clips[task.shot.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider: "mock" };
+			recordProvider("mock");
+			doneSteps += 1;
+			emitProgress(`Clip factice ${task.shot.id} (${doneSteps}/${toRender.length})`);
 			saveManifest();
 		}
 	} else if (toRender.length) {
 		const captureOut = size === 1 ? null : output;
 		const clipTasks = toRender.map((task) => ({ ...task, id: task.shot.id, sceneId: task.scene.id }));
-		const made = (provider) => (task) => { manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider, ...(useOcclusion ? { occlusion: true } : {}) }; saveManifest(); };
+		const made = (provider) => (task) => {
+			manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider, ...(useOcclusion ? { occlusion: true } : {}) };
+			recordProvider(provider);
+			doneSteps += 1;
+			emitProgress(`Clip ${task.id} rendu via ${provider} (${doneSteps}/${toRender.length})`);
+			saveManifest();
+		};
 		let local = clipTasks;
-		if (remoteRender()) {
-			// cloud GPUs first (render-remote.mjs); what they could not make is drawn here
-			remote = await onModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut, occlusion: useOcclusion });
+		if (effectiveMode !== "local") {
+			emitProgress(`Envoi de ${clipTasks.length} plan(s) sur Modal GPU`);
+			remote = await onModal({ projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut, occlusion: useOcclusion, signal });
 			phase("rendu Modal (envoi du projet, rendu sur GPU, retour des clips)", lap());
-			// each share as the GPU worker reported it (modal_render.py SHARE lines): its render, and its whole run there; inside the
-			// Modal run above and in parallel, so the report shows them and never adds them up (journal-report.mjs, "GPU : ")
 			for (const share of remote.shares ?? []) if (share?.ok && Array.isArray(share.shots)) {
 				if (Number.isFinite(share.renderS)) phase("GPU : rendu de la part", share.renderS * 1000, share.shots.join("+"));
 				if (Number.isFinite(share.totalS)) phase("GPU : part entière, démarrage compris", share.totalS * 1000, share.shots.join("+"));
@@ -179,9 +198,28 @@ export async function renderEpisodeClips({
 			const done = new Set(remote.done ?? []);
 			clipTasks.filter((task) => done.has(task.id)).forEach(made(`modal-${process.env.COZYCLAY_MODAL_GPU || "T4"}`));
 			local = clipTasks.filter((task) => !done.has(task.id));
+			if (remote.aborted || signal?.aborted) {
+				manifest.lastRender = { at: new Date().toISOString(), engine: "modal-aborted", remoteError: remote.error || "aborted" };
+				saveManifest();
+				throw createAbortError(signal, remote.error || "Modal render aborted");
+			}
+			if (local.length) {
+				const reason = remote.error || `Modal did not return ${local.length} shot(s): ${local.map((t) => t.id).join(", ")}`;
+				if (effectiveMode === "modal-strict") {
+					manifest.lastRender = { at: new Date().toISOString(), engine: "modal-failed", remoteError: reason };
+					saveManifest();
+					throw Object.assign(new Error(`Modal strict render failed (${local.length}/${clipTasks.length} shot(s) missing): ${reason}`), { code: "MODAL_RENDER_FAILED", remote });
+				}
+				fallback = { used: true, from: "modal", to: "cozyclay-headless", count: local.length, shots: local.map((t) => t.id), reason };
+				warnings.push(`Modal render failed (${reason}); fell back to local cozyclay-headless for ${local.length} shot(s).`);
+				manifest.lastRender = { at: new Date().toISOString(), engine: done.size ? "modal+local-fallback" : "local-fallback", fallback, remoteError: reason };
+				saveManifest();
+			}
 		}
 		if (local.length) {
-			const studio = await openStudio({ studioUrl });
+			if (signal?.aborted) throw createAbortError(signal, "Local clip render aborted");
+			emitProgress(`Rendu local headless (${local.length} plan(s))`);
+			const studio = await openStudio({ studioUrl, signal });
 			const scratch = join(tmpdir(), `cozyclay-clips-${paths.slug}-${Date.now()}`);
 			mkdirSync(scratch, { recursive: true });
 			try {
@@ -191,7 +229,6 @@ export async function renderEpisodeClips({
 				const spent = { switch: 0, capture: 0 };
 				const onClip = (task) => {
 					made("cozyclay-headless")(task);
-					// the clip's phases in their order: the switch, the capture (its frames written as they come), then the encoding
 					const total = lap(), begun = mark - total;
 					if (spent.switch) phase("changement de scène", spent.switch, task.id, begun + spent.switch);
 					phase("capture des images", spent.capture, task.id, begun + spent.switch + spent.capture);
@@ -206,17 +243,23 @@ export async function renderEpisodeClips({
 		}
 	}
 
-	// the director's report reads which moves the last render gave back (director-gate.mjs)
+	const engine = !toRender.length ? "cached" : mock ? "mock" : fallback ? (Object.keys(providers).some((p) => p.startsWith("modal-")) ? "modal+local-fallback" : "local-fallback") : effectiveMode === "local" ? "local" : "modal";
+	manifest.lastRender = { at: new Date().toISOString(), engine, providers, ...(fallback ? { fallback } : {}), ...(remote?.error ? { remoteError: remote.error } : {}) };
 	manifest.moves = { restored: moves.restored, skipped: moves.skipped };
 	saveManifest();
 	const rendered = new Set(tasks.map((t) => t.shot.id));
-	// the on-screen layer (titles, readouts, schematics) is drawn here too, at the clips' size, so the master finds it
 	lap();
 	const overlays = await renderEpisodeOverlays({ slug, rootDir, ...output, mock });
 	if (overlays.overlays) phase("calques à l'écran", lap());
+	doneSteps = totalSteps;
+	emitProgress(`Rendu terminé (${engine})`);
 	return {
 		ok: true,
 		slug: paths.slug,
+		engine,
+		providers,
+		...(fallback ? { fallback } : {}),
+		...(warnings.length ? { warnings } : {}),
 		clipsDir: paths.clipsDir,
 		overlays: { count: overlays.overlays, frames: overlays.frames, cached: overlays.cached },
 		resolution: res,
@@ -227,7 +270,6 @@ export async function renderEpisodeClips({
 		rendered: toRender.length,
 		...(remote ? { remote: { ok: remote.ok, failed: remote.failed, shares: remote.shares, ...(remote.error ? { error: remote.error } : {}) } } : {}),
 		cached: tasks.length - toRender.length,
-		// the shots whose planned move was given back for this render, and those whose move could not be (why)
 		restoredMoves: moves.restored.filter((id) => rendered.has(id)),
 		skippedMoves: moves.skipped.filter((s) => rendered.has(s.id)),
 		clips: tasks.map((t) => ({ shot: t.shot.id, set: t.shot.set, frameCount: t.frameCount, path: t.outMp4, cached: t.cached })),

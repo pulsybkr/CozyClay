@@ -1,6 +1,7 @@
 // Episode contract and storage helpers for CozyClay 3D Video Studio (episodes/<slug>/).
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeLength } from "./length.mjs";
 
@@ -15,7 +16,52 @@ export const DEFAULT_FPS = 24;
 export const DEFAULT_LEAD_FRAMES = 2;
 export const DEFAULT_TAIL_SEC = 0.8;
 
-export function defaultEpisodesRoot(rootDir = REPO_ROOT) {
+const isInside = (target, base) => {
+	if (!target || !base) return false;
+	const rel = relative(resolve(base), resolve(target));
+	return rel === "" || (!rel.startsWith("..") && !rel.startsWith(sep));
+};
+
+function mcpCacheRoots(env = process.env) {
+	const home = env.HOME || homedir();
+	const cacheBase = env.XDG_CACHE_HOME || env.LOCALAPPDATA || join(home, ".cache");
+	return [
+		join(cacheBase, "cozyclay", "mcp-runtime"),
+		...(env.COZYCLAY_MCP_RUNTIME_DIR ? [env.COZYCLAY_MCP_RUNTIME_DIR] : []),
+	];
+}
+
+function isMcpRuntimeCachePath(dir, env = process.env) {
+	return mcpCacheRoots(env).some((root) => isInside(dir, root));
+}
+
+function isCacheOrPackageRoot(dir, env = process.env) {
+	if (isMcpRuntimeCachePath(dir, env)) return true;
+	const norm = resolve(dir).split(sep);
+	return norm.includes("node_modules") || (norm.includes(".npm") && norm.includes("_npx"));
+}
+
+export function resolveDefaultRootDir({ env = process.env, cwd = process.cwd(), moduleRoot = REPO_ROOT } = {}) {
+	if (env.COZYCLAY_PROJECT_ROOT?.trim() && !isCacheOrPackageRoot(env.COZYCLAY_PROJECT_ROOT.trim(), env)) {
+		return resolve(env.COZYCLAY_PROJECT_ROOT.trim());
+	}
+	if (!isCacheOrPackageRoot(moduleRoot, env) && existsSync(join(moduleRoot, ".git"))) {
+		return resolve(moduleRoot);
+	}
+	const resolvedCwd = resolve(cwd);
+	if (!isCacheOrPackageRoot(resolvedCwd, env) && resolvedCwd !== dirname(resolvedCwd)) {
+		return resolvedCwd;
+	}
+	const home = env.HOME || homedir();
+	const dataBase = env.XDG_DATA_HOME || join(home, ".local", "share");
+	return join(dataBase, "cozyclay");
+}
+
+export function defaultEpisodesRoot(rootDir, { env = process.env, cwd = process.cwd() } = {}) {
+	if (rootDir === undefined || rootDir === null || rootDir === "") {
+		if (env.COZYCLAY_EPISODES_ROOT?.trim()) return resolve(env.COZYCLAY_EPISODES_ROOT.trim());
+		return join(resolveDefaultRootDir({ env, cwd }), "episodes");
+	}
 	return join(resolve(rootDir), "episodes");
 }
 
@@ -49,7 +95,7 @@ export function finalResolution(asked = null, env = process.env) {
 	return value;
 }
 
-export function episodePaths(slug, { rootDir = REPO_ROOT } = {}) {
+export function episodePaths(slug, { rootDir } = {}) {
 	const safe = validateSlug(slug);
 	const dir = join(defaultEpisodesRoot(rootDir), safe);
 	const outDir = join(dir, "out");
@@ -126,7 +172,7 @@ export function scriptNarrationText(script) {
 }
 
 export function createEpisode({
-	rootDir = REPO_ROOT,
+	rootDir,
 	slug,
 	title = "",
 	topic = "",
@@ -143,6 +189,12 @@ export function createEpisode({
 	overwrite = false,
 } = {}) {
 	const paths = episodePaths(slug, { rootDir });
+	if (isMcpRuntimeCachePath(paths.dir)) {
+		throw Object.assign(
+			new Error(`Refusing to create episode "${paths.slug}" inside the ephemeral MCP runtime cache (${paths.dir}). Pass a project rootDir or set COZYCLAY_PROJECT_ROOT / COZYCLAY_EPISODES_ROOT.`),
+			{ code: "UNSAFE_EPISODE_ROOT", slug: paths.slug, dir: paths.dir },
+		);
+	}
 	// An existing episode is never emptied by accident: only overwrite: true starts it again from nothing.
 	if (existsSync(paths.episodeFile) && overwrite !== true) {
 		throw Object.assign(new Error(`L'épisode « ${paths.slug} » existe déjà (${paths.episodeFile}) : rien n'a été écrit. Pour le continuer, passe à video_plan { slug: "${paths.slug}" } (ou à l'étape suivante). Pour repartir de zéro, rappelle video_create_episode avec overwrite: true : episode.json sera remis à vide (plan, plans et découpage effacés).`), { code: "EPISODE_EXISTS", slug: paths.slug });
@@ -184,21 +236,21 @@ export function createEpisode({
 	return { episode, paths };
 }
 
-export function readEpisode(slug, { rootDir = REPO_ROOT } = {}) {
+export function readEpisode(slug, { rootDir } = {}) {
 	const paths = episodePaths(slug, { rootDir });
 	if (!existsSync(paths.episodeFile)) throw new Error(`Episode "${paths.slug}" does not exist (${paths.episodeFile}).`);
 	const episode = JSON.parse(readFileSync(paths.episodeFile, "utf8"));
 	return { episode, paths };
 }
 
-export function writeEpisode(slug, episode, { rootDir = REPO_ROOT } = {}) {
+export function writeEpisode(slug, episode, { rootDir } = {}) {
 	const paths = episodePaths(slug, { rootDir });
 	ensureEpisodeDirs(paths);
 	writeFileSync(paths.episodeFile, `${JSON.stringify(episode, null, 2)}\n`, "utf8");
 	return { episode, paths };
 }
 
-export function listEpisodes({ rootDir = REPO_ROOT } = {}) {
+export function listEpisodes({ rootDir } = {}) {
 	const root = defaultEpisodesRoot(rootDir);
 	if (!existsSync(root)) return [];
 	return readdirSync(root, { withFileTypes: true })

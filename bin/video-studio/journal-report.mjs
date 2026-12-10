@@ -48,7 +48,8 @@ function whatOf(e) {
 		case "tool": {
 			if (e.ok === false) return [e.name, `échec : ${short(e.error, 70)}`];
 			const counts = ["issues", "fix", "notes", "warnings"].filter((k) => r[k]?.count).map((k) => `${k} ${r[k].count}`);
-			return [e.name, counts.length ? `ok, ${counts.join(", ")}` : "ok"];
+			const extras = [r.engine && r.engine !== "modal" && r.engine !== "cached" && r.engine !== "mock" ? r.engine : null, ...counts].filter(Boolean);
+			return [e.name, extras.length ? `ok, ${extras.join(", ")}` : "ok"];
 		}
 		case "phase": return [`${e.tool ?? "?"} · ${e.name}${e.clip ? ` (${e.clip})` : ""}`, "phase"];
 		case "step": return [`étape ${e.id}`, `tour ${e.fix ?? 0} : ${e.issues?.length ?? 0} défaut(s), ${e.noted?.length ?? 0} en note`];

@@ -199,9 +199,13 @@ export function videoStudioTools({ tool, text }) {
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shots, scale, sample, force, mock, occlusion, studioUrl, rootDir }) => {
+			async ({ slug, shots, scale, sample, force, mock, occlusion, studioUrl, rootDir }, extra) => {
+				const token = extra?._meta?.progressToken;
+				const onProgress = token !== undefined && typeof extra?.sendNotification === "function"
+					? ({ progress, total, message }) => { void Promise.resolve(extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress, total, message } })).catch(() => {}); }
+					: null;
 				try {
-					const res = await renderEpisodeStills({ slug, rootDir, shots: shots ?? null, scale: scale ?? 0.5, sample: sample ?? 0.35, force: force === true, mock: mock === true, occlusion: occlusion ?? null, studioUrl: studioUrl ?? null });
+					const res = await renderEpisodeStills({ slug, rootDir, shots: shots ?? null, scale: scale ?? 0.5, sample: sample ?? 0.35, force: force === true, mock: mock === true, occlusion: occlusion ?? null, studioUrl: studioUrl ?? null, signal: extra?.signal ?? null, onProgress });
 					return text(JSON.stringify(res, null, 2));
 				} catch (error) { return errResult("video_stills", error); }
 			},

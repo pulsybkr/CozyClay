@@ -39,6 +39,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { publishLiveEndpoint, removeLiveEndpoint } from "../bin/live-endpoint.mjs";
+import { cleanupTrackedChildrenSync } from "../bin/video-studio/process-guard.mjs";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -60,8 +61,9 @@ import {
 } from "./tool-handlers.mjs";
 
 sweepCaptureArtifacts();
-process.once("exit", cleanupCaptureArtifacts);
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { cleanupCaptureArtifacts(); process.exit(128 + (signal === "SIGINT" ? 2 : 15)); });
+const cleanupProcessResources = () => { cleanupTrackedChildrenSync(); cleanupCaptureArtifacts(); };
+process.once("exit", cleanupProcessResources);
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { cleanupProcessResources(); process.exit(128 + (signal === "SIGINT" ? 2 : 15)); });
 const configuredProjectRoot = resolve(process.env.COZYCLAY_PROJECT_ROOT ?? process.cwd());
 const projectRootPromise = realpath(configuredProjectRoot).then((root) => {
 	process.chdir(root);
@@ -188,8 +190,8 @@ if (httpFlag === -1) {
 	configureLiveHub(hub, liveToken);
 	await server.connect(new StdioServerTransport());
 	// A closed stdin ends the session; exiting normally runs the exit hooks that remove the
-	// endpoint file, even on Windows, where the client's SIGTERM cannot be caught.
-	process.stdin.once("end", () => process.exit(0));
+	// endpoint file and terminate any active headless browser / Modal child processes.
+	process.stdin.once("end", () => { cleanupProcessResources(); process.exit(0); });
 } else {
 	// Tools execute in the stdio children, not this HTTP front. Each child tries
 	// to own the one editor port; the winner is live and later sessions see the
