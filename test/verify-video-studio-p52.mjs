@@ -15,6 +15,7 @@ import { CLIP_RENDER_VERSION, clipHash, renderEpisodeClips } from "../bin/video-
 import { stillTarget } from "../bin/video-studio/stills.mjs";
 import { renderOnModal } from "../bin/video-studio/render-remote.mjs";
 import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
+import { createVideoStudioFinishTools } from "../bin/agent/video-studio-finish-tools.mjs";
 import { generateEpisodeVoice } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
@@ -162,6 +163,12 @@ try {
 	const mockRes = await renderEpisodeClips({ slug: "p52-occ", rootDir: tmpRoot, mock: true, scale: 0.25 });
 	const mockStream = probeVideo(mockRes.clips[0].path);
 	assert.deepEqual([mockStream.color_space, mockStream.color_primaries, mockStream.color_transfer, mockStream.color_range], ["bt709", "bt709", "bt709", "tv"], "mock clip outputs BT.709 tags");
+
+	// the Studio agent's video_render_clips carries occlusion to the render, which answers it back only when asked
+	const agentRender = createVideoStudioFinishTools({ fn: (name, _description, _schema, _required, handler) => ({ name, handler }), rootDir: tmpRoot, syncFromStudio: async () => {} })
+		.find((tool) => tool.name === "video_render_clips");
+	assert.equal((await agentRender.handler({ slug: "p52-occ", mock: true, scale: 0.25, force: true, occlusion: true })).occlusion, true, "agent occlusion: true reaches the render");
+	assert.equal((await agentRender.handler({ slug: "p52-occ", mock: true, scale: 0.25, force: true })).occlusion, undefined, "agent without occlusion renders without it");
 
 	const prevRender = process.env.COZYCLAY_RENDER;
 	process.env.COZYCLAY_RENDER = "local";
