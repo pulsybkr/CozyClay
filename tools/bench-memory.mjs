@@ -3,6 +3,8 @@
 // or RSS (other OS) per process family: node_mcp, chrome, ffmpeg, python_modal.
 // Scenarios: 1ep (default), 2ep (2 parallel), 3ep (3 parallel), leak30 (30 sequential calls on 1 server).
 // Never replays a full episode and never deletes user data (uses a scratch temp dir unless --slug is read-only).
+// --real renders the scratch episode for real (headless Chrome stills and clips, ffmpeg subtitles and master; the voice
+// stays mock) so chrome and ffmpeg are measured; --render local|modal picks where (modal: python_modal is the bridge).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -18,7 +20,7 @@ const SERVER = fileURLToPath(new URL("../mcp/server.mjs", import.meta.url));
 const FAMILIES = ["node_mcp", "chrome", "ffmpeg", "python_modal"];
 
 function parseArgs(argv) {
-	const opts = { scenario: "1ep", slug: null, rootDir: null, intervalMs: 150, outFile: null };
+	const opts = { scenario: "1ep", slug: null, rootDir: null, intervalMs: 150, outFile: null, real: false, render: "local" };
 	for (let i = 0; i < argv.length; i += 1) {
 		const a = argv[i];
 		if (a === "--scenario") opts.scenario = argv[++i] || "1ep";
@@ -26,12 +28,15 @@ function parseArgs(argv) {
 		else if (a === "--root") opts.rootDir = argv[++i] || null;
 		else if (a === "--interval") opts.intervalMs = Math.max(50, Number(argv[++i]) || 150);
 		else if (a === "--out") opts.outFile = argv[++i] || null;
+		else if (a === "--real") opts.real = true;
+		else if (a === "--render") opts.render = argv[++i] || "local";
 		else if (a === "-h" || a === "--help") {
-			console.log("Usage: node tools/bench-memory.mjs [--scenario 1ep|2ep|3ep|leak30] [--slug <existing>] [--root <dir>] [--interval 150] [--out file.json]");
+			console.log("Usage: node tools/bench-memory.mjs [--scenario 1ep|2ep|3ep|leak30] [--slug <existing>] [--root <dir>] [--interval 150] [--out file.json] [--real] [--render local|modal]");
 			process.exit(0);
 		} else throw new Error(`Option inconnue: ${a}`);
 	}
 	if (!["1ep", "2ep", "3ep", "leak30"].includes(opts.scenario)) throw new Error(`Scénario inconnu: ${opts.scenario}`);
+	if (!["local", "modal"].includes(opts.render)) throw new Error(`Rendu inconnu: ${opts.render} (local ou modal)`);
 	return opts;
 }
 
@@ -162,7 +167,7 @@ function createSampler(getRootPids, intervalMs) {
 	};
 }
 
-async function openMcpClient(rootDir, livePort) {
+async function openMcpClient(rootDir, livePort, render) {
 	const client = new Client({ name: "cozyclay-bench-memory", version: "1.0.0" });
 	const transport = new StdioClientTransport({
 		command: process.execPath,
@@ -173,7 +178,7 @@ async function openMcpClient(rootDir, livePort) {
 			COZYCLAY_VIDEO_SETTINGS: join(rootDir, "video-studio.json"),
 			COZYCLAY_VIDEO_SOURCE_CHECK: "off",
 			COZYCLAY_JUDGE: "off",
-			COZYCLAY_RENDER: "local",
+			COZYCLAY_RENDER: render,
 			COZYCLAY_VROID: "off",
 		},
 	});
@@ -187,7 +192,7 @@ async function openMcpClient(rootDir, livePort) {
 	return { client, pid, call, close: () => client.close().catch(() => {}) };
 }
 
-async function runMiniEpisode(client, { rootDir, slug, readOnlyExisting = false }) {
+async function runMiniEpisode(client, { rootDir, slug, readOnlyExisting = false, real = false }) {
 	await client.call("video_manual", {});
 	if (readOnlyExisting) {
 		await client.call("video_sfx_library", { rootDir });
@@ -206,10 +211,13 @@ async function runMiniEpisode(client, { rootDir, slug, readOnlyExisting = false 
 		edit: [{ at: "start", shot: "S1" }, { at: "Deux", shot: "S2" }],
 	});
 	await client.call("video_sync_scene", { slug, rootDir });
-	await client.call("video_stills", { slug, rootDir, mock: true, scale: 0.25 });
+	await client.call("video_stills", { slug, rootDir, mock: !real, scale: 0.25 });
 	await client.call("video_storyboard", { slug, rootDir });
-	await client.call("video_render_clips", { slug, rootDir, mock: true, scale: 0.25 });
-	return { mode: "scratch-mini", slug, calls: 8 };
+	await client.call("video_render_clips", { slug, rootDir, mock: !real, scale: 0.25 });
+	if (!real) return { mode: "scratch-mini", slug, calls: 8 };
+	await client.call("video_subtitles", { slug, rootDir });
+	await client.call("video_master", { slug, rootDir });
+	return { mode: "scratch-real", slug, calls: 10 };
 }
 
 const opts = parseArgs(process.argv.slice(2));
@@ -223,19 +231,19 @@ const clients = [];
 try {
 	let detail;
 	if (opts.scenario === "1ep") {
-		const c = await openMcpClient(workRoot, 5701);
+		const c = await openMcpClient(workRoot, 5701, opts.render);
 		clients.push(c);
 		if (c.pid) activePids.add(c.pid);
 		sampler.tick();
-		detail = await runMiniEpisode(c, { rootDir: workRoot, slug: opts.slug || "bench-ep1", readOnlyExisting: Boolean(opts.slug) });
+		detail = await runMiniEpisode(c, { rootDir: workRoot, slug: opts.slug || "bench-ep1", readOnlyExisting: Boolean(opts.slug), real: opts.real });
 	} else if (opts.scenario === "2ep" || opts.scenario === "3ep") {
 		const n = opts.scenario === "2ep" ? 2 : 3;
-		const opened = await Promise.all(Array.from({ length: n }, (_, i) => openMcpClient(workRoot, 5710 + i)));
+		const opened = await Promise.all(Array.from({ length: n }, (_, i) => openMcpClient(workRoot, 5710 + i, opts.render)));
 		for (const c of opened) { clients.push(c); if (c.pid) activePids.add(c.pid); }
 		sampler.tick();
-		detail = await Promise.all(opened.map((c, i) => runMiniEpisode(c, { rootDir: workRoot, slug: `bench-p${i + 1}` })));
+		detail = await Promise.all(opened.map((c, i) => runMiniEpisode(c, { rootDir: workRoot, slug: `bench-p${i + 1}`, real: opts.real })));
 	} else {
-		const c = await openMcpClient(workRoot, 5720);
+		const c = await openMcpClient(workRoot, 5720, opts.render);
 		clients.push(c);
 		if (c.pid) activePids.add(c.pid);
 		await runMiniEpisode(c, { rootDir: workRoot, slug: opts.slug || "bench-leak", readOnlyExisting: Boolean(opts.slug) });
@@ -246,7 +254,7 @@ try {
 		detail = { calls: 30, slug: opts.slug || "bench-leak" };
 	}
 	const memory = sampler.stop();
-	const report = { ok: true, scenario: opts.scenario, durationMs: Date.now() - t0, detail, memory };
+	const report = { ok: true, scenario: opts.scenario, real: opts.real, render: opts.render, durationMs: Date.now() - t0, detail, memory };
 	const json = `${JSON.stringify(report, null, 2)}\n`;
 	if (opts.outFile) writeFileSync(opts.outFile, json, "utf8");
 	process.stdout.write(json);
