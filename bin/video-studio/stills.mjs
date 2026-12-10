@@ -1,6 +1,7 @@
 // Per-shot keyframe still capture (headless CozyClay 3D Toon or offline PIL mock) with content-hash caching.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { writeJsonAtomic } from "./episode-io.mjs";
 import { join } from "node:path";
@@ -80,6 +81,7 @@ function renderMockStill({ outPath, width, height, shot }) {
 	execFileSync("python3", ["-c", MOCK_STILL_PY], {
 		input: JSON.stringify({ outPath, width, height, shotId: shot.id, set: shot.set, framingLabel, action: shot.action || "" }),
 		stdio: ["pipe", "pipe", "pipe"],
+		timeout: execTimeoutMs(60_000),
 	});
 }
 

@@ -3,6 +3,7 @@
 // black black and white white, so the mood (the contrast, the colours) stays and only the murk goes. It is part of the
 // film finish: finish false (the pictures as drawn) or finish.lift false keeps them as they are.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { finishOf } from "./master-fx.mjs";
 
 /** The mean luma (0-255) a shot's picture is lifted toward, and the most a lift may bend the curve. */
@@ -11,7 +12,7 @@ const MAX_GAMMA = 1.7;
 
 /** The mean luma (0-255) of a clip, over a few frames spread through it. */
 export function clipLuma(path) {
-	const gray = execFileSync("ffmpeg", ["-v", "error", "-i", path, "-vf", "fps=2,scale=32:32:flags=area,format=gray", "-frames:v", "12", "-f", "rawvideo", "-"], { maxBuffer: 1 << 22 });
+	const gray = execFileSync("ffmpeg", ["-v", "error", "-i", path, "-vf", "fps=2,scale=32:32:flags=area,format=gray", "-frames:v", "12", "-f", "rawvideo", "-"], { maxBuffer: 1 << 22, timeout: execTimeoutMs(60_000) });
 	let sum = 0;
 	for (const v of gray) sum += v;
 	return gray.length ? sum / gray.length : LIFT_TARGET;

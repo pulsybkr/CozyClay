@@ -39,7 +39,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { publishLiveEndpoint, removeLiveEndpoint } from "../bin/live-endpoint.mjs";
-import { cleanupTrackedChildrenSync } from "../bin/video-studio/process-guard.mjs";
+import { cleanupTrackedChildrenSync, sweepOrphanChromeProcesses } from "../bin/video-studio/process-guard.mjs";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -61,6 +61,7 @@ import {
 } from "./tool-handlers.mjs";
 
 sweepCaptureArtifacts();
+sweepOrphanChromeProcesses();
 const cleanupProcessResources = () => { cleanupTrackedChildrenSync(); cleanupCaptureArtifacts(); };
 process.once("exit", cleanupProcessResources);
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { cleanupProcessResources(); process.exit(128 + (signal === "SIGINT" ? 2 : 15)); });

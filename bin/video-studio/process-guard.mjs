@@ -1,6 +1,11 @@
 // Subprocess lifecycle tracking and process-group cleanup for headless Chrome and Modal workers.
 // Ensures cancelled/timed-out MCP tool calls or exiting Node processes never leak orphan browser/worker trees.
-import { rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const CHROME_OWNER_FILE = ".chrome-owner.json";
+const CHROME_DIR_RE = /^(?:chrome-|overlay-chrome-|cozyclay-video-chrome-|cozyclay-overlay-chrome-)/;
 
 const tracked = new Set();
 let hooksInstalled = false;
@@ -66,6 +71,74 @@ export async function cleanupTrackedChildren() {
 	const entries = [...tracked];
 	tracked.clear();
 	await Promise.all(entries.map((entry) => killChildTree(entry.child, entry)));
+}
+
+/** Timeout in ms for synchronous external commands (ffmpeg, ffprobe, python3), overridable via COZYCLAY_EXEC_TIMEOUT_MS. */
+export function execTimeoutMs(defaultMs, env = process.env) {
+	const raw = Number(env?.COZYCLAY_EXEC_TIMEOUT_MS);
+	return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : defaultMs;
+}
+
+function isPidAlive(pid) {
+	if (!Number.isInteger(pid) || pid <= 0) return false;
+	try { process.kill(pid, 0); return true; } catch (error) { return error?.code === "EPERM"; }
+}
+
+/** Record Chrome child PID + owning parent PID inside the Chrome profile dir so crashes/kill -9 can be swept. */
+export function writeChromeOwnerMarker(profileDir, child, { detachedGroup = false, parentPid = process.pid } = {}) {
+	if (!profileDir || !child?.pid) return;
+	try {
+		writeFileSync(join(profileDir, CHROME_OWNER_FILE), JSON.stringify({ pid: child.pid, parentPid, detachedGroup, startedAt: Date.now() }), "utf8");
+	} catch { /* best effort */ }
+}
+
+function killPidOrGroup(pid, detachedGroup, sig) {
+	if (detachedGroup && process.platform !== "win32") {
+		try { process.kill(-pid, sig); return; } catch { /* fall through */ }
+	}
+	try { process.kill(pid, sig); } catch { /* already dead */ }
+}
+
+/** Kill and remove orphaned headless Chrome trees whose parent MCP/Node process is dead. */
+export function sweepOrphanChromeProcesses({ baseTmp = tmpdir() } = {}) {
+	const candidates = [];
+	const cozyRoot = join(baseTmp, "cozyclay");
+	if (existsSync(cozyRoot)) {
+		for (const slugEntry of readdirSync(cozyRoot, { withFileTypes: true })) {
+			if (!slugEntry.isDirectory()) continue;
+			const slugDir = join(cozyRoot, slugEntry.name);
+			try {
+				for (const item of readdirSync(slugDir, { withFileTypes: true })) {
+					if (item.isDirectory() && CHROME_DIR_RE.test(item.name)) candidates.push(join(slugDir, item.name));
+				}
+			} catch { /* ignore */ }
+		}
+	}
+	try {
+		for (const item of readdirSync(baseTmp, { withFileTypes: true })) {
+			if (item.isDirectory() && /^cozyclay-(?:video|overlay)-chrome-/.test(item.name)) candidates.push(join(baseTmp, item.name));
+		}
+	} catch { /* ignore */ }
+
+	const swept = [];
+	let killed = 0;
+	for (const profileDir of candidates) {
+		const markerPath = join(profileDir, CHROME_OWNER_FILE);
+		if (!existsSync(markerPath)) continue;
+		let meta;
+		try { meta = JSON.parse(readFileSync(markerPath, "utf8")); } catch { continue; }
+		if (!Number.isInteger(meta?.parentPid) || isPidAlive(meta.parentPid)) continue;
+		let wasAlive = false;
+		if (Number.isInteger(meta.pid) && isPidAlive(meta.pid)) {
+			wasAlive = true;
+			killPidOrGroup(meta.pid, Boolean(meta.detachedGroup), "SIGTERM");
+			killPidOrGroup(meta.pid, Boolean(meta.detachedGroup), "SIGKILL");
+			killed += 1;
+		}
+		removeDirs([profileDir]);
+		swept.push({ pid: meta.pid, parentPid: meta.parentPid, profileDir, killed: wasAlive });
+	}
+	return { swept, killed };
 }
 
 /** Track a spawned child process so exit/cleanup kills its whole process group. Returns an untrack callback. */

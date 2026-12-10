@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { makeSlugTmpDir } from "./episode-io.mjs";
 import { activeRuns } from "./overlay-cues.mjs";
 import { frameSvg } from "./overlay-frame.mjs";
-import { connectCdp, killChildTree, trackChildProcess } from "./process-guard.mjs";
+import { connectCdp, killChildTree, trackChildProcess, writeChromeOwnerMarker } from "./process-guard.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CHROME_CANDIDATES = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].filter(Boolean);
@@ -51,6 +51,7 @@ async function openChrome(width, height, timeoutMs = 30_000, slug = null) {
 	if (process.platform === "linux") { delete env.DBUS_SESSION_BUS_ADDRESS; delete env.XDG_RUNTIME_DIR; }
 	const detachedGroup = process.platform !== "win32";
 	const chrome = spawn(chromePath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profileDir}`, `--window-size=${width},${height}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars", "--force-color-profile=srgb", "about:blank", ...(String(process.env.COZYCLAY_CHROME_FLAGS || "").trim().split(/\s+/).filter(Boolean))], { env, detached: detachedGroup, stdio: ["ignore", "ignore", "pipe"] });
+	writeChromeOwnerMarker(profileDir, chrome, { detachedGroup });
 	const untrack = trackChildProcess(chrome, { detachedGroup, cleanupDirs: [profileDir] });
 	let cdp = null;
 	const close = async () => {

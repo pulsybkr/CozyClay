@@ -12,6 +12,7 @@ import { shotLifts } from "./exposure-lift.mjs";
 import { finalLight } from "./master-luma.mjs";
 import { writeEpisodeTiming } from "./timing.mjs";
 import { requireFfmpegFilters, requirePython } from "./preflight.mjs";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { phaseJournal } from "../agent/video-journal.mjs";
 
 function parseLoudnormJson(stderrText) {
@@ -31,7 +32,7 @@ function masterAudioMix(stems, durationSec, outWav, { targetI = -14, targetTp = 
 	const filterMix = `${chains.join(";")};${mixLabels}amix=inputs=${stems.length}:duration=first:normalize=0,atrim=0:${durationSec.toFixed(3)}[pre]`;
 
 	const preWav = `${outWav}.pre.wav`;
-	execFileSync("ffmpeg", ["-y", "-v", "error", ...inputs, "-filter_complex", filterMix, "-map", "[pre]", "-c:a", "pcm_s16le", preWav], { stdio: "pipe" });
+	execFileSync("ffmpeg", ["-y", "-v", "error", ...inputs, "-filter_complex", filterMix, "-map", "[pre]", "-c:a", "pcm_s16le", preWav], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
 
 	// Pass 1: EBU R128 loudness analysis (capture ffmpeg stderr cleanly)
 	requirePython([], { step: "master (loudness)" });
@@ -39,13 +40,13 @@ function masterAudioMix(stems, durationSec, outWav, { targetI = -14, targetTp = 
 import subprocess, sys
 p = subprocess.run(["ffmpeg", "-y", "-i", sys.argv[1], "-af", sys.argv[2], "-f", "null", "-"], capture_output=True, text=True)
 sys.stdout.write(p.stderr)
-`, preWav, `loudnorm=I=${targetI}:TP=${targetTp}:LRA=${targetLra}:print_format=json`], { encoding: "utf8" });
+`, preWav, `loudnorm=I=${targetI}:TP=${targetTp}:LRA=${targetLra}:print_format=json`], { encoding: "utf8", timeout: execTimeoutMs(300_000) });
 	const measured = parseLoudnormJson(probe);
 
 	const inputI = Number(measured?.input_i);
 	const isSilent = !measured || !Number.isFinite(inputI) || inputI <= -65;
 	if (isSilent) {
-		execFileSync("ffmpeg", ["-y", "-v", "error", "-i", preWav, "-c:a", "pcm_s16le", outWav], { stdio: "pipe" });
+		execFileSync("ffmpeg", ["-y", "-v", "error", "-i", preWav, "-c:a", "pcm_s16le", outWav], { stdio: "pipe", timeout: execTimeoutMs(180_000) });
 		return { integratedLufs: Number.isFinite(inputI) ? inputI : -70, truePeakDbtp: Number(measured?.input_tp) || -70, normalized: false };
 	}
 
@@ -54,7 +55,7 @@ sys.stdout.write(p.stderr)
 import subprocess, sys
 p = subprocess.run(["ffmpeg", "-y", "-i", sys.argv[1], "-af", sys.argv[2], "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", sys.argv[3]], capture_output=True, text=True, check=True)
 sys.stdout.write(p.stderr)
-`, preWav, afPass2, outWav], { encoding: "utf8" });
+`, preWav, afPass2, outWav], { encoding: "utf8", timeout: execTimeoutMs(300_000) });
 	const finalStats = parseLoudnormJson(pass2Stderr);
 	return {
 		integratedLufs: Number(finalStats?.output_i ?? targetI),
@@ -67,7 +68,7 @@ sys.stdout.write(p.stderr)
 function probeMp4(filePath) {
 	const raw = execFileSync("ffprobe", [
 		"-v", "error", "-print_format", "json", "-show_format", "-show_streams", filePath,
-	], { encoding: "utf8" });
+	], { encoding: "utf8", timeout: execTimeoutMs(30_000) });
 	const parsed = JSON.parse(raw);
 	const v = (parsed.streams ?? []).find((s) => s.codec_type === "video") ?? {};
 	const a = (parsed.streams ?? []).find((s) => s.codec_type === "audio") ?? {};
@@ -170,7 +171,7 @@ export function masterEpisode({
 				"-vf", vf,
 				"-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS,
 				outSeg,
-			], { stdio: "pipe" });
+			], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
 			segFiles.push(outSeg);
 		}
 		phase("segments (effets, étalonnage, encodage)", lap());
@@ -179,7 +180,7 @@ export function masterEpisode({
 		writeFileSync(concatList, `${segFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n")}\n`, "utf8");
 		const videoEdit = join(scratch, "video_edit.mp4");
 		const pass = joinPass(timeline, { width, height, fps, durationSec: timeline.durationSec, subtitlesFile: subtitlesBurned ? paths.subtitlesFile : null, overlays: overlayFrames });
-		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList, ...pass.input, ...pass.output, videoEdit], { stdio: "pipe" });
+		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList, ...pass.input, ...pass.output, videoEdit], { stdio: "pipe", timeout: execTimeoutMs(600_000) });
 		phase("assemblage (raccords, transitions, sous-titres et calques incrustés)", lap());
 
 		const audio = timeline.audio ?? {};
@@ -201,9 +202,9 @@ export function masterEpisode({
 				"-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
 				"-movflags", "+faststart", "-shortest",
 				paths.finalMp4,
-			], { stdio: "pipe" });
+			], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
 		} else {
-			execFileSync("ffmpeg", ["-y", "-v", "error", "-i", videoEdit, "-c:v", "copy", "-movflags", "+faststart", paths.finalMp4], { stdio: "pipe" });
+			execFileSync("ffmpeg", ["-y", "-v", "error", "-i", videoEdit, "-c:v", "copy", "-movflags", "+faststart", paths.finalMp4], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
 		}
 		phase("multiplexage du MP4 final", lap());
 

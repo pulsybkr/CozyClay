@@ -2,6 +2,7 @@
 // chroma-weighted dominant hue share (12 bins of 30°). Close-ups (MCU/CU/ECU) and intentionally muted looks (noir,
 // dread, flashback) are exempt. Advisory only: notes in video_check_shots, warning in master report.json.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { normalizeSizeKey } from "./framing.mjs";
 import { isGraphicSegment } from "./overlay-composite.mjs";
 
@@ -66,7 +67,7 @@ export function measureColorPng(png) {
 		"-v", "error", "-f", "png_pipe", "-i", "-",
 		"-vf", `scale=${SIDE}:${SIDE}:flags=area,format=rgb24`,
 		"-f", "rawvideo", "-",
-	], { input: png, maxBuffer: 1 << 20 });
+	], { input: png, maxBuffer: 1 << 20, timeout: execTimeoutMs(60_000) });
 	return measureColorRgb(rgb);
 }
 
@@ -79,7 +80,7 @@ export function framesColor(file, frames) {
 		"-v", "error", "-i", file,
 		"-vf", `select='${order.map((f) => `eq(n,${f})`).join("+")}',scale=${SIDE}:${SIDE}:flags=area,format=rgb24`,
 		"-fps_mode", "passthrough", "-f", "rawvideo", "-",
-	], { maxBuffer: Math.max(1 << 20, order.length * size * 2), stdio: ["ignore", "pipe", "pipe"] });
+	], { maxBuffer: Math.max(1 << 20, order.length * size * 2), stdio: ["ignore", "pipe", "pipe"], timeout: execTimeoutMs(60_000) });
 	if (raw.length !== order.length * size) throw new Error(`${Math.floor(raw.length / size)} images couleur lues sur ${order.length} demandées`);
 	const byFrame = new Map(order.map((f, i) => [f, measureColorRgb(raw.subarray(i * size, (i + 1) * size))]));
 	return frames.map((f) => byFrame.get(f));

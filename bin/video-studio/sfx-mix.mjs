@@ -1,6 +1,7 @@
 // Python numpy + ffmpeg audio stem mixer for CozyClay 3D Video Studio (sfx.wav + optional music.wav): looped beds with
 // crossfaded seams, one bed per run of a set, ducking under the voice (payload.voice) and a look-ahead limiter.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { requirePython } from "./preflight.mjs";
 
 const MIX_PY = `
@@ -184,6 +185,7 @@ export function mixEpisodeStems(payload) {
 		input: JSON.stringify(payload),
 		encoding: "utf8",
 		stdio: ["pipe", "pipe", "pipe"],
+		timeout: execTimeoutMs(180_000),
 	});
 	return JSON.parse(stdout.trim());
 }

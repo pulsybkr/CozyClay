@@ -6,6 +6,7 @@
 // (the hand on its object, the body out of the furniture, the head in the picture), are measured on the project itself
 // (face-view.mjs, action-view.mjs). The cast makes the figures through cast.mjs and puts them on the project's characters (cast-skins.mjs).
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "../bin/video-studio/process-guard.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -104,7 +105,7 @@ async function checkShots({ slug, set, decor, rootDir }) {
 /** A portrait, small, as an MCP image (the client compares it with the bible). */
 function portraitImage(file) {
 	try {
-		const small = execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-frames:v", "1", "-vf", "scale=-2:320", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"], { input: readFileSync(file), maxBuffer: 16 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"] });
+		const small = execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-frames:v", "1", "-vf", "scale=-2:320", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"], { input: readFileSync(file), maxBuffer: 16 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"], timeout: execTimeoutMs(30_000) });
 		return { type: "image", data: small.toString("base64"), mimeType: "image/jpeg" };
 	} catch { return null; }
 }

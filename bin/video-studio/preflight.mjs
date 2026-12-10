@@ -1,11 +1,12 @@
 // Workstation preflight: python3 modules and ffmpeg filters the Video Studio shells out to, checked before the work starts.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 
 const PY_MODULES = { numpy: { importName: "numpy", pip: "numpy" }, Pillow: { importName: "PIL", pip: "Pillow" } };
 const memo = new Map();
 
 const envKey = (env) => `${env?.PATH ?? ""}`;
-const run = (cmd, args, env) => execFileSync(cmd, args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const run = (cmd, args, env) => execFileSync(cmd, args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: execTimeoutMs(15_000, env) });
 const pipCommand = (name) => `python3 -m pip install ${PY_MODULES[name]?.pip ?? name}`;
 
 function checkPython(name, env) {

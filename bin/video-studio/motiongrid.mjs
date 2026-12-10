@@ -1,5 +1,6 @@
 // 6-9 frame motion flipbook contact-sheet generator per shot (out/grids/<shotId>.jpg).
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeSlugTmpDir } from "./episode-io.mjs";
@@ -185,6 +186,7 @@ export async function renderMotionGrid({
 				}),
 				encoding: "utf8",
 				stdio: ["pipe", "pipe", "pipe"],
+				timeout: execTimeoutMs(120_000),
 			});
 			grids.push({ shot: item.shot.id, set: item.shot.set, gridFile: outPath, ...JSON.parse(stdout.trim()) });
 		}

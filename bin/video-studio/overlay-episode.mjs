@@ -1,6 +1,7 @@
 // Draws an episode's on-screen layer: reads timeline.overlays, renders the frames (cached by content hash) into
 // out/overlays/ and writes the manifest the master reads. Run by video_render_clips.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { aspectDimensions, ensureEpisodeDirs, finalResolution, readEpisode, RESOLUTIONS } from "./episode.mjs";
@@ -29,7 +30,7 @@ function mockOverlayRuns({ overlays, width, height, fps, outDir }) {
 		const dir = join(outDir, `run${String(i + 1).padStart(2, "0")}`), frames = run.end - run.start;
 		rmSync(dir, { recursive: true, force: true });
 		mkdirSync(dir, { recursive: true });
-		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=red@0.5:s=${width}x${height}:r=${fps}:d=${(frames / fps).toFixed(4)},format=rgba`, "-frames:v", String(frames), join(dir, "%05d.png")], { stdio: "pipe" });
+		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=red@0.5:s=${width}x${height}:r=${fps}:d=${(frames / fps).toFixed(4)},format=rgba`, "-frames:v", String(frames), join(dir, "%05d.png")], { stdio: "pipe", timeout: execTimeoutMs(120_000) });
 		return { start: run.start, end: run.end, dir, frames };
 	});
 }

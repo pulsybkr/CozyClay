@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeSlugTmpDir } from "./episode-io.mjs";
-import { connectCdp, createAbortError, killChildTree, trackChildProcess } from "./process-guard.mjs";
+import { connectCdp, createAbortError, killChildTree, sweepOrphanChromeProcesses, trackChildProcess, writeChromeOwnerMarker } from "./process-guard.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CHROME_CANDIDATES = [
@@ -104,6 +104,7 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000,
 	const chromePath = CHROME_CANDIDATES.find(existsSync);
 	if (!chromePath) throw new Error("Chrome/Chromium not found; set CHROME_PATH.");
 
+	sweepOrphanChromeProcesses();
 	const endpoint = await resolveStudioEndpoint(studioUrl);
 	const profileDir = makeSlugTmpDir(slug, "chrome-");
 	const chromeEnv = { ...process.env };
@@ -129,6 +130,7 @@ export async function openHeadlessStudio({ studioUrl = null, timeoutMs = 45_000,
 		...extraFlags,
 		"about:blank",
 	], { env: chromeEnv, detached: detachedGroup, stdio: ["ignore", "ignore", "pipe"] });
+	writeChromeOwnerMarker(profileDir, chrome, { detachedGroup });
 	const untrack = trackChildProcess(chrome, { detachedGroup, cleanupDirs: [profileDir] });
 
 	let cdp = null, closing = null;

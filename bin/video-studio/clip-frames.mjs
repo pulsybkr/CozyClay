@@ -2,6 +2,7 @@
 // machine (render-clips.mjs) and on a cloud GPU (render-job.mjs, run by modal_render.py), so a clip is the same file
 // wherever it is made. Only node builtins here: the cloud worker ships this file, headless-studio.mjs and render-job.mjs.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -110,7 +111,7 @@ function encodePngSequence(framesDir, outMp4, fps) {
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
 		"-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS, "-movflags", "+faststart",
 		outMp4,
-	], { stdio: "pipe" });
+	], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
 }
 
 /**

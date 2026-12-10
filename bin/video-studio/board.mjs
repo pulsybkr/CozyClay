@@ -1,5 +1,6 @@
 // Captioned storyboard contact-sheet composer (out/storyboard.jpg) via Python Pillow.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
@@ -150,6 +151,7 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 		}),
 		encoding: "utf8",
 		stdio: ["pipe", "pipe", "pipe"],
+		timeout: execTimeoutMs(120_000),
 	}));
 	const dims = JSON.parse(sheets[0].trim());
 	return {

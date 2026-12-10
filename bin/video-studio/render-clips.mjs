@@ -13,7 +13,7 @@ import { holdRestPoses } from "./hold-pose.mjs";
 import { remoteRenderMode, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
 import { restorePlannedMoves } from "./move-restore.mjs";
-import { createAbortError } from "./process-guard.mjs";
+import { createAbortError, execTimeoutMs } from "./process-guard.mjs";
 import { BT709_ENCODE_ARGS, BT709_VF } from "./bt709.mjs";
 import { phaseJournal } from "../agent/video-journal.mjs";
 
@@ -81,7 +81,7 @@ function renderMockClip(outMp4, { width, height, fps, frameCount, shotId }) {
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "22",
 		"-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS,
 		outMp4,
-	], { stdio: "pipe" });
+	], { stdio: "pipe", timeout: execTimeoutMs(120_000) });
 }
 
 export async function renderEpisodeClips({

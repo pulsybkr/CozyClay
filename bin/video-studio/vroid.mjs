@@ -4,6 +4,7 @@
 // 16 MB); shrinkGlb brings each picture to 1024 px with ffmpeg, rewriting the binary chunk and keeping the JSON (the
 // VRM extensions: bones, expressions, springs) as it was, so a project stays light enough to open and save quickly.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 
 const DEFAULT_URL = "http://127.0.0.1:8787";
 const GENERATE_TIMEOUT_MS = 240_000;
@@ -71,7 +72,7 @@ export async function generateFigure({ name, recipe }, { env = process.env, fetc
 	return { id, vrm: shrinkGlb(vrm), portrait };
 }
 
-const scaled = (png) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-frames:v", "1", "-vf", `scale=w='min(${MAX_TEXTURE},iw)':h='min(${MAX_TEXTURE},ih)':force_original_aspect_ratio=decrease`, "-f", "image2pipe", "-vcodec", "png", "-"], { input: png, maxBuffer: 256 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"] });
+const scaled = (png) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-frames:v", "1", "-vf", `scale=w='min(${MAX_TEXTURE},iw)':h='min(${MAX_TEXTURE},ih)':force_original_aspect_ratio=decrease`, "-f", "image2pipe", "-vcodec", "png", "-"], { input: png, maxBuffer: 256 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"], timeout: execTimeoutMs(60_000) });
 
 /** A .glb / .vrm with every embedded picture larger than 1024 px brought down to 1024 px; the JSON is kept as it was. */
 export function shrinkGlb(bytes, { resize = scaled } = {}) {

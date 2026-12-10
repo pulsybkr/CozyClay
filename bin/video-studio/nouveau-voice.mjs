@@ -2,6 +2,7 @@
 // with optional direct ElevenLabs fallback (for standalone episodes without a :8005 videoId) and offline mock mode.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseDotEnv } from "../agent/asset-library/env.mjs";
 import { ensureEpisodeDirs, readEpisode, scriptNarrationText, tokenizeScriptWords } from "./episode.mjs";
@@ -97,11 +98,11 @@ function transcodeToWav(inPath, outPath, tempo = 1.0) {
 	const args = ["-y", "-v", "error", "-i", inPath];
 	if (Math.abs(tempo - 1.0) >= 0.005) args.push("-af", `atempo=${tempo.toFixed(4)}`);
 	args.push("-ac", "1", "-ar", String(SAMPLE_RATE), "-c:a", "pcm_s16le", outPath);
-	execFileSync("ffmpeg", args, { stdio: "pipe" });
+	execFileSync("ffmpeg", args, { stdio: "pipe", timeout: execTimeoutMs(180_000) });
 }
 
 function probeDurationSec(filePath) {
-	const out = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filePath], { encoding: "utf8" });
+	const out = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filePath], { encoding: "utf8", timeout: execTimeoutMs(30_000) });
 	return Number(out.trim()) || 0;
 }
 

@@ -1,5 +1,6 @@
 // Voice-vs-SFX/music masking audit (0.4s windows, default 3 dB clearance margin).
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { requirePython } from "./preflight.mjs";
@@ -94,6 +95,7 @@ export function runEpisodeMixcheck({ slug, marginDb = 3.0, rootDir } = {}) {
 		}),
 		encoding: "utf8",
 		stdio: ["pipe", "pipe", "pipe"],
+		timeout: execTimeoutMs(60_000),
 	});
 	const report = { slug: paths.slug, ...JSON.parse(stdout.trim()) };
 	const reportFile = join(paths.outDir, "mixcheck.json");

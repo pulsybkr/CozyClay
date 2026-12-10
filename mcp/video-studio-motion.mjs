@@ -106,9 +106,9 @@ export function videoMotionTools({ tool, text }) {
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shots, count, mock, studioUrl, attachImage, rootDir }) => {
+			async ({ slug, shots, count, mock, studioUrl, attachImage, rootDir }, extra) => {
 				try {
-					const res = await renderMotionGrid({ slug, shots: shots ?? null, count: count ?? 6, mock: mock === true, studioUrl: studioUrl ?? null, rootDir });
+					const res = await renderMotionGrid({ slug, shots: shots ?? null, count: count ?? 6, mock: mock === true, studioUrl: studioUrl ?? null, rootDir, signal: extra?.signal ?? null });
 					const content = [{ type: "text", text: JSON.stringify(res, null, 2) }];
 					if (attachImage === true && res.grids[0]?.gridFile) {
 						content.push({ type: "image", data: readFileSync(res.grids[0].gridFile).toString("base64"), mimeType: "image/jpeg" });

@@ -2,6 +2,7 @@
 // the master (its grades and finish only take light away), so video_check_shots flags it on every shot it checks (and on
 // the widest ones in its decor check) while the set can still be lit. A picture burnt out to white is flagged the same way.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 
 /** Mean luma (0-255) under which a shot reads as a dark video; a night or concert mood still sits above it. */
 export const DARK_LUMA = 80;
@@ -10,7 +11,7 @@ const BURNT_LUMA = 205;
 
 /** The mean luma (0-255) of a PNG picture. */
 export function meanLuma(png) {
-	const gray = execFileSync("ffmpeg", ["-v", "error", "-f", "png_pipe", "-i", "-", "-vf", "scale=48:48:flags=area,format=gray", "-f", "rawvideo", "-"], { input: png, maxBuffer: 1 << 20 });
+	const gray = execFileSync("ffmpeg", ["-v", "error", "-f", "png_pipe", "-i", "-", "-vf", "scale=48:48:flags=area,format=gray", "-f", "rawvideo", "-"], { input: png, maxBuffer: 1 << 20, timeout: execTimeoutMs(30_000) });
 	let sum = 0;
 	for (const v of gray) sum += v;
 	return gray.length ? sum / gray.length : 0;

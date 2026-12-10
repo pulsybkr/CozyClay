@@ -3,6 +3,7 @@
 // video_check_shots sees the pictures before the master; this sees what the grades, the lift and the finish made of
 // them. It never fails the master: a measure that cannot be taken is written as such in the report.
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { DARK_LUMA } from "./exposure.mjs";
 import { finalColor } from "./color-fade.mjs";
 import { isGraphicSegment } from "./overlay-composite.mjs";
@@ -24,7 +25,7 @@ export function middleFrames(timeline) {
 /** The mean luma (0-255) of the given frames of a video, decoded in one pass: (file, frames) -> number[]. */
 export function framesLuma(file, frames) {
 	const order = [...frames].sort((a, b) => a - b), size = SIDE * SIDE;
-	const gray = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-vf", `select='${order.map((f) => `eq(n,${f})`).join("+")}',scale=${SIDE}:${SIDE}:flags=area,format=gray`, "-fps_mode", "passthrough", "-f", "rawvideo", "-"], { maxBuffer: Math.max(1 << 20, order.length * size * 2), stdio: ["ignore", "pipe", "pipe"] });
+	const gray = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-vf", `select='${order.map((f) => `eq(n,${f})`).join("+")}',scale=${SIDE}:${SIDE}:flags=area,format=gray`, "-fps_mode", "passthrough", "-f", "rawvideo", "-"], { maxBuffer: Math.max(1 << 20, order.length * size * 2), stdio: ["ignore", "pipe", "pipe"], timeout: execTimeoutMs(120_000) });
 	if (gray.length !== order.length * size) throw new Error(`${Math.floor(gray.length / size)} images lues sur ${order.length} demandées`);
 	const byFrame = new Map(order.map((f, i) => {
 		let sum = 0;

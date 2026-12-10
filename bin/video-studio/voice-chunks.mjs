@@ -4,6 +4,7 @@
 // audio is joined with a short breath between chunks and the words' timings are shifted onto the joined timeline.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -65,7 +66,7 @@ export function joinChunkWords(parts, fps = 24) {
 
 const concatWavs = (files, listFile, out) => {
 	writeFileSync(listFile, `${files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n")}\n`, "utf8");
-	execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", out], { stdio: "pipe" });
+	execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", out], { stdio: "pipe", timeout: execTimeoutMs(120_000) });
 };
 
 /**
