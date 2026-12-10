@@ -394,7 +394,7 @@ const durations = readDurations();
 const inventory = [...verificationFiles("test"), ...verificationFiles("mcp"), ...EXTRA_INVENTORY].sort();
 for (const file of inventory) {
 	// test/v4: the v4 motion engine (design 4.2), test/lowvis: the lowvis engine and bridge, the video studio tests, on the bus line so the file does not grow (loc ratchet)
-	if (/^test\/(bus\/verify-.*|v4\/verify-v4-[a-z-]+|lowvis\/verify-[a-z0-9-]+|verify-(video-studio-p\d+|video-director[a-z-]*|vroid-cast|asset-library))\.mjs$/.test(file)) categories.set(file, { kind: "node", reason: file.startsWith("test/v4/") ? "v4 motion engine" : file.startsWith("test/lowvis/") ? "lowvis motion engine and Studio bridge" : /video|vroid|asset-library/.test(file) ? "video studio, its director and the asset library" : "command bus contract verification" });
+	if (/^test\/(bus\/verify-.*|v4\/verify-v4-[a-z-]+|lowvis\/verify-[a-z0-9-]+|verify-(video-studio-(?:p\d+|smoke)|video-director[a-z-]*|vroid-cast|asset-library))\.mjs$/.test(file)) categories.set(file, { kind: "node", reason: file.startsWith("test/v4/") ? "v4 motion engine" : file.startsWith("test/lowvis/") ? "lowvis motion engine and Studio bridge" : /video|vroid|asset-library/.test(file) ? "video studio, its director and the asset library" : "command bus contract verification" });
 }
 const unclassified = inventory.filter((file) => !categories.has(file));
 const stale = [...categories.keys()].filter((file) => !inventory.includes(file));

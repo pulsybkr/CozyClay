@@ -31,6 +31,7 @@ export const ALWAYS_RUN = [
 	"test/verify-error-boundary.mjs",
 	"test/verify-tool-handlers.mjs",
 	"test/verify-pwa.mjs",
+	"test/verify-video-studio-smoke.mjs",
 	"mcp/verify.mjs",
 ];
 
