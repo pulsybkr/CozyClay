@@ -10,13 +10,40 @@ Sources :
 
 | Étape | Contenu | Quand |
 |---|---|---|
-| 0 | Mesure de la mémoire sur la machine de travail | tout de suite, avant de coder |
 | 1 | **Lot 8** (CI au vert) et **lot A** (temps perdu par épisode) | en parallèle |
-| 2 | **Parallélisme local et Modal**, avec des tests de mémoire | après l'étape 1 |
+| 2 | **Parallélisme local et Modal**, avec un banc de mémoire livré | après l'étape 1 |
 | 3 | **Lot B** : écrans | après l'étape 2 |
 | 4 | **Lot C** : écarts restés ouverts | après l'étape 3 |
 | 5 | Vérification par Claude | à la fin |
 | — | Style et animations | à décider ensuite |
+
+## Politique de tests (Pulsy, 2026-12-10)
+
+Pendant le développement, uniquement des tests courts :
+- les tests ciblés du lot (p57 à p72), de quelques secondes ;
+- une mutation par test neuf ;
+- lint, check-loc et check-knip sur les fichiers touchés.
+
+Interdit pendant le développement : la suite complète, le rejeu d'un épisode entier, le banc de mémoire en boucle, l'attente de l'extinction Modal. La suite complète tourne dans la CI de la PR.
+
+La validation réelle se fait par Pulsy, sur ses vrais projets. Quand une erreur y apparaît :
+1. le journal donne l'appel fautif et ses paramètres ;
+2. correctif court ;
+3. un petit test qui rejoue exactement cet appel : il échoue avant, passe après ;
+4. dans le projet, on relance seulement l'étape fautive, jamais tout l'épisode.
+
+### Tests de non-régression
+
+Deux niveaux, tous rapides et lancés à chaque lot :
+
+1. **Test de fumée de bout en bout** `test/verify-video-studio-smoke.mjs`, créé au lot 8, en moins de 2 minutes. Il lance le vrai serveur MCP en stdio avec le client du SDK, dans un dossier temporaire, et fait un mini-projet complet :
+   - connexion, puis liste des outils : les 22 outils `video_*` sont présents ;
+   - `video_create_episode` → `video_cast` → `video_plan` (2 plans, dont un B-roll) → `video_animate_shot` (1 plan) → `video_render_clips` en mode `mock` → `video_master` ;
+   - chaque appel répond sans erreur, les fichiers attendus existent (timeline, clips, MP4) et le journal contient les appels.
+   Ni réseau, ni Modal, ni VRoid, ni GPU : une figure de test du dépôt remplace VRoid, et un remplaçant de Modal sert pour la voie distante (comme dans p22). Si une étape a besoin d'un outil externe absent, comme ffmpeg, la remplacer et l'écrire dans le rapport. Ajouté au jeu de fumée de la CI (`tools/select-tests.mjs`, 10 tests au plus).
+2. **Tests unitaires de chaque nouveau système** (p57 à p72) : chaque comportement ajouté a son test, avec mutation. L'étape 2 couvre aussi le verrou par épisode, l'écriture atomique, le couloir `/live/<slug>`, le choix de la fonction Modal (CPU ou GPU) et le message d'erreur Modal, tout cela avec un remplaçant de Modal.
+
+Chaque lot se termine par : test de fumée vert, tests du lot verts, tests existants du domaine touché verts (`tools/select-tests.mjs` sur les fichiers modifiés).
 
 Numéros de tests réservés, sans chevauchement (p56 est le dernier pris) :
 - lot A : p57 à p59 ;
@@ -34,14 +61,15 @@ Trois tests échouaient déjà avant les lots 1 à 8. La vérification l'a prouv
 2. `test/bus/verify-objects-metrics.mjs` et `test/bus/verify-parity-matrix.mjs` : `wind: 0.3` en trop dans le stage.
    - Trouver le commit qui a introduit ce `wind` : `git log -S "wind"`.
    - Décider qui a raison, le code ou l'attendu du test, et l'écrire.
-- Terminé quand : `node tools/run-tests.mjs` passe en entier sur la machine de travail. Si la mémoire manque, `COZYCLAY_TEST_JOBS=2`.
+- Créer le test de fumée de bout en bout (voir « Tests de non-régression »).
+- Terminé quand : les 3 tests et le test de fumée passent. La suite complète tourne dans la CI de la PR, pas sur la machine de travail.
 
 ## Lot A — temps perdu par épisode
 
 1. **Refus « corps dans un petit objet »** (`bin/video-studio/motion-gate.mjs:169`). C'est environ un appel `video_animate_shot` sur trois.
    - Message : pour un petit objet (lettre, ordinateur, téléphone, lampe, suspension), conseiller de déplacer l'objet, de l'écarter ou de le tenir (`hold`). Ne jamais conseiller « To sit on it ». Ce conseil reste réservé aux sièges, lits et canapés.
    - Dispense : un objet posé que la main touche normalement (lettre ou feuille sur une table, clavier, téléphone posé), contact de la main ou de l'avant-bras ≤ 60 mm, accepté sans refus.
-   - Preuve : rejouer les refus réels des journaux, sur des copies de `xnlyioidv-e`, `ujwhn9ajzkk` et `ep-7708760859559955743` (lettre, laptop, suspension_salon, bureau_leo, table_cuisine). Compter les refus avant et après. Les vrais défauts doivent rester refusés : un corps à 100 mm dans une table.
+   - Preuve : le test p57 rejoue 2 ou 3 refus réels tirés des journaux de `xnlyioidv-e`, `ujwhn9ajzkk` et `ep-7708760859559955743` (par exemple lettre, laptop, table_cuisine), sous forme de petites fixtures. Un vrai défaut reste refusé : un corps à 100 mm dans une table. Pas de rejeu d'épisode entier.
    - Test p57.
 2. **Repère par mot dans `video_plan`** : « Non-monotonic cue on edit[5] (S6, at="Il") : frame 13 <= previous 169 ».
    - Prendre l'occurrence du mot qui suit le plan précédent.
@@ -60,13 +88,15 @@ Contenu complet : `plan-modal-parallelisme-2026-12-10.md`, sections 2 à 4.
 - Application Modal unique : chaque fonction déclare GPU ou processeur seul.
 - Délais maximaux sur les commandes externes, nettoyage des processus.
 
-**Tests de mémoire.** Un banc `tools/bench-memory.mjs`, hors CI, repris de la mesure de l'étape 0. Il relève, par famille de processus (node MCP, Chrome, ffmpeg, Python Modal), le pic et la moyenne de mémoire dans quatre scénarios :
+**Banc de mémoire.** Un outil `tools/bench-memory.mjs`, hors CI. Il relève, par famille de processus (node MCP, Chrome, ffmpeg, Python Modal), le pic et la moyenne de mémoire dans quatre scénarios :
 - 1 épisode ;
 - 2 épisodes en parallèle ;
 - 3 épisodes en parallèle ;
 - 30 appels de suite sur un même serveur, pour voir si la mémoire monte sans redescendre (fuite).
 
-Lancé avant et après. Résultat en JSON et dans une note.
+Livré et vérifié une fois sur le scénario le plus court (1 épisode). Les autres scénarios sont lancés par Pulsy sur ses vrais projets. Résultat en JSON.
+
+Modal : un appel à froid et un appel à chaud pour mesurer le temps. Pas d'attente de l'extinction pendant le développement.
 
 ## Lot B — Écrans
 
@@ -82,7 +112,7 @@ Sources : `audit-ecrans-ecrits-2026-12-09.md` ; `analyse-episodes-2026-12-10.md`
 3. **Mise en page** :
    - le téléphone en plein cadre ne reste plus vide aux deux tiers (taille du texte, nombre de bulles, cadrage sur la zone utile) ;
    - les messages ne débordent plus sur le dessin de l'écran de jeu (0jjs).
-   - Preuve par image.
+   - Preuve : tests de mise en page sur le SVG produit (positions, débordement), sans vidéo. Les images avant/après sont faites par Pulsy sur ses projets.
    - Test p67.
 4. **Feuille** : texte par défaut dans la langue de l'épisode ; aucune note inventée (« 15/20 ») quand aucune n'est donnée (`overlay-paper.mjs:32-33,72,84`).
    - Test p68.
@@ -103,5 +133,5 @@ Sources : `audit-ecrans-ecrits-2026-12-09.md` ; `analyse-episodes-2026-12-10.md`
 - Tout test neuf : mutation (il échoue sans la correction), et le résultat est noté.
 - Un commit par point ou par lot, fichiers nommés un par un.
 - Jamais `git reset`, `rebase`, `merge` ni push forcé. Pas de push sans accord de Pulsy.
-- Preuve d'amélioration mesurée sur un épisode réel du dossier `episodes/`, sur une copie, jamais en place.
+- Tests courts uniquement (voir « Politique de tests »). Un cas réel tiré d'un journal devient une petite fixture, jamais un rejeu d'épisode.
 - Rapport par étape dans `docs/notes/` : fait, commandes et résultats chiffrés, non vérifié.

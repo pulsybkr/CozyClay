@@ -134,9 +134,11 @@ Règles :
 - pas de push sans mon accord ;
 - dump ou sauvegarde avant toute opération qui réécrit des données.
 
+Tests : courts uniquement. Test de fumée MCP vert à chaque étape, et voie Modal testée avec un remplaçant (choix CPU/GPU, erreur claire). Pas de suite complète, pas de rejeu d'épisode entier, pas d'attente de l'extinction Modal.
+
 Preuves :
-- temps du premier appel puis des suivants (machine chaude) pour stills et animate ;
-- mémoire locale relevée avec 1 épisode, puis 2 épisodes en parallèle (ps -o rss par processus), avant et après ;
-- coût Modal d'un épisode.
+- un appel à froid puis un appel à chaud pour stills et animate (temps) ;
+- banc tools/bench-memory.mjs livré et vérifié une fois sur 1 épisode ; Pulsy lance le reste sur ses projets ;
+- coût Modal estimé d'un appel.
 Rapport par étape dans docs/notes/.
 ```
