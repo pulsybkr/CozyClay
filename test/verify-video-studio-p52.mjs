@@ -139,12 +139,12 @@ try {
 	// renderOnModal forwards occlusion: true into share spec only when enabled
 	const capturedSpecs = [];
 	const fakeModalRun = async (args) => {
-		const spec = JSON.parse(readFileSync(args[args.indexOf("--job") + 1], "utf8"));
+		const spec = JSON.parse(readFileSync(args[args.indexOf("--spec") + 1], "utf8"));
 		capturedSpecs.push(spec);
 		return { code: 0, out: `RESULT ${JSON.stringify({ ok: true, done: ["S1"], failed: [] })}\n`, err: "" };
 	};
-	await renderOnModal({ projectFile: "p.cclayproject", tasks: [{ id: "S1", sceneId: "set-a", shotRow: row, startF: 0, frameCount: 5, outMp4: "s1.mp4" }], fps: 24, run: fakeModalRun });
-	await renderOnModal({ projectFile: "p.cclayproject", tasks: [{ id: "S1", sceneId: "set-a", shotRow: row, startF: 0, frameCount: 5, outMp4: "s1.mp4" }], fps: 24, occlusion: true, run: fakeModalRun });
+	await renderOnModal({ projectFile: "p.cclayproject", tasks: [{ id: "S1", sceneId: "set-a", shotRow: row, startF: 0, frameCount: 5, outMp4: "s1.mp4" }], fps: 24, version: "v-test", run: fakeModalRun });
+	await renderOnModal({ projectFile: "p.cclayproject", tasks: [{ id: "S1", sceneId: "set-a", shotRow: row, startF: 0, frameCount: 5, outMp4: "s1.mp4" }], fps: 24, occlusion: true, version: "v-test", run: fakeModalRun });
 	assert.equal(capturedSpecs[0].shares[0].occlusion, undefined);
 	assert.equal(capturedSpecs[1].shares[0].occlusion, true);
 

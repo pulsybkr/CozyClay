@@ -69,9 +69,9 @@ try {
 		assert.equal(readFileSync(paths.projectFile, "utf8"), projectBytes, "project.cclayproject is not written");
 		// the cloud GPU gets the task's keys and its camera mode (a rail with keys is placed as the local render places it)
 		let job = null;
-		const run = async (args) => { job = JSON.parse(readFileSync(args[args.indexOf("--job") + 1], "utf8")); return { code: 0, err: "", out: `RESULT ${JSON.stringify({ ok: true, done: ["S1"], failed: [] })}` }; };
+		const run = async (args) => { job = JSON.parse(readFileSync(args[args.indexOf("--spec") + 1], "utf8")); return { code: 0, err: "", out: `RESULT ${JSON.stringify({ ok: true, done: ["S1"], failed: [] })}` }; };
 		const keys = [{ frame: 0, framing: { pos: { x: 0, y: 1, z: 2 }, yaw: 0, pitch: 0, fovDeg: 40 } }, { frame: 9, framing: { pos: { x: 0, y: 1, z: 1 }, yaw: 0, pitch: 0, fovDeg: 40 } }];
-		await renderOnModal({ projectFile: paths.projectFile, tasks: [{ id: "S1", sceneId: "set-salon", frameCount: 10, startF: 0, outMp4: join(tmpRoot, "S1.mp4"), shotRow: { cameraKeys: keys, camera: { mode: "rail" } } }], fps: 24, env: {}, run });
+		await renderOnModal({ projectFile: paths.projectFile, tasks: [{ id: "S1", sceneId: "set-salon", frameCount: 10, startF: 0, outMp4: join(tmpRoot, "S1.mp4"), shotRow: { cameraKeys: keys, camera: { mode: "rail" } } }], fps: 24, version: "v-test", env: {}, run });
 		assert.deepEqual(job.shares[0].tasks[0].shotRow, { cameraKeys: keys, camera: { mode: "rail" } });
 	}
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Cloud GPU clips (bin/video-studio/render-remote.mjs): shares of shots per GPU, the Modal job and what comes back.
-// No Modal call: the runner is a fake that answers as modal_render.py does.
+// No Modal call: the runner is a fake that answers as modal_bridge.py does (--action render_share --spec <file>).
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +30,7 @@ try {
 	const tasks = [task("S1", "a", 30), task("S2", "b", 30)].map((t) => ({ ...t, outMp4: join(dir, `${t.id}.mp4`) }));
 	let seen = null;
 	const run = async (args, env) => {
-		seen = { args, env, job: JSON.parse(readFileSync(args[args.indexOf("--job") + 1], "utf8")) };
+		seen = { args, env, job: JSON.parse(readFileSync(args[args.indexOf("--spec") + 1], "utf8")) };
 		writeFileSync(seen.job.files.S1, "clip");
 		return { code: 0, err: "", out: [
 			"SHARE " + JSON.stringify({ ok: true, shots: ["S1"], webgl: "ANGLE (NVIDIA, Tesla T4)", frames: 30, renderS: 3 }),
@@ -38,10 +38,12 @@ try {
 			"RESULT " + JSON.stringify({ ok: false, done: ["S1"], failed: ["S2"] }),
 		].join("\n") };
 	};
-	const res = await renderOnModal({ projectFile: "/p.cclayproject", tasks, fps: 24, captureOut: { width: 540, height: 960 }, env: { COZYCLAY_MODAL_GPU: "L4" }, run });
-	assert.deepEqual(seen.args.slice(0, 2), ["--mode", "clips"]);
+	const res = await renderOnModal({ projectFile: "/p.cclayproject", tasks, fps: 24, captureOut: { width: 540, height: 960 }, slug: "ep-p7", version: "v-test", env: { COZYCLAY_MODAL_GPU: "L4" }, run });
+	assert.deepEqual(seen.args.slice(0, 2), ["--action", "render_share"]);
+	assert.equal(seen.job.slug, "ep-p7");
+	assert.equal(seen.job.expectedVersion, "v-test");
 	assert.equal(seen.job.project, "/p.cclayproject");
-	assert.equal(seen.job.gpu, "L4");
+	assert.deepEqual(seen.job.resources, { gpu: "L4" });
 	assert.equal(seen.job.shares.length, 2, "two scenes, two GPUs");
 	assert.deepEqual(seen.job.shares[0], { fps: 24, captureOut: { width: 540, height: 960 }, tasks: [{ id: "S1", sceneId: "a", shotRow: { cameraKeys: tasks[0].shotRow.cameraKeys }, startF: 0, frameCount: 30 }] });
 	assert.deepEqual(seen.job.files, { S1: tasks[0].outMp4, S2: tasks[1].outMp4 });
@@ -51,7 +53,7 @@ try {
 	assert.equal(readFileSync(tasks[0].outMp4, "utf8"), "clip");
 
 	// modal missing or crashed: every shot comes back failed, for the local render
-	const down = await renderOnModal({ projectFile: "/p", tasks, fps: 24, env: {}, run: async () => ({ code: -1, out: "", err: "spawn modal ENOENT" }) });
+	const down = await renderOnModal({ projectFile: "/p", tasks, fps: 24, version: "v-test", env: {}, run: async () => ({ code: -1, out: "", err: "spawn modal ENOENT" }) });
 	assert.equal(down.ok, false);
 	assert.deepEqual(down.failed, ["S1", "S2"]);
 	assert.match(down.error, /ENOENT/);
