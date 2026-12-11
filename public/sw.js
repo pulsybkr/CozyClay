@@ -79,7 +79,7 @@ self.addEventListener("fetch", (event) => {
 	const url = new URL(request.url);
 	// Landing-page playground presets are edited in place (a cache-first hit would pin the first version a visitor saw).
 	// Model weights have their own hash-checked cache; a copy here doubles the storage and turns a 404 into "offline".
-	if (url.pathname.startsWith("/scenes/") || url.pathname.endsWith(".onnx")) return;
+	if (url.pathname.startsWith("/scenes/") || url.pathname.endsWith(".onnx") || url.pathname === "/__video_project.json") return;
 	if (request.method !== "GET") return;
 	if (url.origin !== self.location.origin) return;
 	// Media elements ask for byte ranges; answer them from the network, or slice the cached copy offline.
