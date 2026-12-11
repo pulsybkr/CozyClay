@@ -49,6 +49,7 @@ import { ErrorCode, InitializeRequestSchema, LATEST_PROTOCOL_VERSION, McpError }
 import { z } from "zod";
 
 import { startLiveHub } from "./live-hub.mjs";
+import { createLiveRelay, liveLaneFromEnv, relayFirst } from "./live-relay.mjs";
 import { mcpJournal } from "./journal-hook.mjs";
 import {
 	cleanupCaptureArtifacts,
@@ -111,16 +112,18 @@ server.server.setRequestHandler(InitializeRequestSchema, async (request) => {
  * a controller on the live hub executes the same tool with the same workspace
  * routing instead of a parallel implementation. */
 const toolRuntime = new Map();
+/** Set when another session owns the live port: live tools reach its hub as a controller (live-relay.mjs). */
+let liveRelay = null;
 
 const registerTool = ({ name, title, description, inputSchema, annotations, live, handler }) => {
 	registeredTools += 1;
 	if (!annotations) throw new Error(`Missing explicit safety annotations for ${name}.`);
 	if (!live) {
-		const wrapped = mcpJournal.wrap(name, handler);
+		const wrapped = mcpJournal.wrap(name, name === "live_status" ? relayFirst(name, handler, () => (liveHub ? null : liveRelay)) : handler);
 		toolRuntime.set(name, { inputSchema, run: wrapped });
 		return server.registerTool(name, { title, description, inputSchema, annotations }, wrapped);
 	}
-	const run = async (args) => {
+	const run = relayFirst(name, async (args) => {
 		const workspaceHandle = args.workspace_handle;
 		if (workspaceHandle !== undefined && !liveHub?.connected) {
 			throw new Error(`Unknown or stale live workspace handle \"${workspaceHandle}\".`);
@@ -129,7 +132,7 @@ const registerTool = ({ name, title, description, inputSchema, annotations, live
 		return liveHub.runExclusive(name, workspaceHandle, (resolvedHandle) =>
 			liveHub.observeExecution(name, resolvedHandle, () => liveWorkspace.run(resolvedHandle, () => handler(args))),
 		);
-	};
+	}, () => (liveHub ? null : liveRelay));
 	const wrapped = mcpJournal.wrap(name, run);
 	toolRuntime.set(name, { inputSchema, run: wrapped });
 	return server.registerTool(
@@ -190,6 +193,7 @@ if (httpFlag === -1) {
 	const hub = await startLiveHub(livePort, { token: liveToken, owner: "mcp" });
 	setLivePortInfo(livePort, hub === null);
 	setLiveHub(hub);
+	if (!hub) liveRelay = createLiveRelay({ port: livePort, lane: liveLaneFromEnv() });
 	configureLiveHub(hub, liveToken);
 	await server.connect(new StdioServerTransport());
 	// A closed stdin ends the session; exiting normally runs the exit hooks that remove the

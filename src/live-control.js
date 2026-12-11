@@ -1,7 +1,7 @@
 // Browser-side client for the editor half of mcp/LIVE-PROTOCOL.md. This
 // module has no browser-only dependencies, so its frame dispatcher is directly
 // testable in Node with a fake WebSocket.
-import { sanitizeProps, track } from "./analytics.js"; import { forwardBusEvents } from "./live-events.js";
+import { sanitizeProps, track } from "./analytics.js"; import { forwardBusEvents } from "./live-events.js"; import { resolveLiveLane } from "./live-lane.js";
 import { EXECUTION_TELEMETRY_EVENTS, EXECUTION_TELEMETRY_PROPERTY_KEYS, createMcpPairs } from "./execution-telemetry.js";
 
 const LIVE_TELEMETRY_EVENTS = new Set(EXECUTION_TELEMETRY_EVENTS.filter((event) => event.startsWith("mcp:")));
@@ -11,7 +11,7 @@ const LIVE_CONTROL_PORT = import.meta.env?.VITE_COZYCLAY_LIVE_PORT ?? "5184";
 // fixed; it injects the hub port it actually started as __COZYCLAY_LIVE_PORT__
 // (#862). A valid runtime value wins over the build-time default.
 export const resolveLiveControlPort = (runtime = globalThis.__COZYCLAY_LIVE_PORT__) => (/^[1-9]\d{0,4}$/.test(String(runtime)) && Number(runtime) < 65536 ? String(runtime) : LIVE_CONTROL_PORT);
-export const liveControlUrl = (port = resolveLiveControlPort()) => `ws://127.0.0.1:${port}/live`;
+export const liveControlUrl = (port = resolveLiveControlPort(), lane = resolveLiveLane()) => `ws://127.0.0.1:${port}/live${lane ? `/${lane}` : ""}`;
 // Reconnect schedule: 1 s doubling to a 15 s cap with +-25 % jitter, so a hub
 // that comes back does not take every editor's retry in the same millisecond.
 const LIVE_RECONNECT_BASE_MS = 1_000;

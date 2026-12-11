@@ -60,8 +60,8 @@ export function discoverEndpoint(port) {
  * One controller socket: request/response by frame id, plus the buffered
  * lifecycle events `--wait` blocks on.
  */
-export async function connectController({ port, token }) {
-	const url = `ws://127.0.0.1:${port}/live`;
+export async function connectController({ port, token, lane = null }) {
+	const url = `ws://127.0.0.1:${port}/live${lane ? `/${lane}` : ""}`;
 	const socket = new WebSocket(url);
 	const pending = new Map();
 	const waiters = new Set();

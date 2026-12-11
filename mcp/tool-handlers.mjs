@@ -100,8 +100,8 @@ let liveHubPortBusy = false;
 /** Explain a missing live editor, naming the sibling session that owns the port when that is the cause. */
 const noLiveEditor = (requirement) =>
 	liveHubPortBusy
-		? `${requirement} Live port ${livePort} is owned by the first MCP session of this server, so this ` +
-			"session is memory-only; reuse that first session, or restart the server and reconnect, to drive the editor."
+		? `${requirement} Live port ${livePort} is owned by another session (MCP or Studio); this session drives an editor through its hub once a tab ` +
+			"of this session's lane is open (COZYCLAY_LIVE_LANE=<slug> here, ?lane=<slug> in the Studio URL; no lane = every tab), else it stays memory-only."
 		: requirement;
 export const liveWorkspace = new AsyncLocalStorage();
 const liveWorkspaceTools = new Set([

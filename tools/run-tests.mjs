@@ -190,7 +190,7 @@ const NODE_FILES = ["test/motion3/verify-motion3-pocket.mjs", "test/motion3/veri
 	"mcp/verify-live-proxy-frame.mjs",
 	"mcp/verify-live-p0.mjs",
 	"mcp/verify-live-port.mjs",
-	"mcp/verify-live-controller.mjs",
+	"mcp/verify-live-controller.mjs", "mcp/verify-live-relay.mjs",
 	"mcp/verify-live-routing.mjs",
 	"mcp/verify-protocol-version.mjs",
 	"mcp/verify-tool-annotations.mjs",
@@ -331,7 +331,7 @@ function run(file, { buffered }) {
 // keeps it.
 const SERIAL_ONLY = new Set([
 	"mcp/verify-http-origin.mjs",
-	"mcp/verify-live-controller.mjs",
+	"mcp/verify-live-controller.mjs", "mcp/verify-live-relay.mjs",
 	"mcp/verify-live-p0.mjs",
 	"mcp/verify-live-port.mjs",
 	"mcp/verify-live-routing.mjs",

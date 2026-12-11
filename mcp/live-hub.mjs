@@ -565,7 +565,7 @@ export class LiveHub {
 					value = await this.command(frame.name, frame.args ?? {}, frame.workspaceHandle, { timeoutMs: frame.timeoutMs, lane });
 				} else {
 					if (typeof this.serveTool !== "function") throw hubError("CAPABILITY_MISSING", "This live hub owner does not serve registry tools.");
-					value = await this.serveTool(frame.name, frame.args ?? {}, frame.workspaceHandle);
+					value = await this.serveTool(frame.name, frame.args ?? {}, lane ? this.resolveWorkspace(frame.name, frame.workspaceHandle, lane) : frame.workspaceHandle);
 				}
 			} else if (frame.type === "status") {
 				value = this.status(lane);
