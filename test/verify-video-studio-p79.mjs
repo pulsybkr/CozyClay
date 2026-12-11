@@ -68,8 +68,8 @@ const HOLD = [[0, "pose", { R: { on: "cup" }, over: 12 }], [14, "hold", { prop: 
 
 // 3. the arm row
 {
-	const still = build([[0, "pose", { L: [0.2, 0.12, 0.16], R: [-0.2, 0.14, 0.18], over: 8 }]], 60);
-	const rows = armRows(still.clip, { a: [[0, "pose", { L: [0.2, 0.12, 0.16], R: [-0.2, 0.14, 0.18], over: 8 }]] });
+	const still = build([[0, "pose", { L: [0.3, 0.25, 0.25], R: [-0.3, 0.27, 0.27], over: 8 }]], 72);
+	const rows = armRows(still.clip, { a: [[0, "pose", { L: [0.3, 0.25, 0.25], R: [-0.3, 0.27, 0.27], over: 8 }]] });
 	assert.equal(rows.length, 1, "one row for the character");
 	const [r] = rows;
 	assert.equal(r.key, "arm:a");
@@ -78,8 +78,10 @@ const HOLD = [[0, "pose", { R: { on: "cup" }, over: 12 }], [14, "hold", { prop: 
 	assert.match(r.note, /^advice: /);
 	assert.match(r.note, /pose \{ [LR]: "rest", over: 12 \}/, "says what to change");
 	assert.match(r.note, /\[0\.22, -0\.13, 0\.02\]/, "says where a free hand hangs");
-	// quiet: hanging arms, a gesture that keeps moving, an arm that holds a prop, a still pose under 1 s
+	// quiet: hanging arms, a gesture that keeps moving, an arm that holds a prop, a still pose under ARM.seconds (2 s)
 	assert.equal(armRows(build([], 60).clip, { a: [] }).length, 0, "no row for hanging arms");
+	const mild = [[0, "pose", { L: [0.2, 0.12, 0.16], R: [-0.2, 0.14, 0.18], over: 8 }]];
+	assert.equal(armRows(build(mild, 72).clip, { a: mild }).length, 0, `no row for arms under ${ARM.out} deg out (30 deg fired on 20 shots of 21)`);
 	const wave = [[0, "pose", { R: [-0.25, 0.45, 0.25], over: 8 }], ...Array.from({ length: 8 }, (_, k) => [8 + k * 8, "pose", { R: [-0.25 - (k % 2) * 0.15, 0.45, 0.25], over: 8 }])];
 	assert.equal(armRows(build(wave, 72).clip, { a: wave }).length, 0, "no row for a moving gesture");
 	const held = [[0, "pose", { R: { on: "cup" }, over: 12 }], [14, "hold", { prop: "cup", hand: "R" }], [20, "pose", { R: [-0.15, 0.2, 0.3], over: 8 }]];
@@ -90,7 +92,7 @@ const HOLD = [[0, "pose", { R: { on: "cup" }, over: 12 }], [14, "hold", { prop: 
 	const dir = mkdtempSync(join(tmpdir(), "cozyclay-p79-"));
 	try {
 		const tool = createCompileTool({ name: "p79", outDir: dir, clipFile: join(dir, "clip.json"), variant: "studio" });
-		const res = tool.call({ scene: { frames: 60, characters: [{ id: "a", at: [0, 0], heading: 0 }], props: [] }, spec: { a: [[0, "pose", { L: [0.2, 0.12, 0.16], R: [-0.2, 0.14, 0.18], over: 8 }]] } });
+		const res = tool.call({ scene: { frames: 72, characters: [{ id: "a", at: [0, 0], heading: 0 }], props: [] }, spec: { a: [[0, "pose", { L: [0.3, 0.25, 0.25], R: [-0.3, 0.27, 0.27], over: 8 }]] } });
 		assert.equal(res.status, "ok");
 		assert.match(res.text, /- arm held out, still, nothing in the hand: [\d.]+ s @f\d+ a \(advice: /);
 	} finally { rmSync(dir, { recursive: true, force: true }); }

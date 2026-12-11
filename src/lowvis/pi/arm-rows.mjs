@@ -14,7 +14,7 @@ import { hang } from "../engine-simple/gait.js";
 import { spanTag } from "./instances.mjs";
 
 /** out: degrees from hanging; still: metres a frame at scale 1; seconds: the least run told. */
-export const ARM = Object.freeze({ out: 30, still: 0.004, seconds: 1 });
+export const ARM = Object.freeze({ out: 45, still: 0.004, seconds: 2 }); // 30 deg and 1 s fired on 20 shots of 21 (dd8f2): relaxed 2026-12-11
 const SIDES = [["L", J.LeftArm, J.LeftHand], ["R", J.RightArm, J.RightHand]], DEG = 180 / Math.PI;
 const r2 = v => Math.round(v * 100) / 100;
 /** Where a free hand hangs, in the body frame from the Hips joint (gait.js hang), as the note writes it. */
