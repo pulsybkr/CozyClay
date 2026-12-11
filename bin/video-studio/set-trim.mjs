@@ -87,8 +87,9 @@ export function addRugs(scene, rugs) {
 	return added;
 }
 
-/** Changes the look of objects already in the set: each { id (or name), material, finish, color } (unknown names and
- * malformed colours are ignored; material or finish null goes back to plain). Returns [{ id, material }]. */
+/** Changes the look or the place of objects already in the set: each { id (or name), material, finish, color, x, y, z,
+ * rot } (unknown names and malformed colours are ignored; material or finish null goes back to plain). Returns
+ * [{ id, material, moved }]. */
 export function restyleObjects(scene, updates) {
 	if (!Array.isArray(updates) || !updates.length) return [];
 	const changed = [];
@@ -100,7 +101,10 @@ export function restyleObjects(scene, updates) {
 		if (MATERIAL_FINISHES.includes(spec.finish)) obj.finish = spec.finish;
 		else if (spec.finish === null) delete obj.finish;
 		if (HEX.test(spec.color ?? "")) obj.color = spec.color;
-		changed.push({ id: obj.id, ...(obj.material ? { material: obj.material } : {}) });
+		// a piece moved where it stands (the motion checks' "move the table aside", with no editor connected)
+		const moved = ["x", "y", "z", "rot"].filter((k) => Number.isFinite(spec[k]));
+		for (const k of moved) obj[k] = spec[k];
+		changed.push({ id: obj.id, ...(obj.material ? { material: obj.material } : {}), ...(moved.length ? { moved } : {}) });
 	}
 	return changed;
 }

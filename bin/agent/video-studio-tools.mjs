@@ -174,7 +174,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				removeIds: { type: "array", items: { type: "string" } },
 				clearObjects: { type: "boolean" },
 				refitCameras: { type: "boolean" },
-				updates: { type: "array", items: { type: "object" }, description: "[{ id, material, finish, color }]: restyle objects already in the set" },
+				updates: { type: "array", items: { type: "object" }, description: "[{ id, material, finish, color, x, y, z, rot }]: restyle or move objects already in the set" },
 				baseboards: { description: "true | { height, depth, color, material, finish, walls }: a baseboard along the inner foot of every wall" },
 				rugs: { type: "array", items: { type: "object" }, description: "[{ id, x, z, width, depth, rot, color, material }]: rugs (carpet by default) at the floor's height" },
 			},

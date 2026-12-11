@@ -87,6 +87,13 @@ try {
 		assert.ok(!result.quality.issues.some((issue) => /hors du décor/.test(issue)), JSON.stringify(result.quality.issues));
 		assert.deepEqual(cameraOf("cuisine", "S1"), kitchenBefore, "the kitchen's camera is left as it was");
 	});
+
+	await check("updates moves a piece already in the set (x, z, rot) and keeps its look", async () => {
+		const result = await dressEpisodeSet({ slug: "p84", set: "chambre", rootDir: tmpRoot, updates: [{ id: "chaise_gaming", x: 0.2, z: -0.6, rot: 30, color: "#223344" }] });
+		const chair = sceneOf("chambre").objects.find((o) => o.id === "chaise_gaming");
+		assert.deepEqual([chair.x, chair.z, chair.rot, chair.color], [0.2, -0.6, 30, "#223344"]);
+		assert.deepEqual(result.restyled.find((r) => r.id === "chaise_gaming").moved, ["x", "z", "rot"]);
+	});
 } finally {
 	rmSync(tmpRoot, { recursive: true, force: true });
 }

@@ -205,7 +205,7 @@ export async function dressEpisodeSet({
 	let activeScene = scene;
 	// Cameras follow what was dressed: a cast member moved, or set pieces added or removed (a B-roll or insert aims at an
 	// object of the set), and only this set's cameras are seeded again
-	const reshaped = (Array.isArray(characters) && characters.length) || addedPrimitives.length || addedLibrary.length || clearObjects || (Array.isArray(removeIds) && removeIds.length);
+	const reshaped = (Array.isArray(characters) && characters.length) || addedPrimitives.length || addedLibrary.length || restyled.some((r) => r.moved) || clearObjects || (Array.isArray(removeIds) && removeIds.length);
 	if (refitCameras && reshaped && existsSync(paths.timelineFile)) {
 		syncEpisodeScene({ slug, rootDir, resetCameras: [scene.id] });
 		const refreshed = readProjectDocument(readFileSync(paths.projectFile, "utf8"));
