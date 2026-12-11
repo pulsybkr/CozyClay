@@ -91,6 +91,15 @@ npx -y cozyclay live capture --framing --out /tmp/shot.png
 
 `cclay live` is a terminal front end over the same hub/commands as MCP — not a parallel surface. Prefer it when you already own a shell and the studio hosts the hub.
 
+## Long video tools: background jobs
+
+`video_render_clips` and `video_master` answer at once with a job (`{ ok, job: { id, kind, slug, status: "running", startedAt }, next }`) and keep working in the MCP server, so a client that cuts calls after ~3 min (Antigravity: "context deadline exceeded") no longer kills a render.
+
+- Render **all** the shots in **one** `video_render_clips` call: Modal spreads them over several GPUs in parallel. Never split them into small batches of shots.
+- Then call `video_job_status { slug }` about every 30 s: `running` (progress, phase, elapsed seconds) → `done` (`job.result` is the tool's full answer) or `failed` (`job.error`). Do not call the tool again meanwhile: a second call gets the running job back.
+- Start `video_master` only once the render's job is `done` (it refuses while a render job runs on the episode).
+- `wait: true` keeps the old synchronous call (short local renders, tests).
+
 ## Troubleshooting
 
 | Symptom | Fix |

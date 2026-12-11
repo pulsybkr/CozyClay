@@ -12,9 +12,30 @@
 import { z } from "zod";
 import { journalFile, logEvent, summarizeResult, timed } from "../bin/video-studio/journal.mjs";
 import { writeJournalReport } from "../bin/video-studio/journal-report.mjs";
+import { JOB_SETTLED } from "../bin/video-studio/jobs.mjs";
 
 /** video_note's call is its note event: no tool line on top of it. */
 const NOT_TIMED = new Set(["video_note"]);
+
+/** Tools whose work may run as a background job (bin/video-studio/jobs.mjs): their line is written when the job ends. */
+const BACKGROUND = new Set(["video_render_clips", "video_master"]);
+
+/**
+ * timed() for a tool that may answer before its work ends: when the answer carries JOB_SETTLED (the job's final answer,
+ * to come), the tool line is written once that settles, timed from the launching call's start, with the job's result;
+ * otherwise (wait: true, a joined job, an error) it is written now, as timed() would.
+ */
+async function timedJob({ name, args, now, ...where }, start, run) {
+	const line = (fields) => logEvent({ ...where, now, kind: "tool", name, args, ms: Math.max(0, +now() - start), ...fields });
+	const done = (result) => { const { ok, error, ...summary } = summarizeResult(result); line({ ok, error, result: summary }); };
+	const failed = (error) => line({ ok: false, error: `${error?.code ? `${error.code}: ` : ""}${error?.message ?? String(error)}` });
+	let result;
+	try { result = await run(); } catch (error) { failed(error); throw error; }
+	const settled = result?.[JOB_SETTLED];
+	if (settled && typeof settled.then === "function") settled.then(done, failed);
+	else done(result);
+	return result;
+}
 
 const slugFromResult = (result) => {
 	try {
@@ -66,6 +87,7 @@ export function createJournalHook({ now = Date.now, surface = "mcp", actor = nul
 				session(target, start);
 				try {
 					if (NOT_TIMED.has(name)) return await handler(...params);
+					if (BACKGROUND.has(name)) return await timedJob({ ...target, surface, actor: hook.actor, name, args, now: hook.now }, start, () => handler(...params));
 					return await timed({ ...target, surface, actor: hook.actor, name, args, now: hook.now }, () => handler(...params));
 				} finally {
 					if (named && journalFile(named)) last = named;

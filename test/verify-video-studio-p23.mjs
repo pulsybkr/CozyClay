@@ -137,7 +137,7 @@ if (spawnSync("ffmpeg", ["-version"]).status !== 0) {
 		assert.equal(report.lumaWarning, mastered.lumaWarning, "out/report.json holds the warning");
 		assert.deepEqual(report.finalLuma.dark.map((s) => s.shot), ["S1"]);
 		const mcp = videoRenderTools({ tool: (name, def, handler) => ({ name, handler }), text: (t) => ({ content: [{ type: "text", text: t }] }) }).find((t) => t.name === "video_master");
-		assert.equal(JSON.parse((await mcp.handler({ slug, rootDir: tmpRoot, subtitles: false })).content[0].text).lumaWarning, mastered.lumaWarning, "MCP video_master answers with the warning");
+		assert.equal(JSON.parse((await mcp.handler({ slug, rootDir: tmpRoot, subtitles: false, wait: true })).content[0].text).lumaWarning, mastered.lumaWarning, "MCP video_master answers with the warning");
 		const agent = createVideoStudioFinishTools({ fn: (name, description, props, required, handler) => ({ name, handler }), rootDir: tmpRoot }).find((t) => t.name === "video_master");
 		assert.equal((await agent.handler({ slug, subtitles: false })).lumaWarning, mastered.lumaWarning, "the agent's video_master answers with the warning");
 		assert.ok(gate({ kind: "finish" }, episodeFacts(slug, tmpRoot), null).includes(mastered.lumaWarning), "the director's finish gate names the dark shot");

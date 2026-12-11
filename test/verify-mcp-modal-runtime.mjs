@@ -479,7 +479,7 @@ setInterval(() => {}, 1000);
 		const renderTool = tools.find((t) => t.name === "video_render_clips");
 		const notifications = [];
 		const reply = await renderTool.handler(
-			{ slug, rootDir: epRoot, mock: true, scale: 0.25 },
+			{ slug, rootDir: epRoot, mock: true, scale: 0.25, wait: true },
 			{
 				_meta: { progressToken: "tok-42" },
 				sendNotification: async (n) => { notifications.push(n); },

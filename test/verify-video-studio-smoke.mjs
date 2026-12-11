@@ -21,7 +21,7 @@ const { StdioClientTransport } = requireMcp("@modelcontextprotocol/sdk/client/st
 const SERVER = fileURLToPath(new URL("../mcp/server.mjs", import.meta.url));
 const EXPECTED_VIDEO_TOOLS = [
 	"video_animate_shot", "video_cast", "video_check_shots", "video_create_episode", "video_dress_set",
-	"video_frame_shot", "video_journal", "video_manual", "video_master", "video_mixcheck",
+	"video_frame_shot", "video_job_status", "video_journal", "video_manual", "video_master", "video_mixcheck",
 	"video_motion_grid", "video_note", "video_plan", "video_render_clips", "video_sfx",
 	"video_sfx_library", "video_shot_scene", "video_stills", "video_storyboard", "video_subtitles",
 	"video_sync_scene", "video_voice",
@@ -76,6 +76,20 @@ async function callJson(name, args) {
 	return parsed;
 }
 
+// video_render_clips and video_master answer at once with a background job (bin/video-studio/jobs.mjs): follow it with
+// video_job_status, as an agent does, and hand back the tool's full answer once done.
+async function callJob(name, args) {
+	const started = await callJson(name, args);
+	assert.equal(started.job?.status, "running", `${name} starts a background job`);
+	for (const until = Date.now() + 120_000; Date.now() < until;) {
+		const { job } = await callJson("video_job_status", { slug: args.slug, rootDir: args.rootDir, jobId: started.job.id });
+		if (job.status === "done") return job.result;
+		assert.equal(job.status, "running", `${name} job failed: ${job.error}`);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	}
+	throw new Error(`${name} job still running after 120 s`);
+}
+
 try {
 	const t0 = Date.now();
 	await client.connect(transport);
@@ -112,8 +126,8 @@ try {
 		slug, rootDir, shotId: "S1",
 		spec: { [actorId]: [[0, "idle", { over: 0 }], [Math.max(1, Math.floor((shotScene.frameCount ?? 12) / 2)), "pose", { nod: 1 }]] },
 	});
-	await callJson("video_render_clips", { slug, rootDir, mock: true, scale: 0.25 });
-	const mastered = await callJson("video_master", { slug, rootDir, subtitles: false });
+	await callJob("video_render_clips", { slug, rootDir, mock: true, scale: 0.25 });
+	const mastered = await callJob("video_master", { slug, rootDir, subtitles: false });
 
 	const epDir = join(rootDir, "episodes", slug);
 	const expectedFiles = [
