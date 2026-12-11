@@ -63,11 +63,17 @@ vLookPos = lookP;
 vLookNormal = lookN;`;
 
 // Bump is Mikkelsen's surface gradient with unnormalized screen derivatives,
-// so `lookAmount.y` is a real relief depth in metres at any distance.
+// so `lookAmount.y` is a real relief depth in metres at any distance. Under the
+// toon finish (COZY_BANDS, stage-finish-surface.js) the light comes in steps and
+// the bump no longer shows: a preset's `relief` then darkens the colour where the
+// height is below its mean (the tile's last mip level), before the steps, so a
+// pattern made mostly of relief keeps a visible texture. A preset without it, and
+// every material without a pattern, draws exactly as before.
 const FRAGMENT_HEAD = `
 uniform sampler2D lookMap;
 uniform vec4 lookAmount;
 uniform vec3 lookMask;
+uniform float lookRelief;
 varying vec3 vLookPos;
 varying vec3 vLookNormal;
 vec4 lookTriplanar( vec3 q, vec3 w ) {
@@ -87,7 +93,10 @@ lookW /= lookW.x + lookW.y + lookW.z;
 vec4 lookTex = lookTriplanar( vLookPos, lookW );
 vec2 lookDH = lookAmount.y * ( vec2( lookTriplanar( vLookPos + dFdx( vLookPos ), lookW ).g, lookTriplanar( vLookPos + dFdy( vLookPos ), lookW ).g ) - lookTex.g );
 diffuseColor.rgb *= max( 0.0, 1.0 + ( lookTex.r - 0.5 ) * 2.0 * lookAmount.x );
-diffuseColor.rgb = mix( diffuseColor.rgb, lookMask, lookTex.a * lookAmount.w );`;
+diffuseColor.rgb = mix( diffuseColor.rgb, lookMask, lookTex.a * lookAmount.w );
+#ifdef COZY_BANDS
+	diffuseColor.rgb *= max( 0.0, 1.0 + ( lookTex.g - texture2D( lookMap, vec2( 0.5 ), 16.0 ).g ) * 2.0 * lookRelief );
+#endif`;
 
 const FRAGMENT_ROUGHNESS = "\nroughnessFactor = clamp( roughnessFactor + ( lookTex.b - 0.5 ) * 2.0 * lookAmount.z, 0.03, 1.0 );";
 const FRAGMENT_NORMAL = "\nnormal = lookPerturb( - vViewPosition, normal, lookDH, faceDirection );";
@@ -126,6 +135,7 @@ function addPattern(material, preset, size) {
 		lookGrain: { value: GRAIN[preset.grain ?? "up"] },
 		lookAmount: { value: new THREE.Vector4(preset.contrast ?? 0, preset.bump ?? 0, preset.roughVar ?? 0, preset.mask ? 0.9 : 0) },
 		lookMask: { value: new THREE.Color(preset.mask ?? "#000000") },
+		lookRelief: { value: preset.relief ?? 0 },
 	};
 	material.onBeforeCompile = (shader) => {
 		uniforms.lookMap.value ??= patternTexture(preset.pattern);
@@ -133,7 +143,7 @@ function addPattern(material, preset, size) {
 		shader.vertexShader = patchVertex.reduce((source, patch) => patch(source), shader.vertexShader);
 		shader.fragmentShader = patchFragment.reduce((source, patch) => patch(source), shader.fragmentShader);
 	};
-	material.customProgramCacheKey = () => "cozyclay-look-1";
+	material.customProgramCacheKey = () => "cozyclay-look-2";
 }
 
 const studioMaps = new WeakMap();

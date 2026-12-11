@@ -55,7 +55,7 @@ await check("an unknown preset or finish is refused with its path and the allowe
 	const bad = normalizeSculptRecipe({ parts: [part("roof", { material: "thatch" })] });
 	assert.equal(bad.ok, false);
 	assert.equal(bad.path, "parts[roof].material");
-	assert.match(bad.error, /must be one of clay, wood, straw, .*foliage; got "thatch"/);
+	assert.match(bad.error, /must be one of clay, wood, straw, .*foliage, parquet, .*paneling; got "thatch"/);
 	const finish = normalizeSculptRecipe({ parts: [part("roof", { finish: "shiny" })] });
 	assert.equal(finish.path, "parts[roof].finish");
 	assert.match(finish.error, /matte, satin, gloss/);

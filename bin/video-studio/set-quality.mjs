@@ -1,11 +1,13 @@
 // What a dressed set still lacks, measured on its scene document: few objects, low prop density on a large interior,
 // a shell copied from another set, people left at the origin or inside each other, a closed room without a lamp, every
-// surface the same clay. Each issue is a sentence the agent can act on; the director (director.mjs) sends them back as
-// a correction turn, video_dress_set returns them. The light settings themselves follow director-light.mjs lightGuide
-// (a bright, readable picture) and are not judged here: whether a shot reads is measured on its picture (exposure.mjs, video_check_shots).
+// surface the same clay (apart from them, advice on large flat floors and walls: surface-advice.mjs). Each issue is a
+// sentence the agent can act on; the director (director.mjs) sends them back as a correction turn, video_dress_set
+// returns them. The light settings themselves follow director-light.mjs lightGuide (a bright, readable picture) and
+// are not judged here: whether a shot reads is measured on its picture (exposure.mjs, video_check_shots).
 import { GREY_BOX } from "../../src/object-colors.js";
 import { isOpenAir, openAirIssues } from "./open-air.mjs";
 import { cameraFrustums, isSculptShell, roomBox, seenFloor } from "./room-bounds.mjs";
+import { flatSurfaceAdvice } from "./surface-advice.mjs";
 
 export const MIN_SET_OBJECTS = 15;
 export const MIN_SET_DENSITY = 0.8; // target non-structural objects per m² of seen floor in closed interiors
@@ -14,6 +16,9 @@ const FALLBACK_DENSITY_AREA = 40; // m²: fallback threshold when a scene has no
 const MIN_SEEN_FLOOR = 4; // m²: minimum seen floor area to measure seen density rather than total room density
 const SHELL_SHARE = 0.6; // share of one set's primitives found at the same place and size in another set
 const PRIMITIVES = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "plane"]);
+/** The id of a baseboard video_dress_set laid along a wall (set-trim.mjs): trim, never counted as a prop. */
+export const BASEBOARD_PREFIX = "baseboard-";
+const isTrim = (object) => String(object.id ?? "").startsWith(BASEBOARD_PREFIX);
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const round1 = (value) => Math.round(num(value) * 10) / 10;
@@ -112,7 +117,7 @@ function densityCheck(scene, interior, { aspect = 9 / 16 } = {}) {
 	if (!box) return { area: null, propCount: 0, density: null, seenArea: null, seenProps: null, seenDensity: null, issues: [] };
 	const area = (box.x[1] - box.x[0]) * (box.z[1] - box.z[0]);
 	if (!(area > 0)) return { area: null, propCount: 0, density: null, seenArea: null, seenProps: null, seenDensity: null, issues: [] };
-	const props = (scene.objects ?? []).filter((o) => !o.hidden && o.renderer !== "light" && !isWallLike(o) && !isSlabLike(o, area) && !isSculptShell(o));
+	const props = (scene.objects ?? []).filter((o) => !o.hidden && o.renderer !== "light" && !isWallLike(o) && !isSlabLike(o, area) && !isSculptShell(o) && !isTrim(o));
 	const density = props.length / area;
 	const cams = cameraFrustums(scene?.shotDocument?.shots, { aspect });
 	const issues = [];
@@ -140,8 +145,10 @@ function densityCheck(scene, interior, { aspect = 9 / 16 } = {}) {
  * scene: one scene of a project document (objects, stage.characters, stage.keyLight). otherScenes: the project's other sets.
  * open: what the plan says of the set (open-air.mjs declaredOpenAir: true outdoors, false indoors, null not said). A set
  * read as open air is judged for its sky, ground, horizon and lamps instead of its walls and room lights (openAir in the answer).
+ * place: the set's name and environment from the plan, to propose surfaces that suit it. advice: sentences that are never
+ * issues (surface-advice.mjs: a large floor or wall left as one flat colour), for the agent to weigh, never to block on.
  */
-export function assessSet(scene, otherScenes = [], { open = null, acting = true, aspect = 9 / 16 } = {}) {
+export function assessSet(scene, otherScenes = [], { open = null, acting = true, aspect = 9 / 16, place = "" } = {}) {
 	const objects = scene?.objects ?? [];
 	const characters = acting ? scene?.stage?.characters ?? [] : []; // acting: false for a set of B-roll only, where no character is judged
 	const walls = objects.reduce((n, o) => n + (o.hidden ? 0 : isWallLike(o) ? 1 : isSculptShell(o) ? 4 : 0), 0);
@@ -166,5 +173,6 @@ export function assessSet(scene, otherScenes = [], { open = null, acting = true,
 	return {
 		name: scene?.name || scene?.id || "", objectCount: objects.length, lightCount: objects.filter((o) => o.renderer === "light").length,
 		interior, openAir, area: dens.area, propCount: dens.propCount, density: dens.density, seenDensity: dens.seenDensity, issues,
+		advice: interior ? flatSurfaceAdvice(scene, { place, isWallLike, trimmed: objects.some(isTrim) }) : [],
 	};
 }

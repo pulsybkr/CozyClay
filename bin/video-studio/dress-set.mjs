@@ -18,6 +18,7 @@ import { roomIssues } from "./room-bounds.mjs";
 import { placementFacts } from "./placement-facts.mjs";
 import { floorInfo, recalibrateFloorSlabs } from "./floor-height.mjs";
 import { guardPracticalLight } from "./light-guard.mjs";
+import { addBaseboards, addRugs, restyleObjects } from "./set-trim.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -157,7 +158,7 @@ async function addLibraryAssets(scene, projectAssets, libraryAssets, { env, clie
 
 export async function dressEpisodeSet({
 	slug, set, lighting = null, characters = null, primitives = null, lights = null,
-	libraryAssets = null, removeIds = null, clearObjects = false, refitCameras = true,
+	libraryAssets = null, removeIds = null, clearObjects = false, refitCameras = true, baseboards = null, rugs = null, updates = null,
 	rootDir, env = process.env, client = null,
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
@@ -184,9 +185,11 @@ export async function dressEpisodeSet({
 	applyLightingConfig(scene.stage, lighting);
 	if (Array.isArray(characters) && characters.length) applyCharacterUpdates(scene, characters);
 	const addedPrimitives = Array.isArray(primitives) ? addPrimitives(scene, primitives) : [];
+	const restyled = restyleObjects(scene, updates);
 	const { added: addedLights, warnings: lightWarnings } = Array.isArray(lights) ? addPracticalLights(scene, lights) : { added: [], warnings: [] };
 	const addedLibrary = Array.isArray(libraryAssets) ? await addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) : [];
 	const recalibratedFloors = recalibrateFloorSlabs(scene);
+	const addedTrim = [...addBaseboards(scene, baseboards), ...addRugs(scene, rugs)]; // after the floor's height is final
 
 	const nextDoc = createProjectDocument({
 		scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout,
@@ -204,7 +207,7 @@ export async function dressEpisodeSet({
 	const setMeta = episode.sets?.[set] ?? episode.sets?.[String(activeScene.id).replace(/^set-/, "")] ?? null;
 	const open = declaredOpenAir(setMeta);
 	const aspect = episode.aspect === "16:9" ? 16 / 9 : 9 / 16;
-	const quality = assessSet(activeScene, scenes, { open, aspect });
+	const quality = assessSet(activeScene, scenes, { open, aspect, place: `${setMeta?.name ?? ""} ${setMeta?.environment ?? ""}` });
 	const room = roomIssues(activeScene, activeScene.shotDocument?.shots ?? [], { open, aspect });
 	const issues = [...quality.issues, ...room];
 	const placement = placementFacts(activeScene); // measured facts (a body in a piece of furniture, outside the walls...), nothing is blocked; absent when the set reads clean
@@ -214,13 +217,14 @@ export async function dressEpisodeSet({
 		lighting: activeScene.stage.lighting?.preset ?? "studio",
 		characterCount: activeScene.stage.characters.length, objectCount: activeScene.objects.length,
 		floorTopY: floor.topY, ...(recalibratedFloors.length ? { recalibratedFloors } : {}),
-		addedPrimitives, addedLights, addedLibrary, ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
+		addedPrimitives, addedLights, addedLibrary, ...(restyled.length ? { restyled } : {}), ...(addedTrim.length ? { addedTrim } : {}), ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
 		quality: {
 			interior: quality.interior,
 			...(quality.area != null ? { area: Math.round(quality.area * 10) / 10, propCount: quality.propCount, density: Math.round(quality.density * 100) / 100 } : {}),
 			...(quality.seenDensity != null ? { seenDensity: Math.round(quality.seenDensity * 100) / 100 } : {}),
 			issues,
 			...(issues.length ? { next: "Corrige chaque point de quality.issues avant de passer à la suite." } : {}),
+			...(quality.advice.length ? { advice: quality.advice } : {}), // advice only (surface-advice.mjs): weigh it, never blocks
 		},
 	};
 	});

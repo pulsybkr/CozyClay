@@ -6,6 +6,7 @@ import { remoteRender } from "../bin/video-studio/render-remote.mjs";
 import { BODY_INSIDE_MM, HAND_MISS_MM, HAND_TOUCH_MM, TRUNK_HINGE_DEG } from "../bin/video-studio/motion-gate.mjs";
 import { renderMotionGrid } from "../bin/video-studio/motiongrid.mjs";
 import { dressEpisodeSet } from "../bin/video-studio/dress-set.mjs";
+import { SURFACE_HELP } from "../bin/video-studio/surface-advice.mjs";
 import { FRAME_SHOT_HELP, frameEpisodeShots } from "../bin/video-studio/frame-shots.mjs";
 
 export const VIDEO_MOTION_TOOL_ANNOTATIONS = Object.freeze({
@@ -25,7 +26,7 @@ export function videoMotionTools({ tool, text }) {
 			{
 				title: "Dress a 3D set inside an episode project",
 				description:
-					"Directly update one set inside episodes/<slug>/project.cclayproject with a lighting preset, cast characters, floor/wall primitives, and downloaded/embedded Polyfork or Poly Pizza 3D GLB models (search IDs with asset_library_search first). lighting may be an object { preset, sky, skyTop, ambient, fill, fog, exposure, wind, keyLight }; wind: 0..1, a light breath of air on hair and loose clothes; 0 for a closed room without air; default 0.3.",
+					"Directly update one set inside episodes/<slug>/project.cclayproject with a lighting preset, cast characters, floor/wall primitives, and downloaded/embedded Polyfork or Poly Pizza 3D GLB models (search IDs with asset_library_search first). lighting may be an object { preset, sky, skyTop, ambient, fill, fog, exposure, wind, keyLight }; wind: 0..1, a light breath of air on hair and loose clothes; 0 for a closed room without air; default 0.3. " + SURFACE_HELP,
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					set: z.string().min(1).max(64),
@@ -37,12 +38,15 @@ export function videoMotionTools({ tool, text }) {
 					removeIds: z.array(z.string()).optional(),
 					clearObjects: z.boolean().optional(),
 					refitCameras: z.boolean().optional(),
+					updates: z.array(z.record(z.string(), z.unknown())).optional(),
+					baseboards: z.union([z.boolean(), z.record(z.string(), z.unknown())]).optional(),
+					rugs: z.array(z.record(z.string(), z.unknown())).optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, set, lighting, characters, primitives, lights, libraryAssets, removeIds, clearObjects, refitCameras, rootDir }) => {
+			async ({ slug, set, lighting, characters, primitives, lights, libraryAssets, removeIds, clearObjects, refitCameras, updates, baseboards, rugs, rootDir }) => {
 				try {
-					return text(JSON.stringify(await dressEpisodeSet({ slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null, lights: lights ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null, clearObjects: clearObjects === true, refitCameras: refitCameras !== false, rootDir }), null, 2));
+					return text(JSON.stringify(await dressEpisodeSet({ slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null, lights: lights ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null, clearObjects: clearObjects === true, refitCameras: refitCameras !== false, updates: updates ?? null, baseboards: baseboards ?? null, rugs: rugs ?? null, rootDir }), null, 2));
 				} catch (error) { return errResult("video_dress_set", error); }
 			},
 		),
