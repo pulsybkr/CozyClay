@@ -161,7 +161,10 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 		}
 
 		const setShots = shotsBySet.get(setId) ?? [];
-		const syncedShots = syncShotsForScene(scene, setShots, { aspect: timeline.aspect || "9:16", resetCameras });
+		// resetCameras: true seeds every set's cameras again; a list of set or scene ids seeds only those (video_dress_set
+		// refits the set it dressed without undoing the framing of the others)
+		const reset = resetCameras === true || (Array.isArray(resetCameras) && (resetCameras.includes(scene.id) || resetCameras.includes(setId)));
+		const syncedShots = syncShotsForScene(scene, setShots, { aspect: timeline.aspect || "9:16", resetCameras: reset });
 		applyScenePresenceVis(timeline, scene);
 		lightWarnings.push(...guardSceneLights(scene));
 		syncedScenes.push(scene);
