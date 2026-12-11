@@ -110,7 +110,7 @@ export function createAssetLibraryClient({
 			if (pp.note) notes.push(pp.note);
 			if (pp.items.length > 0) { items = pp.items; usedFallback = true; }
 		}
-		return { query, source: usedFallback ? "polypizza" : "polyfork", usedFallback, kits, items, total: usedFallback ? items.length : pfAssets.total, notes };
+		return { query, source: usedFallback ? "polypizza" : "polyfork", usedFallback, kits, items, total: usedFallback ? items.length : pfAssets.total, strongMatches: usedFallback ? null : pfAssets.strongMatches ?? null, notes };
 	}
 
 	async function downloadGlb({ source, id, glbUrl = null, params = null, want = null } = {}) {

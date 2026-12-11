@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createAssetLibraryClient } from "../bin/agent/asset-library/client.mjs";
 import { buildAssetImportArgs, MAX_INLINE_GLB_BYTES } from "../bin/agent/asset-library/studio-tools.mjs";
 import { importCompositionIntoStudio, selectCompositionSubset } from "../bin/agent/asset-library/composition.mjs";
+import { previewCandidates, SEARCH_CONTEXT_DOC, searchWithAdvice } from "../bin/agent/asset-library/search-advice.mjs";
 
 export const ASSET_LIBRARY_TOOL_ANNOTATIONS = Object.freeze({
 	asset_library_search: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -46,7 +47,9 @@ export function assetLibraryTools({ tool, text, hub, runStudioCommand, runAction
 				title: "Search external 3D asset libraries (Polyfork / Poly Pizza)",
 				description:
 					"Search low-poly 3D GLB assets and themed kits online: queries Polyfork first (free, real-world metres) and automatically falls back to Poly Pizza if Polyfork has no results (requires POLYPIZZA_API_KEY in .env). " +
-					"Pass preview: true to attach up to 6 thumbnail images so you can visually inspect candidates before importing.",
+					"Pass preview: true to attach up to 6 thumbnail images so you can visually inspect candidates before importing. " +
+					"The answer marks models already used (used: in this set, this episode, the folder's recent episodes; pass slug and set) and ranks them after unused ones of close relevance; " +
+					"flags parametric Polyfork models (parametric, variants.colorway: import with params or want); and, when few models match exactly, adds substitutes from neighbour queries (alternatives). Read its advice.",
 				inputSchema: {
 					query: z.string().min(1).describe("English search keywords (e.g. 'wooden chair', 'oak tree', 'cafe table')"),
 					source: z.enum(["auto", "polyfork", "polypizza"]).optional().describe("auto (default: Polyfork first, Poly Pizza fallback), polyfork, or polypizza"),
@@ -56,11 +59,15 @@ export function assetLibraryTools({ tool, text, hub, runStudioCommand, runAction
 					limit: z.number().int().min(1).max(30).optional().describe("Max results (default 10)"),
 					includeKits: z.boolean().optional().describe("Also return matching Polyfork themed kits (default true)"),
 					preview: z.boolean().optional().describe("true attaches up to 6 candidate thumbnail images to inspect visually"),
+					slug: z.string().min(1).max(64).optional().describe(SEARCH_CONTEXT_DOC.slug),
+					set: z.string().min(1).max(64).optional().describe(SEARCH_CONTEXT_DOC.set),
+					alternatives: z.boolean().optional().describe(SEARCH_CONTEXT_DOC.alternatives),
+					rootDir: z.string().optional(),
 				},
 			},
-			async ({ query, source, kit, assetClass, maxTriangles, limit, includeKits, preview }) => {
+			async ({ query, source, kit, assetClass, maxTriangles, limit, includeKits, preview, slug, set, alternatives, rootDir }) => {
 				try {
-					const result = await lib().search({
+					const result = await searchWithAdvice({ client: lib(), context: { slug, set, rootDir, alternatives }, args: {
 						query,
 						source: source ?? "auto",
 						kit: kit ?? null,
@@ -68,8 +75,8 @@ export function assetLibraryTools({ tool, text, hub, runStudioCommand, runAction
 						maxTriangles: maxTriangles ?? 15_000,
 						limit: limit ?? 10,
 						includeKits: includeKits !== false,
-					});
-					return await withMcpPreviews(result, result.items, lib(), preview === true);
+					} });
+					return await withMcpPreviews(result, previewCandidates(result), lib(), preview === true);
 				} catch (error) {
 					return { content: [{ type: "text", text: `asset_library_search failed: ${error.message}` }], isError: true };
 				}

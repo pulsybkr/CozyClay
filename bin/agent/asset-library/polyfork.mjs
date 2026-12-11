@@ -52,6 +52,8 @@ function normalizePolyforkAsset(raw) {
 		page: typeof raw.page === "string" ? raw.page : `${POLYFORK_BASE}/asset/${encodeURIComponent(id)}`,
 		license: typeof raw.license === "string" ? raw.license : null,
 		credit: typeof raw.credit === "string" ? raw.credit : `Polyfork (${id})`,
+		// remixable: the model ships its .mjs program with knobs (colorway...), baked by asset_library_import params/want.
+		...(raw.remixable === true ? { parametric: true } : {}),
 	};
 	if (raw.match && typeof raw.match === "object") {
 		item.match = {
@@ -106,6 +108,8 @@ export async function searchPolyfork({
 	return {
 		total: Number.isFinite(Number(data?.total)) ? Number(data.total) : items.length,
 		page: Number.isFinite(Number(data?.page)) ? Number(data.page) : 1,
+		// The leading rows that match every query word in their title (Polyfork's relevance sort puts them first).
+		strongMatches: Number.isFinite(Number(data?.strong_matches)) ? Number(data.strong_matches) : null,
 		items,
 	};
 }

@@ -1,6 +1,7 @@
 // Studio Agent tools for searching, previewing, baking variants, and importing external 3D models (Polyfork / Poly Pizza).
 import { createAssetLibraryClient } from "./client.mjs";
 import { importCompositionIntoStudio, selectCompositionSubset } from "./composition.mjs";
+import { previewCandidates, SEARCH_CONTEXT_DOC, searchWithAdvice } from "./search-advice.mjs";
 
 // asset.import allows up to 8,000,000 chars for `source` data URLs (~5.9 MB raw GLB in base64).
 export const MAX_INLINE_GLB_BYTES = 5_800_000;
@@ -52,7 +53,8 @@ export function createAssetLibraryStudioTools({ env = process.env, runAction, cl
 			"Import a chosen model with asset_library_import, then place extra copies with object.duplicate. " +
 			"Use the library for recognizable props, furniture, vehicles, trees, buildings and themed sets (kits first: asset_library_kit, or includeKits: true with limit 6-10); keep CozyClay primitives for ground, roads, walls and room shells, and object.createKit for held props. " +
 			"Read each candidate's title and description: never a movie-set facade when the building is seen from the side. When nothing fits, search again with source \"polypizza\" or broader English keywords before sculpting. " +
-			"After importing, look at the model on a capture: adjust it, or remove it and import a better one, when it looks wrong.",
+			"After importing, look at the model on a capture: adjust it, or remove it and import a better one, when it looks wrong. " +
+			"The answer marks models already used (used; pass slug and set) and ranks them after unused ones, flags parametric models (variants: import with params or want) and adds substitutes when few match exactly (alternatives): read its advice.",
 		parameters: {
 			type: "object",
 			properties: {
@@ -64,12 +66,16 @@ export function createAssetLibraryStudioTools({ env = process.env, runAction, cl
 				limit: { type: "integer", minimum: 1, maximum: 30, description: "Max results (default 10)" },
 				includeKits: { type: "boolean", description: "Also return matching Polyfork themed kits (default true)" },
 				preview: { type: "boolean", description: "true attaches up to 6 candidate thumbnail images to inspect visually before importing" },
+				slug: { type: "string", description: SEARCH_CONTEXT_DOC.slug },
+				set: { type: "string", description: SEARCH_CONTEXT_DOC.set },
+				alternatives: { type: "boolean", description: SEARCH_CONTEXT_DOC.alternatives },
 			},
 			required: ["query"],
 			additionalProperties: false,
 		},
 		handler: async (args) => {
-			const res = await lib().search({
+			const context = { slug: args?.slug ?? null, set: args?.set ?? null, alternatives: args?.alternatives, env };
+			const res = await searchWithAdvice({ client: lib(), context, args: {
 				query: args?.query ?? "",
 				source: args?.source ?? "auto",
 				kit: args?.kit ?? null,
@@ -77,8 +83,9 @@ export function createAssetLibraryStudioTools({ env = process.env, runAction, cl
 				maxTriangles: args?.maxTriangles ?? 15_000,
 				limit: args?.limit ?? 10,
 				includeKits: args?.includeKits !== false,
-			});
-			return args?.preview === true && res.items?.length ? attachPreviews(res, res.items, lib()) : res;
+			} });
+			const candidates = previewCandidates(res);
+			return args?.preview === true && candidates.length ? attachPreviews(res, candidates, lib()) : res;
 		},
 	};
 
