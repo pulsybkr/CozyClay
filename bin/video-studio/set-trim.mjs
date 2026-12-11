@@ -15,7 +15,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const RUG_THICKNESS = 0.005; // 5 mm: on a 4 mm floor slab its top stays under the 1 cm feet tolerance (floor-height.mjs)
 const RUG_NAME = /tapis|\brug|carpet|\bmat\b/i;
 // Where the Studio draws an object's base: a record below y = 0 is lifted to 0 unless it is a floor slab, which may
-// recess by its own thickness (src/floor-slab.js; a slab named like furniture, "sol_bureau", is lifted too).
+// recess by its own thickness (src/floor-slab.js; a slab named like furniture, "bureau", is lifted too; "sol_bureau" is a floor).
 const drawnY = (o) => Math.max(num(o.y), floorSlabMinY(o, 0));
 // The top of the floor under (x, z): the highest wide, thin cube lying at floor level there (any name but a rug's), else the deck.
 const floorTop = (objects, x, z) => Math.max(0, ...objects.filter((o) => !o.hidden && o.renderer === "cube" && !RUG_NAME.test(`${o.id} ${o.name ?? ""}`)

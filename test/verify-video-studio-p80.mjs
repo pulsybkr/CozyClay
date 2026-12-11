@@ -180,9 +180,9 @@ try {
 	rmSync(tmpRoot, { recursive: true, force: true });
 }
 
-await check("a rug lies on the floor the Studio draws: a slab named like furniture (sol_bureau) is lifted to y = 0, so the rug goes on its top", () => {
+await check("a rug lies on the floor the Studio draws: a slab named like furniture (bureau) is lifted to y = 0, so the rug goes on its top; sol_bureau is a floor (p83)", () => {
 	const slab = (name) => ({ id: name, name, renderer: "cube", x: 0, y: -0.04, z: 0, rot: 0, scaleX: 4, scaleY: 0.04, scaleZ: 4, footprint: { width: 1, depth: 1 }, height: 1 });
-	for (const [name, top] of [["sol", 0], ["sol_bureau", 0.04]]) {
+	for (const [name, top] of [["sol", 0], ["sol_bureau", 0], ["bureau", 0.04]]) {
 		const scene = { objects: [slab(name)] };
 		addRugs(scene, [{ id: "tapis", x: 0.5, z: 0.5 }]);
 		const rug = scene.objects.find((o) => o.id === "tapis");

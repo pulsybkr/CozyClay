@@ -3,6 +3,7 @@
 // a floor slab whose top sits above 1 cm makes characters' feet sink into it. This module finds floor slabs and floor-level
 // surfaces (primitive slabs, rugs, sculpted shell floor parts), measures the visible floor top at any (x, z) or for the whole
 // set, and recalibrates raised floor slabs (> 1 cm) down to ~4 mm (above y = 0 to avoid z-fighting with the Studio deck).
+import { isNonFloorName } from "../../src/floor-slab.js";
 import { num } from "./shot-body.mjs";
 
 export const FLOOR_MAX_TOP = 0.01; // 1 cm: above this, a floor slab sinks standing and walking feet
@@ -15,7 +16,6 @@ const RUG_MAX_H = 0.06;
 const RUG_MIN_SPAN = 0.6;
 const PRIMITIVE_SLABS = new Set(["cube", "plane", "cylinder"]);
 const SOLID_SURFACES = new Set(["cube", "plane", "cylinder", "mesh", "sculpt"]);
-const NON_FLOOR_NAME = /\b(?:trottoir|sidewalk|curb|bordure|podium|estrade|stage|platform|plateforme|marche|step|escalier|stair|quai|tapis|rug|carpet|mat|table|bureau|desk|canap[eé]?|sofa|couch|lit|bed|comptoir|counter|banc|bench|chaise|chair|fauteuil|tabouret|meuble|armoire|commode|étagère|etagere|plafond|ceiling|toit|roof)\b/i;
 const RUG_NAME = /\b(?:tapis|rug|carpet|mat)\b/i;
 const FLOOR_PART_NAME = /\b(?:sol|floor|ground|parquet|dalle)\b/i;
 const labelOf = (v) => String(v || "").replace(/[_-]+/g, " ");
@@ -35,7 +35,7 @@ function dimsOf(o) {
 export function isFloorSlab(o) {
 	if (!o || o.hidden || !PRIMITIVE_SLABS.has(o.renderer)) return false;
 	if (num(o.rotX) || num(o.rotZ)) return false;
-	if (NON_FLOOR_NAME.test(labelOf(o.name || o.id))) return false;
+	if (isNonFloorName(o.name || o.id)) return false;
 	const { width, height, depth, y, top } = dimsOf(o);
 	return Math.min(width, depth) >= SLAB_MIN_SPAN
 		&& height >= 0 && height <= SLAB_MAX_H
