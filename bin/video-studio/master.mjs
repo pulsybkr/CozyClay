@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { makeSlugTmpDir, writeJsonAtomic } from "./episode-io.mjs";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { fingerprintsMatch, stemFingerprints } from "./mix-fingerprint.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
 import { BT709_ENCODE_ARGS } from "./bt709.mjs";
@@ -92,9 +93,11 @@ const comma = (n) => String(n).replace(".", ",");
 export function mixStatus(paths) {
 	const file = join(paths.outDir, "mixcheck.json");
 	if (!existsSync(file)) return { state: "missing", flags: [], where: "" };
-	const at = statSync(file).mtimeMs;
-	if ([paths.voiceWav, paths.sfxWav, join(paths.audioDir, "music.wav")].some((stem) => existsSync(stem) && statSync(stem).mtimeMs > at)) return { state: "stale", flags: [], where: "" };
 	const report = JSON.parse(readFileSync(file, "utf8"));
+	const stems = { voice: paths.voiceWav, sfx: paths.sfxWav, music: join(paths.audioDir, "music.wav") };
+	// Content fingerprints when the report has them (a copy to Modal changes dates, not content); dates for older reports.
+	const stale = report.stemFingerprints ? !fingerprintsMatch(report.stemFingerprints, stemFingerprints(stems)) : Object.values(stems).some((stem) => existsSync(stem) && statSync(stem).mtimeMs > statSync(file).mtimeMs);
+	if (stale) return { state: "stale", flags: [], where: "" };
 	if (report.ok !== false) return { state: "ok", flags: [], where: "" };
 	const flags = report.flags ?? [], byStem = new Map();
 	for (const flag of flags) {

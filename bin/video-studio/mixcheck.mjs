@@ -1,4 +1,5 @@
 // Voice-vs-SFX/music masking audit (0.4s windows, default 3 dB clearance margin).
+import { stemFingerprints } from "./mix-fingerprint.mjs";
 import { execFileSync } from "node:child_process";
 import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -193,7 +194,8 @@ export function runEpisodeMixcheck({ slug, marginDb = 3.0, rootDir } = {}) {
 	});
 	const parsed = JSON.parse(stdout.trim());
 	const guidance = parsed.ok === false ? describeMixFailures({ flags: parsed.flags, marginDb: resolvedMargin, sound: episode?.sound ?? {}, timeline, words }) : null;
-	const report = { slug: paths.slug, ...parsed, ...(guidance ?? {}) };
+	const fingerprints = stemFingerprints({ voice: paths.voiceWav, sfx: paths.sfxWav, music: musicWav });
+	const report = { slug: paths.slug, ...parsed, ...(guidance ?? {}), stemFingerprints: fingerprints };
 	const reportFile = join(paths.outDir, "mixcheck.json");
 	writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
 	return { ...report, reportFile };

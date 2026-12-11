@@ -32,6 +32,7 @@ export function collectMasterInputs(paths) {
 		["timeline.json", paths.timelineFile],
 		["words.json", paths.wordsFile],
 		["out/subtitles.ass", paths.subtitlesFile],
+		["out/mixcheck.json", join(paths.outDir, "mixcheck.json")],
 	]) {
 		if (existsSync(full)) files[rel] = full;
 	}
