@@ -94,7 +94,9 @@ export function restyleObjects(scene, updates) {
 	if (!Array.isArray(updates) || !updates.length) return [];
 	const changed = [];
 	for (const spec of updates) {
-		const obj = spec && scene.objects.find((o) => o.id === String(spec.id ?? "") || (spec.name && o.name === String(spec.name)));
+		// the id the shot's scene gives a piece is its name (video_shot_scene): an id matches either
+		const key = String(spec?.id ?? spec?.name ?? "");
+		const obj = spec && scene.objects.find((o) => o.id === key || o.name === key || (spec.name && o.name === String(spec.name)));
 		if (!obj) continue;
 		if (MATERIAL_PRESETS.includes(spec.material)) obj.material = spec.material;
 		else if (spec.material === null) delete obj.material;

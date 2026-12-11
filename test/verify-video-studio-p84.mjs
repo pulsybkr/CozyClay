@@ -4,7 +4,7 @@
 // id; dressing a set with no cast (B-roll and inserts only) seeds that set's cameras again on its own pieces, and never
 // the cameras of another set.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
@@ -93,6 +93,12 @@ try {
 		const chair = sceneOf("chambre").objects.find((o) => o.id === "chaise_gaming");
 		assert.deepEqual([chair.x, chair.z, chair.rot, chair.color], [0.2, -0.6, 30, "#223344"]);
 		assert.deepEqual(result.restyled.find((r) => r.id === "chaise_gaming").moved, ["x", "z", "rot"]);
+		// an imported model: its id is the Studio's, its name the one the shot's scene gives
+		const file = join(tmpRoot, "episodes", "p84", "project.cclayproject"), doc = JSON.parse(readFileSync(file, "utf8"));
+		doc.scenes.scenes.find((s) => s.id === "set-chambre").objects.find((o) => o.name === "sol").id = "obj-imported-1";
+		writeFileSync(file, JSON.stringify(doc));
+		await dressEpisodeSet({ slug: "p84", set: "chambre", rootDir: tmpRoot, refitCameras: false, updates: [{ id: "sol", z: 0.1 }] });
+		assert.equal(sceneOf("chambre").objects.find((o) => o.name === "sol").z, 0.1, "an id that is the piece's name moves it");
 	});
 } finally {
 	rmSync(tmpRoot, { recursive: true, force: true });
