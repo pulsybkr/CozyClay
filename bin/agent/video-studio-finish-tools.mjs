@@ -9,7 +9,7 @@ export function createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }) {
 	return [
 		fn(
 			"video_sfx_library",
-			"List cached/local SFX clips before generating new ElevenLabs sound effects.",
+			"List cached/local SFX clips before generating new ElevenLabs sound effects. To reuse a listed clip, name it in events, ambiences or music and leave it out of sound.clips (or give it an empty prompt): the file of that name is taken as it is; a clip given a prompt is generated anew unless that exact prompt and duration made it before.",
 			{ query: { type: "string" } },
 			[],
 			async ({ query }) => {

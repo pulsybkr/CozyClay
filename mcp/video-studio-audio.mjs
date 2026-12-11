@@ -19,7 +19,7 @@ export function videoAudioTools({ tool, text }) {
 			{
 				title: "List cached local SFX clips",
 				description:
-					"Search cached and local SFX audio files (~/.cache/cozyclay/sfx and COZYCLAY_SFX_DIR) so you can reuse existing sound effects and ambiences before spending ElevenLabs SFX credits.",
+					"Search cached and local SFX audio files (~/.cache/cozyclay/sfx and COZYCLAY_SFX_DIR) so you can reuse existing sound effects and ambiences before spending ElevenLabs SFX credits. To reuse a listed clip, name it in events, ambiences or music and leave it out of sound.clips (or give it an empty prompt): the file of that name is taken as it is; a clip given a prompt is generated anew unless that exact prompt and duration made it before.",
 				inputSchema: {
 					query: z.string().optional().describe("Optional keyword filter (e.g. 'whoosh', 'amb_', 'boom')"),
 					rootDir: z.string().optional(),

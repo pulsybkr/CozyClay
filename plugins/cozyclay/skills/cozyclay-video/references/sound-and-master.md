@@ -28,7 +28,7 @@ COZYCLAY_SFX_DIR=/path/to/existing/sfx/library   # optional read-only reuse pool
   "music": { "clip": "bed_warm", "gain": 0.08 }
 }
 ```
-- **Always check `video_sfx_library` first** and run `video_sfx { dry: true }` before generating new ElevenLabs clips.
+- **Always check `video_sfx_library` first** and run `video_sfx { dry: true }` before generating new ElevenLabs clips. To reuse a listed clip, name it in `events`, `ambiences` or `music` and leave it out of `clips` (or give it an empty prompt): the cached file of that name is taken as it is. A clip given a prompt is generated anew unless that exact prompt and duration made it before.
 - Every generated clip is cached permanently in `~/.cache/cozyclay/sfx/<name>-<hash>.mp3` and logged to `audio/sfx_cost.json`.
 - Use `align: "peak"` for whooshes/impacts so the loudest hit lands on the exact cut frame; use `align: "onset"` for clicks, footsteps, and alarms.
 
