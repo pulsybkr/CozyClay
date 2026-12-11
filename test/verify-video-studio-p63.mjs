@@ -142,7 +142,7 @@ print("STAGE_OK")
 			slug, rootDir: root, subtitles: false, env: { COZYCLAY_RENDER: "modal" },
 			onModal: (opts) => masterEpisodeOnModal({ ...opts, run: staleBridge, version: "v-old" }),
 		}),
-		(err) => err?.code === "MODAL_VERSION_STALE" && err.message.includes("node tools/modal-deploy.mjs"),
+		(err) => err?.code === "MODAL_VERSION_STALE" && err.message.includes("node tools/modal-deploy.mjs") && /do not retry/i.test(err.message),
 		"stale version must fail clearly without local fallback",
 	);
 	assert.equal(existsSync(paths.finalMp4), false, "no local MP4 built on stale version");

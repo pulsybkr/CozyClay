@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeSlugTmpDir } from "./episode-io.mjs";
-import { computeModalVersion, MODAL_APP_NAME, MODAL_DEPLOY_CMD, MODAL_FUNCTION_TARGETS } from "./modal-version.mjs";
+import { computeModalVersion, isModalDeployIssue, modalDeployMessage, MODAL_FUNCTION_TARGETS } from "./modal-version.mjs";
 import { createAbortError, killChildTree, trackChildProcess } from "./process-guard.mjs";
 
 const BRIDGE_SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "modal_bridge.py");
@@ -80,9 +80,8 @@ export function diagnosticDetail(out, err) {
 
 /** Build a clear Modal Error (never triggers auto-redeploy or silent local fallback). */
 function createModalError(res, context = "Modal") {
-	if (res?.code === "MODAL_VERSION_STALE" || res?.code === "MODAL_NOT_DEPLOYED") {
-		const msg = res.error || `Version Modal périmée pour ${MODAL_APP_NAME} : lance \`${MODAL_DEPLOY_CMD}\`. Aucun redéploiement automatique ni repli local.`;
-		return Object.assign(new Error(msg), { code: res.code, remote: res });
+	if (isModalDeployIssue(res)) {
+		return Object.assign(new Error(modalDeployMessage(res)), { code: res.code, remote: res });
 	}
 	const detail = res?.error || "erreur inconnue";
 	return Object.assign(new Error(`${context} sur Modal a échoué (aucun repli local silencieux ; COZYCLAY_RENDER=local pour rester en local) : ${detail}`), {

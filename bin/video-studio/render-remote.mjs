@@ -2,7 +2,7 @@
 // COZYCLAY_RENDER=local keeps rendering local; Modal errors and stale versions fail clearly
 // without automatic redeploy or silent local fallback.
 import { callModalBridge, diagnosticDetail, modalResourceOptions, spawnModalBridge } from "./modal-client.mjs";
-import { computeModalVersion } from "./modal-version.mjs";
+import { computeModalVersion, isModalDeployIssue, modalDeployMessage } from "./modal-version.mjs";
 
 /** Effective render mode: "local" | "modal-strict" | "modal" (default). */
 export function remoteRenderMode(env = process.env) {
@@ -75,8 +75,8 @@ export async function renderOnModal({
 	if (res.aborted) {
 		return { ok: false, aborted: true, done: [], failed: tasks.map((task) => task.id), shares: shareLines, error: res.error };
 	}
-	if (res.code === "MODAL_VERSION_STALE" || res.code === "MODAL_NOT_DEPLOYED") {
-		return { ok: false, code: res.code, done: [], failed: tasks.map((task) => task.id), shares: shareLines, error: res.error };
+	if (isModalDeployIssue(res)) {
+		return { ok: false, code: res.code, done: [], failed: tasks.map((task) => task.id), shares: shareLines, error: modalDeployMessage(res) };
 	}
 	const shareErrors = shareLines.filter((s) => s && s.ok === false && s.error).map((s) => `${(s.shots ?? []).join("+")}: ${s.error}`);
 	const error = res.error || (res.ok === false && shareErrors.length ? shareErrors.join("; ").slice(0, 1200) : undefined);

@@ -169,7 +169,7 @@ try {
 	});
 	await assert.rejects(
 		() => renderStillsOnModal({ slug, projectFile: paths.projectFile, tasks: [{ shot: { id: "S1" }, scene: { id: "set-salon" }, frame: 0, output: { width: 64, height: 64 }, outPath: join(root, "s1.png") }], run: staleBridge, version: "abc" }),
-		(err) => err?.code === "MODAL_VERSION_STALE" && err.message.includes("node tools/modal-deploy.mjs"),
+		(err) => err?.code === "MODAL_VERSION_STALE" && err.message.includes("node tools/modal-deploy.mjs") && /do not retry/i.test(err.message),
 		"stale version stops with MODAL_VERSION_STALE and deploy command",
 	);
 
@@ -194,7 +194,7 @@ try {
 			slug, rootDir: epRoot, env: { COZYCLAY_RENDER: "modal" }, openStudio: spyStudio,
 			onModal: (opts) => renderMotionGridOnModal({ ...opts, run: staleBridge, version: "abc" }),
 		}),
-		(err) => err?.code === "MODAL_VERSION_STALE" && err.message.includes("node tools/modal-deploy.mjs"),
+		(err) => err?.code === "MODAL_VERSION_STALE" && err.message.includes("node tools/modal-deploy.mjs") && /do not retry/i.test(err.message),
 		"video_motion_grid throws MODAL_VERSION_STALE without local Chrome fallback",
 	);
 	assert.equal(localStudioOpens, 0, "video_motion_grid must never fall back silently to local Chrome");
@@ -238,6 +238,14 @@ try {
 	assert.equal(clipRes.ok, true);
 	assert.deepEqual(capturedSpec.resources, { gpu: "T4", memory: 4096 });
 	assert.equal(capturedSpec.expectedVersion, "v-test-123");
+	// A stale deployment on the clip render tells the agent to stop and ask the human, not to call again
+	const staleClips = await renderOnModal({
+		slug, projectFile: paths.projectFile, fps: 24, version: "v-test-123", env: {},
+		tasks: [{ id: "S1", sceneId: "set-salon", frameCount: 10, startF: 0, shotRow: { cameraKeys: [] }, outMp4: join(root, "s1.mp4") }],
+		run: staleBridge,
+	});
+	assert.equal(staleClips.code, "MODAL_VERSION_STALE");
+	assert.match(staleClips.error, /do not retry[\s\S]*node tools\/modal-deploy\.mjs/i, "video_render_clips says not to retry on a stale deployment");
 
 	// COZYCLAY_RENDER=local stays local
 	const localStills = await renderEpisodeStills({ slug, rootDir: epRoot, force: true, env: { COZYCLAY_RENDER: "local" }, openStudio: spyStudio });

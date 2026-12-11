@@ -11,6 +11,15 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const MODAL_APP_NAME = "cozyclay";
 export const MODAL_DEPLOY_CMD = "node tools/modal-deploy.mjs";
 
+/** A stale or missing deployment: only a human can redeploy, so the agent must stop rather than call again. */
+export const isModalDeployIssue = (res) => res?.code === "MODAL_VERSION_STALE" || res?.code === "MODAL_NOT_DEPLOYED";
+
+/** The message for a stale or missing deployment, telling the calling agent to stop and ask the human (speed-pari: 13 retries in 7 min). */
+export function modalDeployMessage(res) {
+	const base = res?.error || `Version Modal périmée pour ${MODAL_APP_NAME} : lance \`${MODAL_DEPLOY_CMD}\`.`;
+	return `${base} NE RÉESSAIE PAS (do not retry) : chaque nouvel appel échouera pareil tant que l'humain n'a pas redéployé (aucun redéploiement automatique ni repli local). Arrête-toi et demande à l'utilisateur de lancer \`${MODAL_DEPLOY_CMD}\`, puis reprends cet appel quand il l'a fait.`;
+}
+
 export const MODAL_DEFAULTS = Object.freeze({
 	scaledownWindow: 300,
 	minContainers: 0,

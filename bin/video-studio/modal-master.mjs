@@ -7,7 +7,7 @@ import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { writeJsonAtomic } from "./episode-io.mjs";
 import { masterEpisode } from "./master.mjs";
 import { callModalBridge, modalResourceOptions, spawnModalBridge } from "./modal-client.mjs";
-import { computeModalVersion, MODAL_APP_NAME, MODAL_DEPLOY_CMD } from "./modal-version.mjs";
+import { computeModalVersion, isModalDeployIssue, modalDeployMessage } from "./modal-version.mjs";
 import { createAbortError } from "./process-guard.mjs";
 import { remoteRender } from "./render-remote.mjs";
 
@@ -54,9 +54,8 @@ export function collectMasterInputs(paths) {
 }
 
 function makeModalError(res) {
-	if (res?.code === "MODAL_VERSION_STALE" || res?.code === "MODAL_NOT_DEPLOYED") {
-		const msg = res.error || `Version Modal périmée pour ${MODAL_APP_NAME} : lance \`${MODAL_DEPLOY_CMD}\`. Aucun redéploiement automatique ni repli local.`;
-		return Object.assign(new Error(msg), { code: res.code, remote: res });
+	if (isModalDeployIssue(res)) {
+		return Object.assign(new Error(modalDeployMessage(res)), { code: res.code, remote: res });
 	}
 	return Object.assign(new Error(`video_master sur Modal a échoué (aucun repli local silencieux ; COZYCLAY_RENDER=local pour rester en local) : ${res?.error || "erreur inconnue"}`), {
 		code: res?.code || "MODAL_CALL_FAILED",
