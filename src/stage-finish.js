@@ -15,6 +15,8 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { GIZMO_LAYER, POSER_LAYER } from "./dualview.jsx";
 // The surface layer (the shader chunk patch, installed when that module loads) is stage-finish-surface.js.
 import { applySurfaceLook } from "./stage-finish-surface.js";
+// The frame pass's shader and its options (coloured, wider, wobbling, broken lines, rim, contact): stage-finish-line.js.
+import { FINISH_FRAGMENT, FINISH_VERTEX, optionUniforms, setFinishOptions } from "./stage-finish-line.js";
 
 // The line width, in pixels of a frame 1080 rows tall: every frame scales it by its own height, so the viewport (any pane
 // size, any device pixel ratio) and the exports show the same share of the frame. 1 was the width of the pictures the
@@ -23,9 +25,12 @@ const LINE_WIDTH = 0.5;
 
 const TOON_BASE = {
 	tone: THREE.NeutralToneMapping, exposure: 1.3,
-	surface: { bands: { level: 0.75, fill: 2.2, pool: 0.6, poolAt: 0.5, poolSoft: 0.35, reach: 8 } },
-	// own: how far an object's own line spreads, in kernel widths (1: as wide as a crease)
-	line: { color: "#0a0a0c", amount: 1, width: LINE_WIDTH, crease: 1, own: 1 },
+	// steps: light steps on a lit face (2; 3 adds a middle one, stage-finish-surface.js)
+	surface: { bands: { level: 0.75, fill: 2.2, pool: 0.6, poolAt: 0.5, poolSoft: 0.35, reach: 8, steps: 2 } },
+	// own: how far an object's own line spreads, in kernel widths (1: as wide as a crease). tint, outer, wobble,
+	// wobbleHold, breakup, and rim and contact below: options off at these values (stage-finish-line.js)
+	line: { color: "#0a0a0c", amount: 1, width: LINE_WIDTH, crease: 1, own: 1, tint: 0, outer: 1, wobble: 0, wobbleHold: 3, breakup: 0 },
+	rim: 0, contact: 0,
 	saturation: 1.1,
 };
 
@@ -37,73 +42,6 @@ export const FINISH_LOOKS = Object.freeze({
 	toonVideo: Object.freeze({ ...TOON_BASE, occlusion: true }),
 });
 
-const VERTEX = "varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }";
-// The line kernel is the viewport's (dualview.jsx EDGE_FRAGMENT): a Sobel over log depth, owned by the nearer side, and one over the normals.
-const FINISH = `
-uniform sampler2D tColor;
-uniform sampler2D tNormal;
-uniform sampler2D tDepth;
-uniform sampler2D tMarks;
-uniform float hasMarks;
-uniform float markReach;
-uniform vec2 texel;
-uniform vec3 lineColor;
-uniform float lineAmount;
-uniform float lineWidth;
-uniform float creaseAmount;
-uniform float saturation;
-uniform float cameraNear;
-uniform float cameraFar;
-varying vec2 vUv;
-float linearDepth( float value ) {
-	float z = value * 2.0 - 1.0;
-	return ( 2.0 * cameraNear * cameraFar ) / ( cameraFar + cameraNear - z * ( cameraFar - cameraNear ) );
-}
-float depthTexel( vec2 uv ) { return linearDepth( texture2D( tDepth, uv ).x ); }
-// an empty pixel of the prepass (alpha 0) faces the camera
-vec3 normalTexel( vec2 uv ) { vec4 n = texture2D( tNormal, uv ); return mix( vec3( 0.0, 0.0, 1.0 ), n.xyz * 2.0 - 1.0, step( 0.5, n.a ) ); }
-// The kernel's taps sit a fraction of a pixel out as often as not (the width follows the frame's height), so they blend
-// the four texels around them: a nearest lookup would round every width to whole pixels, thicker or thinner than asked.
-// Depth texels are not filterable, hence by hand.
-float depthAt( vec2 uv ) {
-	vec2 p = uv / texel - 0.5, f = fract( p ), o = ( floor( p ) + 0.5 ) * texel;
-	return mix( mix( depthTexel( o ), depthTexel( o + vec2( texel.x, 0.0 ) ), f.x ), mix( depthTexel( o + vec2( 0.0, texel.y ) ), depthTexel( o + texel ), f.x ), f.y );
-}
-vec3 normalAt( vec2 uv ) {
-	vec2 p = uv / texel - 0.5, f = fract( p ), o = ( floor( p ) + 0.5 ) * texel;
-	return mix( mix( normalTexel( o ), normalTexel( o + vec2( texel.x, 0.0 ) ), f.x ), mix( normalTexel( o + vec2( 0.0, texel.y ) ), normalTexel( o + texel ), f.x ), f.y );
-}
-vec3 toLinear( vec3 c ) { return mix( c / 12.92, pow( ( c + 0.055 ) / 1.055, vec3( 2.4 ) ), step( 0.04045, c ) ); }
-// An object's own lines (line geometry, drawn one pixel wide into tMarks where they are seen) in the look's ink: spread
-// over the kernel's own reach, so a line drawn on a flat face comes out as wide as a crease the normals give.
-float ink( vec2 x, vec2 y ) {
-	if ( hasMarks < 0.5 ) return 0.0;
-	vec2 a = x * markReach, b = y * markReach;
-	float m = max( texture2D( tMarks, vUv ).r, max( max( texture2D( tMarks, vUv + a ).r, texture2D( tMarks, vUv - a ).r ), max( texture2D( tMarks, vUv + b ).r, texture2D( tMarks, vUv - b ).r ) ) );
-	m = max( m, max( max( texture2D( tMarks, vUv + a + b ).r, texture2D( tMarks, vUv - a - b ).r ), max( texture2D( tMarks, vUv + a - b ).r, texture2D( tMarks, vUv - a + b ).r ) ) );
-	// a one-pixel line that falls between two pixels covers each by half: that is still the whole line
-	return smoothstep( 0.1, 0.5, m );
-}
-void main() {
-	vec3 color = texture2D( tColor, vUv ).rgb;
-	vec2 x = vec2( texel.x * lineWidth, 0.0 ), y = vec2( 0.0, texel.y * lineWidth );
-	float centerZ = depthAt( vUv );
-	float zL = depthAt( vUv - x ), zR = depthAt( vUv + x ), zB = depthAt( vUv - y ), zT = depthAt( vUv + y );
-	vec3 nL = normalAt( vUv - x ), nR = normalAt( vUv + x ), nB = normalAt( vUv - y ), nT = normalAt( vUv + y );
-	float fade = mix( 0.42, 1.0, clamp( 3.0 / max( centerZ, 0.001 ), 0.0, 1.0 ) );
-	float owner = 1.0 - step( min( min( zL, zR ), min( zB, zT ) ) + max( 0.002, centerZ * 0.0015 ), centerZ );
-	float dTL = log2( 1.0 + depthAt( vUv - x + y ) ), dTR = log2( 1.0 + depthAt( vUv + x + y ) ), dBL = log2( 1.0 + depthAt( vUv - x - y ) ), dBR = log2( 1.0 + depthAt( vUv + x - y ) );
-	float dL = log2( 1.0 + zL ), dR = log2( 1.0 + zR ), dB = log2( 1.0 + zB ), dT = log2( 1.0 + zT );
-	float depthEdge = length( vec2( dTL + 2.0 * dL + dBL - dTR - 2.0 * dR - dBR, dTL + 2.0 * dT + dTR - dBL - 2.0 * dB - dBR ) );
-	vec3 nTL = normalAt( vUv - x + y ), nTR = normalAt( vUv + x + y ), nBL = normalAt( vUv - x - y ), nBR = normalAt( vUv + x - y );
-	vec3 normalX = nTL + 2.0 * nL + nBL - nTR - 2.0 * nR - nBR, normalY = nTL + 2.0 * nT + nTR - nBL - 2.0 * nB - nBR;
-	float normalEdge = sqrt( dot( normalX, normalX ) + dot( normalY, normalY ) );
-	float edge = max( max( smoothstep( 0.055, 0.16, depthEdge ) * owner, smoothstep( 0.7, 1.7, normalEdge ) * creaseAmount ), ink( x, y ) );
-	color = mix( color, lineColor, edge * lineAmount * fade );
-	color = mix( vec3( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color, saturation );
-	// the output target stores sRGB and encodes on write: hand it linear
-	gl_FragColor = vec4( toLinear( clamp( color, 0.0, 1.0 ) ), 1.0 );
-}`;
 
 const value = (initial) => ({ value: initial });
 // What the line prepass leaves out, as the viewport's does (dualview.jsx): picture cards, the deck, glow halos.
@@ -122,10 +60,10 @@ const CACHED_SIZES = 4;
  *  and answers the depth of the draw (a depth texture of output's size). Layers the camera has off stay off. */
 export function createFinish() {
 	const normalMaterial = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending, side: THREE.DoubleSide });
-	const finish = new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FINISH, depthTest: false, depthWrite: false, toneMapped: false, uniforms: {
+	const finish = new THREE.ShaderMaterial({ vertexShader: FINISH_VERTEX, fragmentShader: FINISH_FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false, uniforms: {
 		tColor: value(null), tNormal: value(null), tDepth: value(null), texel: value(new THREE.Vector2()), cameraNear: value(0.1), cameraFar: value(100),
 		lineColor: value(new THREE.Vector3()), lineAmount: value(0), lineWidth: value(1), creaseAmount: value(0.68), saturation: value(1),
-		tMarks: value(null), hasMarks: value(0), markReach: value(1),
+		tMarks: value(null), hasMarks: value(0), markReach: value(1), ...optionUniforms(),
 	} });
 	// the mark pass: the solid set as depth only, then the own lines in white where they are seen. The surfaces sit a
 	// hair back, as a line's own surface does in the draw (a line on a face is level with it and would fight it).
@@ -158,7 +96,7 @@ export function createFinish() {
 	function render(renderer, scene, camera, output, look) {
 		const { drawn, prepass, marks } = targetsFor(output.width, output.height);
 		const before = { target: renderer.getRenderTarget(), tone: renderer.toneMapping, exposure: renderer.toneMappingExposure, autoClear: renderer.autoClear, alpha: renderer.getClearAlpha(),
-			background: scene.background, override: scene.overrideMaterial, mask: camera.layers.mask, shadowAuto: renderer.shadowMap.autoUpdate, shadowNeeds: renderer.shadowMap.needsUpdate, after: scene.onAfterRender, before: scene.onBeforeRender };
+			background: scene.background, override: scene.overrideMaterial, mask: camera.layers.mask, shadowAuto: renderer.shadowMap.autoUpdate, shadowNeeds: renderer.shadowMap.needsUpdate, after: scene.onAfterRender, before: scene.onBeforeRender, world: scene.matrixWorldAutoUpdate };
 		renderer.getClearColor(clearColor);
 		const hidden = [];
 		try {
@@ -178,6 +116,10 @@ export function createFinish() {
 			if (look.occlusion === false) scene.onAfterRender = () => {};
 			renderer.render(scene, camera);
 			scene.onAfterRender = before.after;
+			// The passes below draw the frame the colour draw just posed: no second update of the world matrices. A
+			// figure re-poses itself there (vroid-skin.jsx followBody) and its face would show again the expression
+			// plates hidden below (vrm-face.js applyFace), their rectangles outlined.
+			scene.matrixWorldAutoUpdate = false;
 			// lines read the normals and depth of the solid set
 			camera.layers.disable(GIZMO_LAYER);
 			camera.layers.disable(POSER_LAYER);
@@ -211,6 +153,7 @@ export function createFinish() {
 				}
 			}
 			for (const node of hidden.splice(0)) node.visible = true;
+			scene.matrixWorldAutoUpdate = before.world;
 			scene.background = before.background;
 			scene.onBeforeRender = before.before;
 			scene.overrideMaterial = before.override;
@@ -231,12 +174,14 @@ export function createFinish() {
 			u.lineWidth.value = look.line.width * (output.height / 1080);
 			u.creaseAmount.value = look.line.crease;
 			u.saturation.value = look.saturation;
+			setFinishOptions(finish, look, output, camera);
 			renderer.setRenderTarget(output);
 			quad.material = finish;
 			quad.render(renderer);
 			return drawn.depthTexture;
 		} finally {
 			for (const node of hidden) node.visible = true;
+			scene.matrixWorldAutoUpdate = before.world;
 			scene.onAfterRender = before.after;
 			scene.onBeforeRender = before.before;
 			scene.background = before.background;

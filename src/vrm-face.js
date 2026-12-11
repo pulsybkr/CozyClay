@@ -56,6 +56,11 @@ export function bindFace(rig, face) {
 			color.set(bind.material, kept);
 		}
 	}
+	// an overlay (blush, sweat, tears: no alpha until an expression gives it some) is a plate laid in front of the face:
+	// the toon finish's line pass would outline its rectangle, so its meshes stay out of the pass (noInk, stage-finish.js
+	// noLine); their colour is drawn as before. A mesh that also holds another material keeps its lines.
+	const overlays = new Set([...color].filter(([, kept]) => kept.base[3] <= 0.01).map(([material]) => material));
+	for (const material of overlays) for (const mesh of color.get(material).meshes) if ([mesh.material].flat().every(m => overlays.has(m))) mesh.userData.noInk = true;
 	// how far each expression closes the eyes (along blink) and opens the mouth (along aa) needs the meshes: measured
 	// once, onto the file's face faceWeights reads
 	for (const [along, key] of [["blink", "lids"], ["aa", "lips"]]) if (Object.values(face.expressions).some(def => def[key] === undefined)) markShare(face, expressions, along, key);

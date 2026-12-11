@@ -8,11 +8,15 @@ import { GLASS_PANE_OPACITY } from "./material-presets.js";
 // One light step per light with a direction. A directional light with none (its target on itself: the rig's fill and
 // rim while the bands are on, see applySurfaceLook) lights every face the same, at half the lit step: it lifts the set
 // without drawing an edge where nobody placed a light. A light somebody placed keeps its direction and its step,
-// whether it casts a shadow or not.
-const DIRECT = "float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n\tvec3 irradiance = dotNL * directLight.color;";
+// whether it casts a shadow or not. surface.bands.steps 3 (COZY_BANDS3, off by default) adds a middle step between the
+// lit and the shadow side, on faces turned partly away from the light (three tones, for the owner to compare).
+const DIRECT ="float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n\tvec3 irradiance = dotNL * directLight.color;";
 const DIRECT_BANDS = `float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
 	#ifdef COZY_BANDS
 		if ( ! cozyStockLamp ) dotNL = COZY_BANDS_LEVEL * ( dot( directLight.direction, directLight.direction ) < 0.5 ? 0.5 : smoothstep( 0.02, 0.05, dotNL ) );
+		#ifdef COZY_BANDS3
+			if ( ! cozyStockLamp && dot( directLight.direction, directLight.direction ) >= 0.5 ) dotNL *= 0.6 + 0.4 * smoothstep( 0.18, 0.22, saturate( dot( geometryNormal, directLight.direction ) ) );
+		#endif
 	#endif
 	vec3 irradiance = dotNL * directLight.color;`;
 // A material that keeps the stock lamp light (userData.surfaceLampStock, see FALLOFF_BANDS) keeps a lamp's stock step
@@ -119,8 +123,8 @@ installSurfaceLooks();
 
 const glsl = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
 // own: what a material sets for itself (material.userData): surfaceFill, its fill gain in place of the look's; surfaceLampStock, the stock lamp falloff
-const surfaceDefines = (surface, own = {}) => (surface?.bands ? { COZY_BANDS: "", COZY_BANDS_LEVEL: glsl(surface.bands.level), COZY_FILL: glsl(own.surfaceFill ?? surface.bands.fill), COZY_POOL: glsl(surface.bands.pool), COZY_POOL_AT: glsl(surface.bands.poolAt), COZY_POOL_SOFT: glsl(surface.bands.poolSoft), COZY_REACH: glsl(surface.bands.reach), ...(own.surfaceLampStock ? { COZY_LAMP_STOCK: "" } : {}) } : {});
-const SURFACE_KEYS = ["COZY_BANDS", "COZY_BANDS_LEVEL", "COZY_FILL", "COZY_POOL", "COZY_POOL_AT", "COZY_POOL_SOFT", "COZY_REACH", "COZY_LAMP_STOCK"];
+const surfaceDefines = (surface, own = {}) => (surface?.bands ? { COZY_BANDS: "", COZY_BANDS_LEVEL: glsl(surface.bands.level), COZY_FILL: glsl(own.surfaceFill ?? surface.bands.fill), COZY_POOL: glsl(surface.bands.pool), COZY_POOL_AT: glsl(surface.bands.poolAt), COZY_POOL_SOFT: glsl(surface.bands.poolSoft), COZY_REACH: glsl(surface.bands.reach), ...(surface.bands.steps === 3 ? { COZY_BANDS3: "" } : {}), ...(own.surfaceLampStock ? { COZY_LAMP_STOCK: "" } : {}) } : {});
+const SURFACE_KEYS = ["COZY_BANDS", "COZY_BANDS_LEVEL", "COZY_FILL", "COZY_POOL", "COZY_POOL_AT", "COZY_POOL_SOFT", "COZY_REACH", "COZY_BANDS3", "COZY_LAMP_STOCK"];
 // Editor furniture (gizmos, handles, the selection cage) is UI: it never takes the look.
 const isUi = (node) => node.layers.isEnabled(GIZMO_LAYER) || node.layers.isEnabled(POSER_LAYER);
 
