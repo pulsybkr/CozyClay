@@ -257,6 +257,23 @@ assert.deepEqual(
 	"each skipped embedded asset is reported as a structured problem",
 );
 assert.ok(malformedAssets.problems.every((problem) => typeof problem.message === "string" && problem.message), "every problem carries a message");
+// Node's base64 is lenient: a non-canonical spelling ("QR==" reads as "QQ==") is still refused, one payload one spelling
+const nonCanonical = readProjectDocument(JSON.stringify({ ...assetDocument, resources: { ...assetDocument.resources, assets: [{ ...assetDocument.resources.assets[1], bytes: "QR==" }] } }));
+assert.deepEqual(nonCanonical.problems.map(({ code }) => code), ["bad-base64"], "a non-canonical base64 spelling is refused");
+// A large embedded asset reads and writes with Node's native base64: a 97 MB episode project took ~25 s per read with
+// the JS loop, once before and once after every animated shot (docs/notes/banc-animate-modal-2026-12-11.md)
+const bigBytes = new Uint8Array(24 * 1024 * 1024);
+for (let i = 0; i < bigBytes.length; i += 1) bigBytes[i] = (i * 2654435761) >>> 24;
+const bigId = await assetIdForBytes(bigBytes, webcrypto.subtle);
+const bigScenes = createSceneDocument("BIG");
+bigScenes.scenes[0].objects = [{ id: "big", renderer: "cutout", assetId: bigId }];
+let started = performance.now();
+const bigText = JSON.stringify(createProjectDocument({ scenesDocument: bigScenes, assets: [{ id: bigId, type: "image/png", width: 8, height: 8, name: "big.png", bytes: bigBytes }] }));
+const bigRead = readProjectDocument(bigText);
+const bigMs = performance.now() - started;
+assert.deepEqual(bigRead.problems, [], "a large asset round-trips cleanly");
+assert.ok(Buffer.from(bigRead.project.assets[0].bytes).equals(Buffer.from(bigBytes)), "a large asset round-trips byte for byte");
+assert.ok(bigMs < 4000, `a 24 MB asset writes and reads in under 4 s (${Math.round(bigMs)} ms)`);
 
 // --- v3 compatibility: top-level assets ------------------------------------
 const { resources: v3Resources, ...v3Document } = { ...assetDocument, version: 3, assets: assetDocument.resources.assets };

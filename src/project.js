@@ -171,8 +171,12 @@ function asArrayBuffer(bytes) {
 	return null;
 }
 
+// Node's own base64 (native, ~100x the JS loop: a 97 MB project read in ~25 s became ~0.3 s); the browser keeps atob/btoa.
+const NodeBuffer = globalThis.Buffer;
+
 function bytesToBase64(bytes) {
 	const view = new Uint8Array(bytes);
+	if (NodeBuffer) return NodeBuffer.from(view.buffer, view.byteOffset, view.byteLength).toString("base64");
 	let binary = "";
 	for (let offset = 0; offset < view.length; offset += 0x8000) {
 		binary += String.fromCharCode(...view.subarray(offset, offset + 0x8000));
@@ -185,15 +189,13 @@ function bytesToBase64(bytes) {
  * padding, and the byte length the string implies. Returns `{ bytes }` or
  * `{ code }` with a problem code.
  */
+const BASE64_BODY = /^[A-Za-z0-9+/]*={0,2}$/;
+
 function base64Shape(value, limit) {
 	if (typeof value !== "string" || value.length < 4 || value.length % 4) return { code: "bad-base64" };
 	if (value.length > Math.ceil(limit / 3) * 4) return { code: "too-large" };
 	const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
-	for (let index = 0; index < value.length - padding; index += 1) {
-		const code = value.charCodeAt(index);
-		const base64Character = (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 43 || code === 47;
-		if (!base64Character) return { code: "bad-base64" };
-	}
+	if (!BASE64_BODY.test(value)) return { code: "bad-base64" }; // the regex engine, not a JS loop over ~100 M characters
 	const bytes = (value.length / 4) * 3 - padding;
 	return bytes > limit ? { code: "too-large" } : { bytes };
 }
@@ -203,8 +205,7 @@ function base64ToBytes(value, limit) {
 	const shape = base64Shape(value, limit);
 	if (shape.code) return shape;
 	try {
-		const binary = atob(value);
-		const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+		const bytes = NodeBuffer ? new Uint8Array(NodeBuffer.from(value, "base64")) : Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 		// Only the canonical encoding is accepted so a payload has one spelling.
 		if (bytesToBase64(bytes) !== value) return { code: "bad-base64" };
 		return { buffer: bytes.buffer };
