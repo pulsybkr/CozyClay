@@ -158,6 +158,15 @@ try {
 	const smallIssues = assessSet(small, [], { open: true }).issues;
 	assert.ok(smallIssues.some((issue) => issue.includes("le sol ne fait que 12 × 12 m")), "a ground too small for the shots");
 	assert.ok(smallIssues.some((issue) => issue.includes("bord du sol")), "a camera 8 m from the edge shows it");
+	// a ground laid in pieces (road, pavement, lawn: lkh5cDooI4U) is judged on all of them, not on the biggest alone
+	const pieces = open();
+	pieces.objects[0] = { ...pieces.objects[0], renderer: "cube", scaleX: 140, scaleY: 0.04, scaleZ: 45, z: 22.5 };
+	pieces.objects.splice(1, 0, { id: "g2", name: "Pelouse", renderer: "cube", x: 0, y: 0, z: -22.5, scaleX: 140, scaleY: 0.04, scaleZ: 45, color: "#5f8a46", material: "carpet" });
+	pieces.shotDocument.shots[0].cameraKeys.push({ frame: 40, framing: { pos: { x: 0, y: 1.5, z: 6 } } });
+	assert.ok(!assessSet(pieces, [], { open: true }).issues.some((issue) => issue.includes("bord du sol")), "a camera on the seam of two ground pieces is far from the edge");
+	pieces.objects.splice(1, 1);
+	const seam = assessSet(pieces, [], { open: true }).issues.find((issue) => issue.includes("bord du sol"));
+	assert.ok(seam && seam.split("la caméra de S1").length === 2, `a camera with two keys is named once: ${seam}`);
 	const noGround = open();
 	noGround.objects.shift();
 	assert.ok(assessSet(noGround, [], { open: true }).issues.some((issue) => issue.includes("aucun grand sol")));

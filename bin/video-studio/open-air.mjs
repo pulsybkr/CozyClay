@@ -79,8 +79,13 @@ export function openAirIssues(scene) {
 		if (ground.long < MIN_GROUND_LONG || ground.short < MIN_GROUND_SHORT) {
 			issues.push(`le sol ne fait que ${Math.round(ground.long)} × ${Math.round(ground.short)} m : il doit déborder bien au-delà de tous les plans (au moins ${MIN_GROUND_LONG} × ${MIN_GROUND_SHORT} m, 90 × 50 m ou plus pour une rue) pour qu'aucune caméra ne voie son bord`);
 		}
-		const near = watched(scene).filter((p) => Math.min(p.x - ground.minX, ground.maxX - p.x, p.z - ground.minZ, ground.maxZ - p.z) < EDGE_MARGIN);
-		if (near.length) issues.push(`${near.slice(0, 3).map((p) => p.what).join(", ")} ${near.length > 3 ? "et d'autres " : ""}sont à moins de ${EDGE_MARGIN} m du bord du sol (ou au-delà) : agrandis le sol dans cette direction, ou garde ces plans loin de son bord`);
+		// The ground is often laid in pieces (a road, a pavement, a lawn): a point is far from its edge when the ground 10 m
+		// from it, along both axes, lies on one of the flat pieces, whichever
+		const flats = objects.filter((o) => !o.hidden && isFlat(o));
+		const onGround = (x, z) => flats.some((o) => Math.abs(x - num(o.x)) <= num(o.scaleX, 1) / 2 + 0.05 && Math.abs(z - num(o.z)) <= num(o.scaleZ, 1) / 2 + 0.05);
+		const nearEdge = (p) => [[0, 0], [EDGE_MARGIN, 0], [-EDGE_MARGIN, 0], [0, EDGE_MARGIN], [0, -EDGE_MARGIN]].some(([dx, dz]) => !onGround(p.x + dx, p.z + dz));
+		const near = [...new Set(watched(scene).filter(nearEdge).map((p) => p.what))]; // a camera is named once, however many keys it has
+		if (near.length) issues.push(`${near.slice(0, 3).join(", ")} ${near.length > 3 ? "et d'autres " : ""}sont à moins de ${EDGE_MARGIN} m du bord du sol (ou au-delà) : agrandis le sol dans cette direction, ou garde ces plans loin de son bord`);
 		if (String(ground.object.color ?? GREY_BOX).toLowerCase() === GREY_BOX && (!ground.object.material || ground.object.material === "clay")) {
 			issues.push("le sol est resté du gris d'argile par défaut : donne-lui la couleur et la matière du lieu (foliage pour l'herbe, concrete pour le bitume, sand, stone...)");
 		}
