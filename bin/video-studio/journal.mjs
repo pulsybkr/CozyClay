@@ -160,7 +160,7 @@ export function summarizeResult(result) {
 		else if (parsed?.ok === false) out.error = [parsed.reason, parsed.error?.message ?? parsed.error, parsed.message, parsed.note].filter((v) => typeof v === "string").join(" · ") || "ok: false";
 		if (parsed && typeof parsed === "object") {
 			for (const key of ["fix", "issues", "notes", "warnings"]) if (Array.isArray(parsed[key])) out[key] = listSummary(parsed[key]);
-			for (const key of ["next", "judged", "durationSec", "engine"]) if (parsed[key] !== undefined && typeof parsed[key] !== "object") out[key] = parsed[key];
+			for (const key of ["next", "judged", "durationSec", "engine", "provider", "warm", "totalS", "compileS"]) if (parsed[key] !== undefined && typeof parsed[key] !== "object") out[key] = parsed[key];
 			if (parsed.fallback?.used === true) out.fallback = `${parsed.fallback.from ?? "?"}->${parsed.fallback.to ?? "?"} (${parsed.fallback.count ?? "?"})`;
 			const remoteError = typeof parsed.remote?.error === "string" ? parsed.remote.error : (typeof parsed.fallback?.reason === "string" ? parsed.fallback.reason : null);
 			if (remoteError) out.remoteError = cleanString(remoteError, 600);

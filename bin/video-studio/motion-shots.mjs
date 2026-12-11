@@ -220,7 +220,7 @@ export async function animateEpisodeShot({
 	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));
 	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes), camera = shotCameraFor(shotRow, sampleFraming, aspect);
 	const { spec: compiled, carried, carriedText } = carryHolds(spec, info.heldFromBefore, lowvisScene), kept = carried ? { carried, carriedText } : {}; // motion-carry.mjs
-	const useRemote = remote !== null ? Boolean(remote) : (env.COZYCLAY_RENDER ? remoteRender(env) : false);
+	const useRemote = remote !== null ? Boolean(remote) : remoteRender(env); // Modal CPU by default, like stills / clips / master; COZYCLAY_RENDER=local keeps it here
 	let result, modalMeta = null;
 	if (useRemote) {
 		const res = await onModal({
