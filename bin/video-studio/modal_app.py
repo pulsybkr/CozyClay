@@ -16,6 +16,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Mapping
@@ -35,6 +36,8 @@ MAX_MASTER = 2
 
 ROOT = pathlib.Path(__file__).resolve().parents[2] if modal.is_local() else pathlib.Path("/app")
 DEPLOYED_VERSION = os.environ.get("COZYCLAY_MODAL_VERSION", "")
+sys.path.insert(0, str(ROOT / "bin" / "video-studio"))  # gpu_daemon_link.py ships there (add_local_dir below)
+from gpu_daemon_link import DaemonLink  # noqa: E402
 
 CPU_LIBS = ("ca-certificates", "curl", "xz-utils", "ffmpeg", "fonts-dejavu-core", "fonts-liberation")
 GPU_LIBS = (
@@ -180,53 +183,25 @@ def _compose_grid(spec: dict[str, Any], out_path: str) -> dict[str, Any]:
 class _GpuChromeWorker:
     """Base Modal class: probes GPU flags and launches Chrome once per container in @modal.enter()."""
 
+    REQUEST_TIMEOUT_S = 840.0  # one daemon request at most; just under the class's Modal timeout
+
     @modal.enter()
     def _enter(self) -> None:
-        self._proc: subprocess.Popen[str] | None = None
         self._calls = 0
         self._flags, self._tried = _probe_gpu_flags()
-        self._webgl = ""
+        self._link = DaemonLink(["node", DAEMON_SCRIPT], {**os.environ, "COZYCLAY_CHROME_FLAGS": f"{BASE_FLAGS} {self._flags}"})
         if self._flags:
-            self._start_daemon()
-
-    def _start_daemon(self) -> None:
-        env = {**os.environ, "COZYCLAY_CHROME_FLAGS": f"{BASE_FLAGS} {self._flags}"}
-        self._proc = subprocess.Popen(
-            ["node", DAEMON_SCRIPT], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
-        )
-        assert self._proc.stdout is not None
-        ready_line = self._proc.stdout.readline()
-        if not ready_line:
-            err = self._proc.stderr.read() if self._proc.stderr else ""
-            raise RuntimeError(f"GPU Chrome daemon failed to start: {err[-800:]}")
-        info = json.loads(ready_line)
-        self._webgl = str(info.get("webgl") or "")
+            self._link.start()
 
     def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """One id-tagged daemon request; a cancelled, timed-out or broken call restarts the daemon (gpu_daemon_link.py)."""
         if not self._flags:
             return {"ok": False, "error": "no hardware WebGL in this container", "tried": self._tried}
-        if self._proc is None or self._proc.poll() is not None:
-            self._start_daemon()
-        assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
-        self._proc.stdin.write(json.dumps(payload) + "\n")
-        self._proc.stdin.flush()
-        line = self._proc.stdout.readline()
-        if not line:
-            err = self._proc.stderr.read() if self._proc.stderr else ""
-            self._proc = None
-            return {"ok": False, "error": f"GPU Chrome daemon exited mid-call: {err[-800:]}"}
-        return json.loads(line)
+        return self._link.request(payload, self.REQUEST_TIMEOUT_S)
 
     @modal.exit()
     def _exit(self) -> None:
-        if self._proc and self._proc.poll() is None:
-            try:
-                assert self._proc.stdin is not None
-                self._proc.stdin.write('{"cmd":"shutdown"}\n')
-                self._proc.stdin.flush()
-                self._proc.wait(timeout=5)
-            except Exception:
-                self._proc.kill()
+        self._link.close()
 
 
 @app.cls(
@@ -234,6 +209,8 @@ class _GpuChromeWorker:
     min_containers=MIN_CONTAINERS, max_containers=MAX_RENDER_SHARE, volumes={"/cache": volume},
 )
 class RenderShare(_GpuChromeWorker):
+    REQUEST_TIMEOUT_S = 3500.0
+
     @modal.method()
     def run(self, slug: str, project_hash: str, share: dict[str, Any], expected_version: str = "") -> dict[str, Any]:
         stale = _check_version(expected_version)

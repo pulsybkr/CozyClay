@@ -111,6 +111,8 @@ if (process.argv.includes("--probe")) {
 		await studio?.close();
 	}
 } else {
+	// SIGTERM (sent by gpu_daemon_link.py when a call is abandoned) exits through the process-guard hook that kills Chrome.
+	process.once("SIGTERM", () => process.exit(143));
 	await ensureStudio();
 	process.stdout.write(`${JSON.stringify({ ready: true, webgl, software: SOFTWARE_RE.test(webgl) })}\n`);
 	const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -118,13 +120,15 @@ if (process.argv.includes("--probe")) {
 		const trimmed = line.trim();
 		if (!trimmed) continue;
 		if (trimmed === '{"cmd":"shutdown"}') break;
+		let id = null; // every reply echoes its request id so the caller never takes a late reply for its own
 		try {
-			const res = await handle(JSON.parse(trimmed));
-			process.stdout.write(`${JSON.stringify(res)}\n`);
+			const req = JSON.parse(trimmed);
+			id = req.id ?? null;
+			process.stdout.write(`${JSON.stringify({ ...(await handle(req)), id })}\n`);
 		} catch (error) {
 			activeProjectKey = null;
 			activeSceneId = null;
-			process.stdout.write(`${JSON.stringify({ ok: false, error: String(error?.message || error) })}\n`);
+			process.stdout.write(`${JSON.stringify({ ok: false, error: String(error?.message || error), id })}\n`);
 		}
 	}
 	await studio?.close();
