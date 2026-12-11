@@ -69,6 +69,48 @@ export function objectTops(root, { grid = 9, band = 0.03, minArea = 0.02, max = 
 		.map(b => ({ y: round(b.y), x0: round(b.x0), z0: round(b.z0), x1: round(b.x1), z1: round(b.z1) }));
 }
 
+const HOLLOW = 0.6; // a mesh whose pieces' boxes fill less of its box than this is told piece by piece
+const MAX_PIECES = 512, MAX_WELD = 200000; // a mesh with more pieces or vertices stays one box (a scan, foliage)
+const pieces = new WeakMap(); // geometry -> its pieces' boxes, or null when it stays one box
+
+/** The boxes of a geometry's separate pieces (triangles that share no vertex, positions welded to 0.1 mm) when they
+ *  leave most of its box empty (a table: a top and four legs, one merged mesh), else null: the mesh is its own box. */
+function piecesOf(geometry) {
+	if (pieces.has(geometry)) return pieces.get(geometry);
+	const pos = geometry.attributes.position, n = pos.count, index = geometry.index?.array;
+	let result = null;
+	if (n <= MAX_WELD) {
+		const parent = new Int32Array(n), weld = new Int32Array(n), seen = new Map();
+		for (let i = 0; i < n; i++) {
+			const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+			if (!seen.has(key)) seen.set(key, i);
+			weld[i] = seen.get(key);
+			parent[i] = i;
+		}
+		const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+		const count = index ? index.length : n, corner = k => weld[index ? index[k] : k];
+		for (let k = 0; k + 2 < count; k += 3) {
+			const a = find(corner(k));
+			parent[find(corner(k + 1))] = a;
+			parent[find(corner(k + 2))] = a;
+		}
+		const boxes = new Map(), v = new THREE.Vector3();
+		for (let i = 0; i < n && boxes.size <= MAX_PIECES; i++) {
+			const root = find(weld[i]);
+			if (!boxes.has(root)) boxes.set(root, new THREE.Box3());
+			boxes.get(root).expandByPoint(v.fromBufferAttribute(pos, i));
+		}
+		if (boxes.size > 1 && boxes.size <= MAX_PIECES) {
+			const vol = b => { const s = b.getSize(v); return s.x * s.y * s.z; };
+			if (!geometry.boundingBox) geometry.computeBoundingBox();
+			const filled = [...boxes.values()].reduce((sum, b) => sum + vol(b), 0);
+			if (filled < HOLLOW * vol(geometry.boundingBox)) result = [...boxes.values()];
+		}
+	}
+	pieces.set(geometry, result);
+	return result;
+}
+
 /**
  * objectParts(root, max) -> the parts an object draws, each the box of one drawn mesh's geometry where the mesh puts it
  * (its centre, its sides along the mesh's own axes times its scale, the mesh's turn), in the object's own frame (place and
@@ -84,17 +126,18 @@ export function objectParts(root, max = MAX_PARTS) {
 	const used = new Set(), parts = [];
 	for (const mesh of meshesOf(root)) {
 		if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-		const box = mesh.geometry.boundingBox;
-		if (box.isEmpty()) continue;
+		if (mesh.geometry.boundingBox.isEmpty()) continue;
 		m.multiplyMatrices(toOwn, mesh.matrixWorld).decompose(place, q, scale);
-		const at = box.getCenter(new THREE.Vector3()).applyMatrix4(m), size = box.getSize(new THREE.Vector3()).multiply(scale);
 		e.setFromQuaternion(q, "XYZ");
 		// a name of its own: the sculpt part's id, else the mesh's name (its first NAME characters), else "part"; a second of a name is <name>_2
 		const base = String(mesh.userData?.sculptPart || mesh.name || "part").slice(0, NAME), turned = [e.x, e.y, e.z].map(v => v * 180 / Math.PI);
-		let name = base;
-		for (let n = 2; used.has(name); n++) name = `${base}_${n}`;
-		used.add(name);
-		parts.push({ name, at: at.toArray(), size: size.toArray().map(Math.abs), ...(turned.some(v => Math.abs(v) > 0.05) ? { turn: turned } : {}) });
+		for (const box of piecesOf(mesh.geometry) ?? [mesh.geometry.boundingBox]) {
+			const at = box.getCenter(new THREE.Vector3()).applyMatrix4(m), size = box.getSize(new THREE.Vector3()).multiply(scale);
+			let name = base;
+			for (let n = 2; used.has(name); n++) name = `${base}_${n}`;
+			used.add(name);
+			parts.push({ name, at: at.toArray(), size: size.toArray().map(Math.abs), ...(turned.some(v => Math.abs(v) > 0.05) ? { turn: turned } : {}) });
+		}
 	}
 	return parts.length ? mergeParts(parts, max) : [];
 }
