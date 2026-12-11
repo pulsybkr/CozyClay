@@ -126,6 +126,14 @@ try {
 	const jpgMagic = readFileSync(boardSeg.storyboardFile).subarray(0, 3);
 	assert.deepEqual([...jpgMagic], [0xff, 0xd8, 0xff], "storyboard must be valid JPEG");
 
+	// a pure-graphics shot (a screen) has no 3D still: it is told as a graphic, never a missing still (lkh5cDooI4U)
+	const timelineFile = join(tmpRoot, "episodes", "p2-pilot", "timeline.json"), timelineText = readFileSync(timelineFile, "utf8");
+	const withScreen = JSON.parse(timelineText);
+	Object.assign(withScreen.segments[0], { shot: "G1", kind: "screen", set: "main", size: null, view: null, move: null });
+	writeFileSync(timelineFile, JSON.stringify(withScreen));
+	assert.deepEqual(buildEpisodeStoryboard({ slug: "p2-pilot", rootDir: tmpRoot, mode: "segments" }).missingStills, [], "a screen shot is no missing still");
+	writeFileSync(timelineFile, timelineText);
+
 	const boardShots = buildEpisodeStoryboard({ slug: "p2-pilot", rootDir: tmpRoot, mode: "shots", cols: 3 });
 	assert.equal(boardShots.tiles, 3);
 	assert.equal(boardShots.cols, 3);

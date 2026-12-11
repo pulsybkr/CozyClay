@@ -4,6 +4,7 @@ import { execTimeoutMs } from "./process-guard.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { isGraphicSegment } from "./overlay-composite.mjs";
 import { requirePython } from "./preflight.mjs";
 
 const PAGE_TILES = 40;
@@ -62,6 +63,9 @@ for idx, t in enumerate(tiles):
     if img_path and os.path.exists(img_path):
         im = Image.open(img_path).convert("RGB").resize((tile_w, tile_h), Image.Resampling.LANCZOS)
         sheet.paste(im, (x0, y0))
+    elif t.get("graphic"):
+        draw.rectangle([x0, y0, x0 + tile_w, y0 + tile_h], fill=(30, 36, 52))
+        draw.text((x0 + 16, y0 + tile_h // 2 - 10), t["graphic"], fill=(170, 200, 255), font=f_meta)
     else:
         draw.rectangle([x0, y0, x0 + tile_w, y0 + tile_h], fill=(42, 30, 34))
         draw.text((x0 + 16, y0 + tile_h // 2 - 10), f"MISSING STILL: {t['shot']}", fill=(255, 150, 150), font=f_meta)
@@ -116,19 +120,22 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 		: (timeline.segments ?? []).map((seg) => {
 			const hitFx = fxByFrame.filter((f) => f.frame >= seg.startFrame && f.frame < seg.endFrame).map((f) => f.type.toUpperCase());
 			const flags = [seg.reverse ? "REV" : null, ...hitFx].filter(Boolean).join("+");
+			// a pure-graphics shot (screen, schematic, title, page) has no 3D still: its overlay is drawn by video_render_clips
+			const graphic = isGraphicSegment(seg);
 			return {
 				shot: seg.shot,
+				...(graphic ? { graphic: `GRAPHIQUE · ${seg.kind}` } : {}),
 				stillPath: join(paths.stillsDir, `${seg.shot}.png`),
 				leftBadge: `${seg.id} · ${seg.shot}${flags ? ` [${flags}]` : ""}`,
 				rightBadge: `${seg.startSec.toFixed(1)}–${seg.endSec.toFixed(1)}s`,
-				metaLine: `[${seg.set}] ${[seg.size, seg.view, seg.move].filter(Boolean).join(" · ") || "default"}`,
+				metaLine: graphic ? `[graphique] ${seg.kind} · overlay de video_render_clips` : `[${seg.set}] ${[seg.size, seg.view, seg.move].filter(Boolean).join(" · ") || "default"}`,
 				cueLine: `cue: ${seg.cue} (${seg.durationSec.toFixed(2)}s)`,
 				spoken: seg.subtitleText || "",
 			};
 		});
 
 	if (!tiles.length) throw new Error(`Timeline for "${paths.slug}" has no ${mode} to lay out.`);
-	const missingStills = [...new Set(tiles.filter((t) => !existsSync(t.stillPath)).map((t) => t.shot))];
+	const missingStills = [...new Set(tiles.filter((t) => !t.graphic && !existsSync(t.stillPath)).map((t) => t.shot))];
 	const summary = `${timeline.aspect} @ ${timeline.fps}fps · ${timeline.durationSec.toFixed(2)}s · ${timeline.segments.length} segs / ${timeline.shots.length} shots · ${timeline.pace?.cutsPerMin ?? 0} cuts/min`;
 
 	// a long episode's sheet is cut into pages of PAGE_TILES tiles (300 tiles in one image would be 30000 px tall, unreadable)
