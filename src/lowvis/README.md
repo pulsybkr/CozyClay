@@ -178,8 +178,13 @@ row (`pi/balance.mjs`) then tells nothing for it.
 - A line as one Studio object (a tube along its points); a line that pulls what it is tied to; a hand that lets a line
   run through it under tension.
 - Collisions between bodies and props, other than what an action aims at.
-- Attaching a prop to a body point, doors, support by a body point, stepping onto heights, pre-roll, elbow and knee
-  direction.
+- Support by a body point, stepping onto heights, pre-roll, elbow and knee direction.
+- A hinge that holds a door or lid to its frame by itself. A door, a lid or a laptop screen is a separate prop (its own
+  leaf) turned about its hinge with `tip { pivot, axis, deg, over }` (examples at the end of the spec text in
+  `engine-simple/engine.js`).
+- A prop that stays on a body from one shot to the next. Within a shot a prop rides a body point with
+  `ride { joint, of, at }` (`engine-simple/ride.js`, a bib on a chest, a hat on a head); each later shot's spec rides
+  it again.
 - A block woman, a look per character, a look picker.
 - Removing the old motion engine (`src/motion3`, `src/motion-v4`, `bin/agent/v4`, `mcp/motionbricks`): it stays and
   comes back with `COZYCLAY_MOTION_ENGINE=old`.
