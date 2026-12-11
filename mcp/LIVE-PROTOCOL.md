@@ -84,7 +84,10 @@ other transport uses (below). `timeoutMs` overrides that command's editor
 timeout and is capped at 300 s. `tool` runs one registry tool — the same tool an
 MCP client would call, with the same argument validation and the same
 per-workspace exclusion — and is available only from an owner that has a tool
-registry. `status` reports the hub itself:
+registry. A controller that dialed a lane (`/live/<slug>`, below) reaches only
+that lane's editors: `status` lists them alone, and a `tool` frame without
+`workspaceHandle` goes to the lane's one editor (`NO_EDITOR` when it has none,
+`AMBIGUOUS_WORKSPACE` when it has several). `status` reports the hub itself:
 
     { "server": { "port", "owner", "pid" },
       "editors": [ { "handle", "workspaceId", "meta", "connectedAt", "lastSeenMs", "inFlight" } ] }
@@ -197,3 +200,22 @@ no Origin header and remain part of the trusted-local MCP boundary.
 - Any bounded MCP read reports `total`, `returned`, `truncated`, and a
   `revision`. Omitted entries must be reachable by an explicit selector or
   cursor; `describe_scene` uses `character_cursor` and `object_cursor`.
+
+## Lanes and several MCP sessions on one port
+
+A socket may dial `/live/<slug>` instead of `/live` (`slug`: letters, digits,
+`-` and `_`, up to 64). An editor tab joins the lane named by `?lane=<slug>` in
+the Studio URL; a tab without it is on no lane, and a controller without a lane
+sees every editor.
+
+Only one process owns the hub of a port. An MCP server started on a port another
+session already owns (another CLI's MCP server, or the Studio) does not host a
+second hub: it reads the endpoint file and becomes a controller on the lane
+named by `COZYCLAY_LIVE_LANE` (none: every tab). Each live tool, and
+`live_status`, is then sent as a `tool` frame to the owner, which runs it
+against the lane's editor; while the lane has no editor the session runs the
+tool itself, memory-only, and never shares the owner's in-memory scene. So
+several CLIs share one port, each on its own project:
+
+    Studio: http://127.0.0.1:5180/app/?lane=speed-pari
+    CLI:    COZYCLAY_LIVE_LANE=speed-pari  (the MCP server's environment)

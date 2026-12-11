@@ -80,6 +80,6 @@ On `UNCERTAIN_APPLY`, inspect before retrying — do not repeat the edit blindly
 | `live status` → `"editors":[]` / `NO_EDITOR` | Open or reload the studio URL; match `COZYCLAY_LIVE_PORT` |
 | Blank page / WebGL error | Use Chromium; turn hardware acceleration on |
 | Tab frozen | Reload; project autosaves in the browser |
-| MCP edits do nothing in the viewport | One hub per port — see the `cozyclay-mcp` skill |
+| MCP edits do nothing in the viewport | The tab is not on this session's lane (`?lane=<slug>` / `COZYCLAY_LIVE_LANE`) — see the `cozyclay-mcp` skill |
 
 Privacy: official npm package sends anonymous usage counts, never project content. Opt out: `cclay telemetry off`, or `COZYCLAY_TELEMETRY=0` / `DO_NOT_TRACK=1`. Details: https://cozyclay.org/privacy/ and `docs/privacy.md`.

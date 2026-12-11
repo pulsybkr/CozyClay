@@ -105,9 +105,13 @@ forward to it and reads report its real state — the screen you are looking at 
 truth. Without one, headless-capable tools keep their in-memory behaviour while `capture_frame`
 returns an explicit connected-editor error, and so do `import_mesh`, `studio_commands` and
 `studio_run` (an `isError` result). `apply_batch` returns a readable ordinary response
-explaining that an editor is required. In `--http` mode each session
-child attempts to bind the live port, so one session owns the editor and the others
-intentionally run memory-only.
+explaining that an editor is required. Only one session owns the
+hub of a port (in `--http` mode each session child tries to bind it). A later session on the same
+port, another CLI's MCP server for instance, drives the owner's hub as a controller: its live tools
+reach the editor tab of its lane (`COZYCLAY_LIVE_LANE=<slug>` in its environment, `?lane=<slug>` in
+the Studio URL; no lane reaches every tab), and while that lane has no tab it runs memory-only
+without sharing the owner's scene. See "Lanes and several MCP sessions on one port" in
+[`LIVE-PROTOCOL.md`](LIVE-PROTOCOL.md).
 
 The wire protocol — one WebSocket, sixteen commands, editor-side rules — is specified in
 [`LIVE-PROTOCOL.md`](LIVE-PROTOCOL.md).

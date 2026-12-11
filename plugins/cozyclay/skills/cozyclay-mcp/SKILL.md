@@ -42,14 +42,14 @@ One tool catalog, two modes:
 
 Default live hub: `ws://127.0.0.1:5184/live`. Override with `COZYCLAY_LIVE_PORT` or `--live-port`. The Studio must use the **same** port so its tab connects.
 
-### One hub per port (critical)
+### One hub per port, several CLIs on it (lanes)
 
-`cozyclay` (the studio) and `cozyclay mcp` each try to **host** the live hub on 5184. The second binder silently loses the port:
+Only one process **hosts** the live hub of a port: whichever of `cozyclay` (the studio) or a `cozyclay mcp` binds it first.
 
-- MCP second → memory-only; editor does not move.
-- Studio second → Agent panel has no hub.
+- **MCP second** → it does not host a second hub: it drives the owner's hub as a **controller** (through the endpoint file) and its live tools reach the editor tab of its **lane**. Set the lane in that MCP server's environment, `COZYCLAY_LIVE_LANE=<slug>`, and open the Studio tab with `?lane=<slug>` (`http://127.0.0.1:5180/app/?lane=<slug>`). No lane = every tab (with several tabs, pass `workspace_handle`). While its lane has no tab the session stays memory-only, its scene its own; `live_status` says which.
+- **Studio second** → Agent panel has no hub: start the studio first, or give it another `COZYCLAY_LIVE_PORT`.
 
-To run both, give each a different `COZYCLAY_LIVE_PORT`. To drive an already-running studio from a shell **without** hosting a hub, use `cclay live` (controller role over the hub’s endpoint file).
+So Claude Code, Codex and agy can share port 5184, each on its own project: one lane per project (the episode slug is a good lane). To drive a studio from a shell without an MCP client, use `cclay live` (the same controller role).
 
 ## Tool map (what to call)
 
@@ -72,7 +72,7 @@ Coordinates: metres (`x` right, `z` toward default camera, `y` up). Yaw degrees.
 ## Working pattern
 
 1. Ensure studio is up (`npx -y cozyclay --no-star`) and a Chromium tab is on `/app/`, **or** accept memory-only for planning tools.
-2. Confirm hub ownership (do not start a second hub on the same port).
+2. Check `live_status`: it names the tabs this session reaches (its lane, through another session's hub when the port is taken).
 3. `live_status` → if you need viewport edits, wait until an editor is listed.
 4. `describe_scene` / `describe_shot` before mutating.
 5. One coherent change (place cast, then frame, then capture). Prefer `frame_shot` over inventing camera coordinates.
@@ -95,7 +95,7 @@ npx -y cozyclay live capture --framing --out /tmp/shot.png
 
 | Symptom | Fix |
 | --- | --- |
-| Tools exist but viewport never moves | Another process owns 5184; set distinct `COZYCLAY_LIVE_PORT` or stop the other host |
+| Tools exist but viewport never moves | Another session owns the port and no tab is on this session's lane: open the Studio with `?lane=<slug>` matching `COZYCLAY_LIVE_LANE` (or unset the lane) |
 | `capture_frame` / `studio_run` errors about no editor | Open/reload studio URL on the matching live port |
 | `TARGET_NOT_READY` | Target is a capsule figure; add a rig character for motion/pose |
 | Project open/save rejected | Path must be a direct child `.cclayproject` under the project root; no symlink escapes |
