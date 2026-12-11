@@ -27,8 +27,13 @@ export function wallBoxes(scene) {
 	});
 }
 
-/** Size in metres of one scene object: a primitive's scale; anything else (a model, a sculpt) is read as 1 m times its scale. */
+/** Size in metres of one scene object: a primitive's scale; an imported model its measured footprint and height (an
+ *  18 cm headset is no 1.2 m object: an insert on it is a close-up); anything else (a sculpt) 1 m times its scale. */
 function dims(o) {
+	const fp = o.footprint, h = num(o.height, 0);
+	if (!PRIMITIVES.has(o.renderer) && h > 0 && num(fp?.width, 0) > 0 && num(fp?.depth, 0) > 0) {
+		return { x: fp.width * num(o.scaleX, 1), y: h * num(o.scaleY, 1), z: fp.depth * num(o.scaleZ, 1) };
+	}
 	const own = PRIMITIVES.has(o.renderer) ? 1 : 1.2;
 	return { x: num(o.scaleX, 1) * own, y: num(o.scaleY, 1) * own, z: num(o.scaleZ, 1) * own };
 }
