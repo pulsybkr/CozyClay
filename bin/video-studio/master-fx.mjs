@@ -1,6 +1,7 @@
 // What the master does to each segment (cuts, reverse, looks, grades, fx, the edges of the transitions) and to the whole
 // picture (the film finish). The effect filters themselves are in fx-filters.mjs, the colour looks in fx-grades.mjs.
 // Every segment keeps its exact frame count, so the voice stays on its words whatever the effects do.
+import { join } from "node:path";
 import { effectFilters } from "./fx-filters.mjs";
 import { compileFinish, FINISH_DEFAULT, FX_TYPES } from "./fx-spec.mjs";
 import { baseGradeFilter, GRADE_LOOKS } from "./fx-grades.mjs";
@@ -42,6 +43,12 @@ function segmentItems(seg, timeline, fps) {
 	}
 	return { items, grades, D };
 }
+
+// The segments go to MPEG-TS, not MP4: ffmpeg 7 (Modal's Debian image) starts each MP4 of the concat list one frame early
+// (its B-frame edit list), so the join drops a frame at every cut and each later shot comes early (dd8f2: 21 frames lost,
+// the S18 insert 0,67 s early). TS timestamps are plain: every shot starts on its timeline frame, with ffmpeg 6 or 7.
+export const segmentFile = (dir, seg) => join(dir, `${seg.id}.ts`);
+export const concatListText = (files) => `${files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n")}\n`;
 
 export function buildSegmentFilters(seg, timeline, { width, height, fps }) {
 	const vf = [

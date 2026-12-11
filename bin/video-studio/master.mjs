@@ -6,7 +6,7 @@ import { makeSlugTmpDir, writeJsonAtomic } from "./episode-io.mjs";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { fingerprintsMatch, stemFingerprints } from "./mix-fingerprint.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
-import { buildSegmentFilters, finishOf, joinPass } from "./master-fx.mjs";
+import { buildSegmentFilters, concatListText, finishOf, joinPass, segmentFile } from "./master-fx.mjs";
 import { BT709_ENCODE_ARGS } from "./bt709.mjs";
 import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames } from "./overlay-composite.mjs";
 import { shotLifts } from "./exposure-lift.mjs";
@@ -168,7 +168,7 @@ export function masterEpisode({
 			const clipPath = join(paths.clipsDir, `${seg.shot}.mp4`);
 			const lift = isGraphicSegment(seg) ? null : lifts.get(seg.shot);
 			const vf = [lift, buildSegmentFilters(seg, timeline, { width, height, fps })].filter(Boolean).join(",");
-			const outSeg = join(scratch, `${seg.id}.mp4`);
+			const outSeg = segmentFile(scratch, seg);
 			execFileSync("ffmpeg", [
 				"-y", "-v", "error", ...(isGraphicSegment(seg) ? graphicSegmentInput(seg, { width, height, fps }) : ["-i", clipPath]),
 				"-vf", vf,
@@ -180,7 +180,7 @@ export function masterEpisode({
 		phase("segments (effets, étalonnage, encodage)", lap());
 
 		const concatList = join(scratch, "concat.txt");
-		writeFileSync(concatList, `${segFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n")}\n`, "utf8");
+		writeFileSync(concatList, concatListText(segFiles), "utf8");
 		const videoEdit = join(scratch, "video_edit.mp4");
 		const pass = joinPass(timeline, { width, height, fps, durationSec: timeline.durationSec, subtitlesFile: subtitlesBurned ? paths.subtitlesFile : null, overlays: overlayFrames });
 		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList, ...pass.input, ...pass.output, videoEdit], { stdio: "pipe", timeout: execTimeoutMs(600_000) });
