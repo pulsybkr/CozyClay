@@ -61,6 +61,10 @@
 //                      keyed before a walk or run begins moves through it as the gait moves a free hand: fully where
 //                      a free hand hangs and swings, not at all from 0.15 m off that (times the body's scale), with a
 //                      prop in that hand or an elbow target on that arm
+//                      "rest": the hand hangs by the body, the elbow a little bent (wrist at [0.22, -0.13, 0.02] in the
+//                      body frame, right: x negated, times the body's scale); a hand no key has given a target hangs so.
+//                      A target stays until a later key: a gesture held still with nothing in the hand reads as stiff,
+//                      so key "rest" once it has read (the arm row tells one held over 1 s)
 //                    | {prop:id} | {prop:id, face:true, y, w} | {meet:id} | {chest:id} | {world:[x,y,z]}
 //                    | {joint:name, at?:[x,y,z], of?:characterId}   a place on the own body (of: on that character's
 //                      body) that follows that joint; at = offset in the joint's own frame (the body frame at rest).
@@ -110,6 +114,9 @@
 //                                      height and turn, the hand on its place on it); with no hand on it the prop stays
 //                                      where it is; roll:true = it keeps the hand's velocity, drops to
 //                                      the floor under it and rolls on until one of its own keys starts
+//     a hand a release or a place leaves holding nothing goes back to "rest" from 6 frames after the let-go, over 14,
+//     unless a pose keyed that hand after the take (it stays as keyed), a key of that hand starts before that ends or
+//     its elbow has a target
 //     pose {footL|footR: target, over, ease}   takes one foot off the floor: it leaves the body layer and goes to the
 //       target along an arc about its hip; "plant" gives it back to the body layer (blend it into a step or a stance).
 //       foot target: [x,y,z] | {at:[x,y,z], pitch:deg} | {world:[x,y,z], pitch:deg} | {joint, at?, of?, pitch:deg}

@@ -27,10 +27,13 @@ const FLOW_WAS = `    before it in that field ends, the field is at the earlier 
     to "rest" and the blends of carry and place start from a stop and stop on their targets, a blend from "rest"
     starts at rest, and a hold's blend of a hand to its place stops on it.`;
 
+// the lines lot V5 added (stiff arms): where "rest" hangs, the way back after a let-go (engine.js) and the arm row (prompt.mjs ARM_ROW)
+const ARMS = text => text.replace(/\n +"rest": the hand hangs by the body[^]*?\(the arm row tells one held over 1 s\)/, "").replace(/\n +a hand a release or a place leaves holding nothing[^]*?its elbow has a target/, "").replace(/\n- arm held out \(advice only\)[^\n]*/, "");
+
 /** The text of systemPrompt(variant, off, ...) as the manual of before had it. */
 export function manualBefore(text, variant = "base", off = []) {
 	const part = name => manualPart(name, variant, off), [line, rows] = part("line").split("\nIts rows (THE NUMBERS):");
-	let t = text.replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
+	let t = ARMS(text).replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
 		.replace(" mass: its kilograms (detail on use).", () => ` ${part("mass")}`).replace(ON_USE, "").replace(/(\n- jump between two frames: [^\n]*)/, (_, jump) => `${jump}${rows}`);
 	if (part("tilt")) t = t.replace(/\nIn pose: tilt: \[pitch, roll\][^\n]*\(detail on use\)\./, () => `\n${part("tilt")}`);
 	if (part("body")) t = t.replace(/ A character's scale is the size of its body, from [^\n]*?\(detail on use\)\./, () => ` ${part("body")}`);

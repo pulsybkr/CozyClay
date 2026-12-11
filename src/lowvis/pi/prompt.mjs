@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { INDEX, REST, TIPS } from "../rig17.js";
 import { EASE } from "../engine-simple/math.js";
 import { elementByPath } from "../../studio-elements.js";
-import { BALANCE } from "./balance.mjs"; import { switchedOn } from "../engine-simple/balance.js";
+import { BALANCE } from "./balance.mjs"; import { switchedOn } from "../engine-simple/balance.js"; import { ARM } from "./arm-rows.mjs";
 import { bodyParts } from "../engine-simple/body-parts.js";
 import { lookBody } from "../studio/figure.js";
 import { CLIP_FPS } from "../clip.js";
@@ -107,6 +107,7 @@ const HOLLOW = ` hollow: true marks a prop that things may be inside: it is left
 const KINDS = ` A prop the Studio lists with kind is a Studio object that has no box of its own (an effect, a light, a group of objects; kind says which): a ${POINT} m box centred on its place, hollow. A motion moves it as any prop (a hand holds it, ride puts it on a joint or a prop, keys move it) and the Studio object goes with the box's centre on every frame, keeping its kind and its own turn against the box. Every prop you add is a plain box, ball or line.`;
 const BAL = `\n- at rest: centre of mass outside its supports: on the frames where a body is at rest, how far its centre of mass, dropped to the floor, lies outside the area its supports span, told when over ${Math.round(BALANCE.outside * 1000)} mm times its scale. The first answer with such a line says what counts as rest and as a support.`;
 const JUMPS = `\n- jump between two frames: a body's Hips joint or a moving prop, within a frame of a key (its frame or the frame its over ends), steps far from its steps before and after (a stop of one frame inside a move, a hop): told over ${JUMP * 100} cm (times the body's scale), not for a key of its own with over 0 or 1. A ride's way to its at: its own row, over ${JUMP * 100} cm or ${RIDE_TURN} deg a frame on the carrier.`;
+const ARM_ROW = `\n- arm held out (advice only): an arm whose wrist stays still more than ${ARM.out} deg out from hanging, with nothing in the hand and a body-frame point as its target, for ${ARM.seconds} s or more; end the gesture with "rest" once it has read, unless the shot asks for the arm up.`;
 const LINE = `\n- lines: per span between two fastened points of a line, taut (how much further apart they are than the line between them) or slack (its sag); a fastening that moved its point over 0.05 m in one frame; a point fastened under the floor; the line inside a prop.`;
 const PACE = `\n- travel: for every stretch of walk, run or push, the distance, the speed and the steps per minute it came out as.`;
 const AIR = `\n- air: for every launch, the frames in the air, how high the hips rose, their speed as they left and came down and where, the push before it, from the hips' lowest point in the 0.6 s before (a human's in captured jumps: about ${Math.round(PUSH)} m/s2), and the most their upward speed changes in one frame over that push and over the give after it, where over ${AIR_M.most} m/s (a human's: up to ${AIR_M.most}); the same but the push for every other stretch with both feet over ${AIR_M.off} m off the floor and every prop's box where the hips rise over ${AIR_M.rise} m and that speed changes by over ${AIR_M.jolt} m/s in one frame as they leave or come down (these three times the body's scale).`;
@@ -170,7 +171,7 @@ THE TOOL
 motion({ scene, spec }). A later call may send only what changed: the tool keeps the last scene and spec; a scene before any spec is placed, not compiled.${f.edit ? EDIT : ""}${ON_USE} After every change you get the overview sheet (up to 8 frames at your action boundaries, three-quarter view, the whole scene in frame) and the frames around each spike of a check. look: { frames: [...], view: "three" | "side" | "front" | "top", focus: "<id>" | { joint, of: "<characterId>" }, props: "outline" } adds a sheet of other frames, another view, a close framing on one character, prop or joint (joints as for a hand target), or every prop drawn as its edges alone (a body inside or behind it shows), in the same call or alone. Only the images of your latest call stay visible to you; the text of every call stays.
 
 THE NUMBERS
-${f.words ? NUMBERS[f.text].replace(GATE, FIELDS_GATE) : NUMBERS[f.text]}${JUMPS}${f.reach ? REACH : ""}${f.inside ? INSIDE : ""}${f.tops ? GAPS : ""}${f.pace ? PACE + AIR : ""}${f.balance ? BAL : ""}
+${f.words ? NUMBERS[f.text].replace(GATE, FIELDS_GATE) : NUMBERS[f.text]}${JUMPS}${f.reach ? REACH : ""}${f.inside ? INSIDE : ""}${f.tops ? GAPS : ""}${f.pace ? PACE + AIR : ""}${f.balance ? BAL : ""}${ARM_ROW}
 
 HOW TO WORK
 ${f.words ? `${WORK[f.text].replace("in the Missing line", "in missing")}\n${REPORT}` : `${WORK[f.text]}\n3. Then report in 2 or 3 sentences in the user's language, and end with one line:\nMissing: <what the engine could not express, or none>`}`; };

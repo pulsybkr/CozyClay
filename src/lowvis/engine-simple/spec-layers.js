@@ -12,7 +12,7 @@ import { lineHold } from "./line.js";
 import { terrainOf } from "./terrain.js";
 import { FOOTED, levelAt, levelNow, seatAhead, standOnTops } from "./step-up.js";
 import { LINES } from "./line-point.js";
-import { joinKeys } from "./flow.js"; import { POINTS } from "./touch.js";
+import { joinKeys } from "./flow.js"; import { POINTS } from "./touch.js"; import { restAfterLetGo } from "./arm-rest.js";
 
 export { partBoxes, resolveParts } from "./parts.js";
 export { lowerOf, shiftOf } from "./air.js";
@@ -210,6 +210,7 @@ export function buildUpper(id, acts, props, s = 1) {
 			if (o.look !== undefined || o.nod) keys.look.push({ ...k, to: o.look ?? keys.look.at(-1)?.to ?? "fwd", nod: o.nod });
 		} else throw new Error(`engine-simple: unknown verb "${verb}"`);
 	}
+	restAfterLetGo(acts, keys, prop => !!props[LINES]?.get(prop)); // arm-rest.js: a hand a release or a place leaves empty goes back to rest
 	for (const list of Object.values(keys)) list.sort((a, b) => a.f - b.f || (a.auto ? 0 : 1) - (b.auto ? 0 : 1)); // a key the engine adds comes before the spec's own at the same frame
 	const joined = joinKeys(keys, acts.filter(a => a[1] !== "pose").map(a => a[0])); // flow.js: short gaps between keys of a field closed, never across another action
 	return { keys, events, ...(lineEvents.length ? { lineEvents } : {}), ...(joined.length ? { joined } : {}) };
