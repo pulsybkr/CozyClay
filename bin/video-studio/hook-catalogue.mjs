@@ -3,7 +3,7 @@
 
 /** The opening hooks an episode can choose from: id -> what the first 2 s show. */
 export const HOOKS = Object.freeze({
-	"close-impact": "a close-up on a face with an impact or crash_zoom on the first word",
+	"close-impact": "a close-up on a face with an impact or a crash zoom fx on the first word",
 	"mystery-object": "an insert on the key object of the story, the question before its answer",
 	"wide-action": "a wide shot in full action: the place and the stakes at once",
 	"pull-back": "a reveal pulling back from a detail to the whole situation: move pull from a close-up or an insert",
