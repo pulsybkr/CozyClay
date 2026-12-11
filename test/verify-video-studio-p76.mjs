@@ -5,6 +5,7 @@
 // the line prepass (the MeshNormalMaterial draw) is the only source of edges, so a plate absent from it makes no edge.
 // The figure re-draws its face whenever its world matrices update, as vroid-skin.jsx does: the plate must stay out even so.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import * as THREE from "three";
 
@@ -78,10 +79,14 @@ assert.equal(prepass.shown.includes("Face_blush"), false, "a visible expression 
 assert.ok(seen[0].shown.includes("Face_blush"), "the colour draw still shows the plate");
 assert.equal(blush.visible, true, "the plate is shown again after the frame");
 
-// Options: off by default (no define, so the default frame pass is the shader drawn before they existed).
-for (const name of ["toon", "toonVideo"]) assert.deepEqual(finishDefines(FINISH_LOOKS[name]), {}, `${name}: no option on`);
+// The owner's pick (2026-12-11): the coloured line is on by default; the classic looks are the shader drawn before the
+// options existed (no define), kept for an episode that asks for line "classic" (bin/video-studio/finish-look.mjs).
+for (const name of ["toon", "toonVideo"]) assert.deepEqual(finishDefines(FINISH_LOOKS[name]), { LINE_TINT: "" }, `${name}: the coloured line only`);
+for (const name of ["toonClassic", "toonClassicVideo"]) assert.deepEqual(finishDefines(FINISH_LOOKS[name]), {}, `${name}: no option on`);
+assert.deepEqual([FINISH_LOOKS.toonVideo.occlusion, FINISH_LOOKS.toonClassic.occlusion, FINISH_LOOKS.toonClassicVideo.occlusion], [true, false, true]);
 let frame = seen.at(-1);
-assert.deepEqual(frame.defines, {}, "the default frame pass compiles with no option define");
+assert.deepEqual(frame.defines, { LINE_TINT: "" }, "the default frame pass compiles the coloured line in");
+assert.deepEqual(draw(FINISH_LOOKS.toonClassic).at(-1).defines, {}, "the classic frame pass compiles no option define");
 const options = { ...FINISH_LOOKS.toon, rim: 0.8, contact: 1, line: { ...FINISH_LOOKS.toon.line, tint: 1, outer: 2.5, wobble: 0.8, breakup: 0.6 } };
 assert.deepEqual(Object.keys(finishDefines(options)).sort(), ["FINISH_CONTACT", "FINISH_RIM", "LINE_BREAKUP", "LINE_OUTER", "LINE_TINT", "LINE_WOBBLE"]);
 seen = draw(options);
@@ -90,21 +95,35 @@ assert.deepEqual(Object.keys(frame.defines).sort(), ["FINISH_CONTACT", "FINISH_R
 assert.equal(frame.uniforms.outerWidth.value, 2.5);
 assert.ok(Math.abs(frame.uniforms.wobble.value - 0.8 * (1920 / 1080)) < 1e-9, "the wobble follows the frame's height, as the line width does");
 assert.equal(frame.uniforms.lineTint.value, 1);
-seen = draw(FINISH_LOOKS.toon);
-assert.deepEqual(seen.at(-1).defines, {}, "back to the default look: the options' code is out again");
+seen = draw(FINISH_LOOKS.toonClassic);
+assert.deepEqual(seen.at(-1).defines, {}, "back to the classic look: the options' code is out again");
 
-// Three tones: a surface option, off by default (the default materials' defines are unchanged).
+// Three tones: a surface option, on by default since 2026-12-11; the classic look keeps two steps.
 const prop = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
 const set = new THREE.Scene();
 set.add(prop);
-applySurfaceLook(set, FINISH_LOOKS.toon.surface);
-assert.equal("COZY_BANDS3" in prop.material.defines, false, "two steps by default");
+applySurfaceLook(set, FINISH_LOOKS.toonClassic.surface);
+assert.equal("COZY_BANDS3" in prop.material.defines, false, "two steps in the classic look");
 const twoSteps = prop.material.userData.cozySurface;
-applySurfaceLook(set, { bands: { ...FINISH_LOOKS.toon.surface.bands, steps: undefined } });
+applySurfaceLook(set, { bands: { ...FINISH_LOOKS.toonClassic.surface.bands, steps: undefined } });
 assert.equal(prop.material.userData.cozySurface, twoSteps, "the steps key at its default changes no material");
-applySurfaceLook(set, { bands: { ...FINISH_LOOKS.toon.surface.bands, steps: 3 } });
-assert.equal(prop.material.defines.COZY_BANDS3, "", "steps 3 compiles the middle step in");
+applySurfaceLook(set, FINISH_LOOKS.toon.surface);
+assert.equal(prop.material.defines.COZY_BANDS3, "", "the default look's three steps compile the middle step in");
 assert.ok(THREE.ShaderChunk.lights_physical_pars_fragment.includes("#ifdef COZY_BANDS3"), "the chunk patch carries the middle step");
 
+// The video renders ask for a look by name (finish-look.mjs): the episode or the tool picks the line, and a change of
+// line draws stills and clips again (their cache hashes carry it).
+const { finishLookExpr, finishLookName, resolveLine } = await import("../bin/video-studio/finish-look.mjs");
+assert.deepEqual([resolveLine(null, {}, {}), resolveLine(null, { line: "classic" }, {}), resolveLine("color", { line: "classic" }, {}), resolveLine(null, {}, { COZYCLAY_VIDEO_LINE: "classic" }), resolveLine("pink", {}, {})], ["color", "classic", "color", "classic", "color"]);
+for (const occlusion of [false, true]) for (const line of ["color", "classic"]) assert.ok(FINISH_LOOKS[finishLookName({ occlusion, line })], `${line}${occlusion ? " + occlusion" : ""} names a look`);
+assert.equal(finishLookExpr({ line: "classic" }), 'window.__cozyFinish?.("toonClassic")');
+const { clipHash } = await import("../bin/video-studio/render-clips.mjs");
+const { stillTarget } = await import("../bin/video-studio/stills.mjs");
+const sceneStub = { objects: [], stage: {} }, row = { cameraKeys: [], startF: 0, endF: 24 }, out = { width: 64, height: 64 };
+assert.notEqual(clipHash(sceneStub, row, out, 24, false), clipHash(sceneStub, row, out, 24, false, undefined, false, "classic"), "a clip in another line style renders again");
+assert.notEqual(stillTarget({ scene: sceneStub, shotRow: row, output: out }).hash, stillTarget({ scene: sceneStub, shotRow: row, output: out, line: "classic" }).hash, "a still in another line style draws again");
+const sources = ["stills", "render-clips", "modal-gpu-daemon", "render-job"].map((name) => readFileSync(new URL(`../bin/video-studio/${name}.mjs`, import.meta.url), "utf8"));
+assert.ok(sources.every((text) => text.includes("finishLookExpr(") && !text.includes('__cozyFinish?.("toonVideo")')), "every renderer puts the look finish-look.mjs names");
+
 finish.dispose();
-console.log("PASS verify-video-studio-p76 (expression plates draw no line; line, light and three-tone options off by default)");
+console.log("PASS verify-video-studio-p76 (expression plates draw no line; coloured line and three tones by default, classic look kept, other options off)");

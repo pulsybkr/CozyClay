@@ -7,6 +7,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeSlugTmpDir } from "./episode-io.mjs";
+import { finishLookExpr } from "./finish-look.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { renderClipTasks } from "./clip-frames.mjs";
 
@@ -26,7 +27,7 @@ try {
 	} else {
 		if (job.requireGpu && SOFTWARE.test(webgl)) throw new Error(`software WebGL renderer (${webgl}): no GPU in this container`);
 		await studio.openProject(readFileSync(job.project, "utf8"));
-		if (job.occlusion === true) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
+		await studio.evaluate(finishLookExpr({ occlusion: job.occlusion === true, line: job.line ?? "color" }));
 		const tasks = job.tasks.map((task) => ({ ...task, outMp4: join(job.outDir, `${task.id}.mp4`) }));
 		const started = Date.now();
 		await renderClipTasks(studio, tasks, { fps: job.fps, captureOut: job.captureOut ?? null, scratch });

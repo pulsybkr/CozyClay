@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { renderClipTasks, shotFraming } from "./clip-frames.mjs";
 import { makeSlugTmpDir } from "./episode-io.mjs";
+import { finishLookExpr } from "./finish-look.mjs";
 
 const RENDERER_EXPR = `(() => { const gl = document.createElement("canvas").getContext("webgl2"); if (!gl) return "no webgl2";
 	const info = gl.getExtension("WEBGL_debug_renderer_info"); return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); })()`;
@@ -17,7 +18,7 @@ let studio = null;
 let webgl = "";
 let activeProjectKey = null;
 let activeSceneId = null;
-let activeOcclusion = false;
+let activeLook = null; // the finish look expression the open project was put under (finish-look.mjs)
 
 async function ensureStudio() {
 	if (studio) return studio;
@@ -26,15 +27,15 @@ async function ensureStudio() {
 	return studio;
 }
 
-async function ensureProject({ slug, projectHash, projectPath, occlusion = false }) {
-	const key = `${slug || "_"}:${projectHash || projectPath}`;
-	const warmProject = activeProjectKey === key && activeOcclusion === Boolean(occlusion);
+async function ensureProject({ slug, projectHash, projectPath, occlusion = false, line = "color" }) {
+	const key = `${slug || "_"}:${projectHash || projectPath}`, look = finishLookExpr({ occlusion, line });
+	const warmProject = activeProjectKey === key && activeLook === look;
 	if (!warmProject) {
 		await studio.openProject(readFileSync(projectPath, "utf8"));
-		if (occlusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
+		await studio.evaluate(look);
 		activeProjectKey = key;
 		activeSceneId = null;
-		activeOcclusion = Boolean(occlusion);
+		activeLook = look;
 	}
 	return warmProject;
 }
@@ -49,7 +50,7 @@ async function handle(req) {
 		return { ok: false, error: `software WebGL renderer (${webgl}): no hardware GPU in container` };
 	}
 	if (req.cmd === "render_share") {
-		const warmProject = await ensureProject({ slug: req.slug, projectHash: req.projectHash, projectPath: req.project, occlusion: req.occlusion });
+		const warmProject = await ensureProject({ slug: req.slug, projectHash: req.projectHash, projectPath: req.project, occlusion: req.occlusion, line: req.line ?? "color" });
 		mkdirSync(req.outDir, { recursive: true });
 		const scratch = makeSlugTmpDir(req.slug || "_modal", "job-");
 		try {
@@ -64,7 +65,7 @@ async function handle(req) {
 		}
 	}
 	if (req.cmd === "stills") {
-		const warmProject = await ensureProject({ slug: req.slug, projectHash: req.projectHash, projectPath: req.project, occlusion: req.occlusion });
+		const warmProject = await ensureProject({ slug: req.slug, projectHash: req.projectHash, projectPath: req.project, occlusion: req.occlusion, line: req.line ?? "color" });
 		mkdirSync(req.outDir, { recursive: true });
 		const started = Date.now();
 		for (const task of req.tasks) {

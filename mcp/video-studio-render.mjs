@@ -66,15 +66,15 @@ export function videoRenderTools({ tool, text, render = renderEpisodeClips, mast
 					scale: z.number().min(0.25).max(1).optional().describe("Resolution scale vs full aspect (default 1.0)"),
 					force: z.boolean().optional(),
 					mock: z.boolean().optional(),
-					occlusion: z.boolean().optional().describe("Opt-in contact occlusion (toonVideo look, default false)"),
+					occlusion: z.boolean().optional().describe("Opt-in contact occlusion (toonVideo look, default false)"), line: z.enum(["color", "classic"]).optional().describe("Line style: color (default: ink a dark shade of each surface, three light steps) or classic (black ink, two steps); else episode.line"),
 					renderMode: z.enum(["modal", "modal-strict", "local"]).optional().describe("modal (default: deployed Modal app cozyclay, fails clearly on error without silent local fallback), modal-strict (same), or local"),
 					studioUrl: z.string().url().optional(),
 					rootDir: z.string().optional(),
 					wait: WAIT,
 				},
 			},
-			async ({ slug, shots, scale, force, mock, occlusion, renderMode, studioUrl, rootDir, wait }, extra) => {
-				const work = ({ signal, onProgress }) => render({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true, occlusion: occlusion ?? null, renderMode: renderMode ?? null, studioUrl: studioUrl ?? null, signal, onProgress });
+			async ({ slug, shots, scale, force, mock, occlusion, line, renderMode, studioUrl, rootDir, wait }, extra) => {
+				const work = ({ signal, onProgress }) => render({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null, renderMode: renderMode ?? null, studioUrl: studioUrl ?? null, signal, onProgress });
 				if (wait !== true) return launchJob({ kind: "video_render_clips", slug, rootDir, text, run: work });
 				const bridge = progressBridge(extra);
 				try {

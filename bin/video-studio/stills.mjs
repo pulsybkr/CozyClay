@@ -15,6 +15,7 @@ import { shotFraming } from "./clip-frames.mjs";
 import { actionMoment } from "./action-view.mjs";
 import { remoteRender } from "./render-remote.mjs";
 import { renderStillsOnModal } from "./modal-client.mjs";
+import { finishLookExpr, resolveLine } from "./finish-look.mjs";
 
 const STILL_SAMPLE = 0.35; // the default: a third of the way in, or the contact of the shot's action when it is measured
 
@@ -50,15 +51,15 @@ export function stillOutput(aspect, scale = 0.5) {
  * With the default sample, a shot whose action has a measurable contact (the hand on its object: action-view.mjs) is
  * drawn at that contact, so the check judges the action done rather than the approach.
  */
-export function stillTarget({ scene, shotRow, shot = null, output, sample = STILL_SAMPLE, mock = false, occlusion = false }) {
+export function stillTarget({ scene, shotRow, shot = null, output, sample = STILL_SAMPLE, mock = false, occlusion = false, line = "color" }) {
 	const startF = shotRow?.startFrame ?? 0;
 	const endF = shotRow?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
 	const moment = sample === STILL_SAMPLE && shot && shotRow ? actionMoment(scene, shot, shotRow) : null;
 	const frame = moment ?? Math.round(startF + (endF - startF) * sample);
-	return { frame, hash: shotHash(scene, shotRow, output, frame, mock, occlusion) };
+	return { frame, hash: shotHash(scene, shotRow, output, frame, mock, occlusion, line) };
 }
 
-function shotHash(scene, shotRow, output, frame, mock, occlusion = false) {
+function shotHash(scene, shotRow, output, frame, mock, occlusion = false, line = "color") {
 	return createHash("sha256").update(JSON.stringify({
 		objects: scene.objects ?? [],
 		stage: scene.stage ?? {},
@@ -67,6 +68,7 @@ function shotHash(scene, shotRow, output, frame, mock, occlusion = false) {
 		output,
 		mock,
 		...(occlusion ? { occlusion: true } : {}),
+		line, // finish-look.mjs: a new line style draws the still again
 	})).digest("hex").slice(0, 16);
 }
 
@@ -95,6 +97,7 @@ export async function renderEpisodeStills({
 	force = false,
 	mock = false,
 	occlusion = null,
+	line = null,
 	studioUrl = null,
 	signal = null,
 	onProgress = null,
@@ -103,7 +106,7 @@ export async function renderEpisodeStills({
 	openStudio = openHeadlessStudio,
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
-	const useOcclusion = resolveOcclusion(occlusion, episode);
+	const useOcclusion = resolveOcclusion(occlusion, episode), useLine = resolveLine(line, episode, env);
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
 	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });
@@ -136,7 +139,7 @@ export async function renderEpisodeStills({
 		const scene = sceneBySet.get(shot.set) ?? sceneBySet.get(`set-${shot.set}`) ?? sceneBySet.get(String(shot.set).toLowerCase()) ?? scenes[0];
 		if (!scene) throw new Error(`No CozyClay scene found for set "${shot.set}" (shot ${shot.id}).`);
 		const shotRow = (scene.shotDocument?.shots ?? []).find((s) => s.id === shot.id) ?? null;
-		const { frame, hash } = stillTarget({ scene, shotRow, shot, output, sample: sampleT, mock, occlusion: useOcclusion });
+		const { frame, hash } = stillTarget({ scene, shotRow, shot, output, sample: sampleT, mock, occlusion: useOcclusion, line: useLine });
 		const outPath = join(paths.stillsDir, `${shot.id}.png`);
 		const cached = !force && existsSync(outPath) && manifest.shots?.[shot.id]?.hash === hash;
 		tasks.push({ shot, scene, shotRow, frame, hash, outPath, cached });
@@ -150,17 +153,17 @@ export async function renderEpisodeStills({
 		}
 	} else if (toRender.length && !studioUrl && remoteRender(env)) {
 		const modalTasks = toRender.map((t) => ({ ...t, output }));
-		const remote = await onModal({ slug: paths.slug, projectFile: paths.projectFile, tasks: modalTasks, occlusion: useOcclusion, env, signal });
+		const remote = await onModal({ slug: paths.slug, projectFile: paths.projectFile, tasks: modalTasks, occlusion: useOcclusion, line: useLine, env, signal });
 		const provider = `modal-${env.COZYCLAY_MODAL_GPU || "T4"}`;
 		for (const task of toRender) {
-			manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider, ...(useOcclusion ? { occlusion: true } : {}) };
+			manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider, ...(useOcclusion ? { occlusion: true } : {}), ...(useLine === "classic" ? { line: "classic" } : {}) };
 		}
 		try { onProgress?.({ progress: toRender.length, total: toRender.length, message: `Stills Modal (${toRender.length}/${toRender.length}, ${remote.warm ? "chaud" : "froid"})` }); } catch { /* ignore */ }
 	} else if (toRender.length) {
 		const studio = await openStudio({ studioUrl, signal, slug: paths.slug });
 		try {
 			await studio.openProject(projectRaw);
-			if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
+			await studio.evaluate(finishLookExpr({ occlusion: useOcclusion, line: useLine }));
 			let activeSceneId = null, done = 0;
 			for (const task of toRender) {
 				if (signal?.aborted) break;
@@ -171,7 +174,7 @@ export async function renderEpisodeStills({
 				await studio.scrub(task.frame);
 				const png = await studio.captureFraming(await shotFraming(studio, task.shotRow, task.frame), output);
 				writeFileSync(task.outPath, png);
-				manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "cozyclay-headless", ...(useOcclusion ? { occlusion: true } : {}) };
+				manifest.shots[task.shot.id] = { hash: task.hash, frame: task.frame, width: output.width, height: output.height, provider: "cozyclay-headless", ...(useOcclusion ? { occlusion: true } : {}), ...(useLine === "classic" ? { line: "classic" } : {}) };
 				done += 1;
 				try { onProgress?.({ progress: done, total: toRender.length, message: `Still ${task.shot.id} (${done}/${toRender.length})` }); } catch { /* ignore */ }
 			}

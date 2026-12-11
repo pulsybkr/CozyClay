@@ -43,6 +43,7 @@ export async function renderOnModal({
 	fps,
 	captureOut = null,
 	occlusion = false,
+	line = "color",
 	env = process.env,
 	signal = null,
 	run = spawnModalBridge,
@@ -60,6 +61,7 @@ export async function renderOnModal({
 			fps,
 			captureOut,
 			...(occlusion ? { occlusion: true } : {}),
+			...(line === "classic" ? { line } : {}),
 			tasks: share.map(({ id, sceneId, shotRow, startF, frameCount }) => ({
 				id,
 				sceneId,

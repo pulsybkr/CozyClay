@@ -44,11 +44,11 @@ export function createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }) {
 		fn(
 			"video_render_clips",
 			"Auto-save the live Studio project and render per-shot 3D Toon MP4 clips (out/clips/<shotId>.mp4) with content-hash caching. resolution (final clips only): 1080p, 2k or 4k; left out, the user's choice (COZYCLAY_FINAL_RESOLUTION) or 1080p. The master keeps the clips' resolution.",
-			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, resolution: { type: "string", enum: ["1080p", "2k", "4k"] }, force: { type: "boolean" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" } },
+			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, resolution: { type: "string", enum: ["1080p", "2k", "4k"] }, force: { type: "boolean" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" }, line: { type: "string", enum: ["color", "classic"], description: "Line style: color (default) or classic (black ink, two light steps); else episode.line" } },
 			["slug"],
-			async ({ slug, shots, scale, resolution, force, mock, occlusion }) => {
+			async ({ slug, shots, scale, resolution, force, mock, occlusion, line }) => {
 				await syncFromStudio(slug, mock === true);
-				return renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, resolution: resolution ?? null, force: force === true, mock: mock === true, occlusion: occlusion ?? null });
+				return renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, resolution: resolution ?? null, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null });
 			},
 		),
 

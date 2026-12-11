@@ -26,13 +26,16 @@ const LINE_WIDTH = 0.5;
 const TOON_BASE = {
 	tone: THREE.NeutralToneMapping, exposure: 1.3,
 	// steps: light steps on a lit face (2; 3 adds a middle one, stage-finish-surface.js)
-	surface: { bands: { level: 0.75, fill: 2.2, pool: 0.6, poolAt: 0.5, poolSoft: 0.35, reach: 8, steps: 2 } },
-	// own: how far an object's own line spreads, in kernel widths (1: as wide as a crease). tint, outer, wobble,
-	// wobbleHold, breakup, and rim and contact below: options off at these values (stage-finish-line.js)
-	line: { color: "#0a0a0c", amount: 1, width: LINE_WIDTH, crease: 1, own: 1, tint: 0, outer: 1, wobble: 0, wobbleHold: 3, breakup: 0 },
+	surface: { bands: { level: 0.75, fill: 2.2, pool: 0.6, poolAt: 0.5, poolSoft: 0.35, reach: 8, steps: 3 } },
+	// own: how far an object's own line spreads, in kernel widths (1: as wide as a crease). tint 1: the ink is a dark
+	// shade of the surface's colour (with steps 3, the owner's pick of 2026-12-11); outer, wobble, wobbleHold, breakup,
+	// and rim and contact below: options off at these values (stage-finish-line.js)
+	line: { color: "#0a0a0c", amount: 1, width: LINE_WIDTH, crease: 1, own: 1, tint: 1, outer: 1, wobble: 0, wobbleHold: 3, breakup: 0 },
 	rim: 0, contact: 0,
 	saturation: 1.1,
 };
+
+const CLASSIC = { ...TOON_BASE, surface: { bands: { ...TOON_BASE.surface.bands, steps: 2 } }, line: { ...TOON_BASE.line, tint: 0 } };
 
 // tone: three's curve for the draw; exposure: a multiplier on the stage's own (Neutral lacks the 1/0.6 that three's ACES
 // applies); occlusion false: no soft contact darkening (stage-occlusion.js), a ramp the flat look has no place for.
@@ -40,6 +43,9 @@ export const FINISH_LOOKS = Object.freeze({
 	toon: Object.freeze({ ...TOON_BASE, occlusion: false }),
 	// Video Studio opt-in look (never the editor's default): enables soft contact occlusion under the toon look.
 	toonVideo: Object.freeze({ ...TOON_BASE, occlusion: true }),
+	// The look before 2026-12-11 (black ink, two light steps), kept for a video that asks for it (episode line "classic").
+	toonClassic: Object.freeze({ ...CLASSIC, occlusion: false }),
+	toonClassicVideo: Object.freeze({ ...CLASSIC, occlusion: true }),
 });
 
 

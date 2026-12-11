@@ -139,7 +139,7 @@ export async function callModalBridge(action, spec, { slug = null, env = process
 	}
 }
 
-export async function renderStillsOnModal({ slug, projectFile, tasks, occlusion = false, env = process.env, signal = null, run = spawnModalBridge, version = null } = {}) {
+export async function renderStillsOnModal({ slug, projectFile, tasks, occlusion = false, line = "color", env = process.env, signal = null, run = spawnModalBridge, version = null } = {}) {
 	const expectedVersion = version ?? computeModalVersion({ env }).version;
 	const resources = modalResourceOptions("stills", env);
 	const res = await callModalBridge("stills", {
@@ -150,6 +150,7 @@ export async function renderStillsOnModal({ slug, projectFile, tasks, occlusion 
 		payload: {
 			kind: "stills",
 			occlusion: Boolean(occlusion),
+			...(line === "classic" ? { line } : {}),
 			tasks: tasks.map((t) => ({
 				id: t.shot.id,
 				sceneId: t.scene.id,

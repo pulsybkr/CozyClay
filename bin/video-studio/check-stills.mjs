@@ -88,7 +88,7 @@ export function stillState({ scene, row, shot, entry, exists }) {
 	if (moment !== null && entry.frame !== moment) return "moment";
 	const start = row?.startFrame ?? 0, end = row?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
 	const sample = end > start ? (entry.frame - start) / (end - start) : 0;
-	const { hash } = stillTarget({ scene, shotRow: row, shot, output: { width: entry.width, height: entry.height }, sample, occlusion: Boolean(entry.occlusion) });
+	const { hash } = stillTarget({ scene, shotRow: row, shot, output: { width: entry.width, height: entry.height }, sample, occlusion: Boolean(entry.occlusion), line: entry.line ?? "color" });
 	return hash === entry.hash ? "fresh" : "stale";
 }
 

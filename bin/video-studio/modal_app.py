@@ -227,7 +227,7 @@ class RenderShare(_GpuChromeWorker):
         with tempfile.TemporaryDirectory(prefix=f"cozyclay-{slug}-") as tmp:
             report = self._request({
                 "cmd": "render_share", "slug": slug, "projectHash": project_hash, "project": str(project_path),
-                "fps": share["fps"], "captureOut": share.get("captureOut"), "occlusion": bool(share.get("occlusion")),
+                "fps": share["fps"], "captureOut": share.get("captureOut"), "occlusion": bool(share.get("occlusion")), "line": share.get("line"),
                 "tasks": share["tasks"], "outDir": tmp, "requireGpu": True,
             })
             if not report.get("ok"):
@@ -284,7 +284,7 @@ class Stills(_GpuChromeWorker):
                 }
             report = self._request({
                 "cmd": "stills", "slug": slug, "projectHash": project_hash, "project": str(project_path),
-                "occlusion": bool(spec.get("occlusion")), "tasks": spec["tasks"], "outDir": tmp, "requireGpu": True,
+                "occlusion": bool(spec.get("occlusion")), "line": spec.get("line"), "tasks": spec["tasks"], "outDir": tmp, "requireGpu": True,
             })
             if not report.get("ok"):
                 return {"ok": False, "error": report.get("error"), "flags": self._flags}

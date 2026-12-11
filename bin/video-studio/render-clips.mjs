@@ -17,6 +17,7 @@ import { restorePlannedMoves } from "./move-restore.mjs";
 import { createAbortError, execTimeoutMs } from "./process-guard.mjs";
 import { BT709_ENCODE_ARGS, BT709_VF } from "./bt709.mjs";
 import { phaseJournal } from "../agent/video-journal.mjs";
+import { finishLookExpr, resolveLine } from "./finish-look.mjs";
 
 // a set's objects and stage serialized once, not once per shot (a long episode has hundreds of shots over a few dozen scenes)
 const sceneJson = new WeakMap();
@@ -33,7 +34,7 @@ const sceneBase = (scene) => {
 // 7 = per-shot character visibility tracks from shots[].present (src/motion-v4/track/codec.js, vroid-skin.jsx).
 export const CLIP_RENDER_VERSION = 7;
 
-export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION, occlusion = false) {
+export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION, occlusion = false, line = "color") {
 	return createHash("sha256").update(JSON.stringify({
 		version,
 		scene: sceneBase(scene),
@@ -44,6 +45,7 @@ export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDE
 		fps,
 		mock,
 		...(occlusion ? { occlusion: true } : {}),
+		line, // finish-look.mjs: a new line style renders the clip again
 	})).digest("hex").slice(0, 16);
 }
 
@@ -94,6 +96,7 @@ export async function renderEpisodeClips({
 	force = false,
 	mock = false,
 	occlusion = null,
+	line = null,
 	studioUrl = null,
 	renderMode = null,
 	signal = null,
@@ -107,7 +110,7 @@ export async function renderEpisodeClips({
 	let mark = Date.now();
 	const lap = () => { const at = Date.now(), ms = at - mark; mark = at; return ms; };
 	const { episode, paths } = readEpisode(slug, { rootDir });
-	const useOcclusion = resolveOcclusion(occlusion, episode);
+	const useOcclusion = resolveOcclusion(occlusion, episode), useLine = resolveLine(line, episode);
 	const phase = phaseJournal({ rootDir, slug: paths.slug, tool: "video_render_clips", surface: journal?.surface });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
@@ -148,7 +151,7 @@ export async function renderEpisodeClips({
 		const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
 		const endF = Math.max(startF, Math.round(shotRow.endFrame ?? (startF + (shot.neededFrames || 24) - 1)));
 		const frameCount = endF - startF + 1;
-		const hash = clipHash(scene, shotRow, output, fps, mock, CLIP_RENDER_VERSION, useOcclusion);
+		const hash = clipHash(scene, shotRow, output, fps, mock, CLIP_RENDER_VERSION, useOcclusion, useLine);
 		const outMp4 = join(paths.clipsDir, `${shot.id}.mp4`);
 		const cached = !force && existsSync(outMp4) && manifest.clips?.[shot.id]?.hash === hash;
 		tasks.push({ shot, scene, shotRow, startF, endF, frameCount, hash, outMp4, cached });
@@ -181,7 +184,7 @@ export async function renderEpisodeClips({
 		const captureOut = size === 1 ? null : output;
 		const clipTasks = toRender.map((task) => ({ ...task, id: task.shot.id, sceneId: task.scene.id }));
 		const made = (provider) => (task) => {
-			manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider, ...(useOcclusion ? { occlusion: true } : {}) };
+			manifest.clips[task.id] = { hash: task.hash, frameCount: task.frameCount, width: output.width, height: output.height, fps, provider, ...(useOcclusion ? { occlusion: true } : {}), ...(useLine === "classic" ? { line: "classic" } : {}) };
 			recordProvider(provider);
 			doneSteps += 1;
 			emitProgress(`Clip ${task.id} rendu via ${provider} (${doneSteps}/${toRender.length})`);
@@ -190,7 +193,7 @@ export async function renderEpisodeClips({
 		let local = clipTasks;
 		if (effectiveMode !== "local") {
 			emitProgress(`Envoi de ${clipTasks.length} plan(s) sur Modal GPU`);
-			remote = await onModal({ slug: paths.slug, projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut, occlusion: useOcclusion, signal });
+			remote = await onModal({ slug: paths.slug, projectFile: paths.projectFile, tasks: clipTasks, fps, captureOut, occlusion: useOcclusion, line: useLine, signal });
 			phase("rendu Modal (envoi du projet, rendu sur GPU, retour des clips)", lap());
 			for (const share of remote.shares ?? []) if (share?.ok && Array.isArray(share.shots)) {
 				if (Number.isFinite(share.renderS)) phase("GPU : rendu de la part", share.renderS * 1000, share.shots.join("+"));
@@ -219,7 +222,7 @@ export async function renderEpisodeClips({
 			const scratch = makeSlugTmpDir(paths.slug, "clips-");
 			try {
 				await studio.openProject(projectRaw);
-				if (useOcclusion) await studio.evaluate('window.__cozyFinish?.("toonVideo")');
+				await studio.evaluate(finishLookExpr({ occlusion: useOcclusion, line: useLine }));
 				phase("ouverture du Studio headless et du projet", lap());
 				const spent = { switch: 0, capture: 0 };
 				const onClip = (task) => {
