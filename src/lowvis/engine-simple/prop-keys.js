@@ -5,14 +5,27 @@
 // the key's own frame (ride.js propKey); after anything else (a hold, a flight, the scene) from where the prop is.
 // hide / show keys are kept apart from the motion keys: they say only whether the prop is drawn from their frame on.
 import { qAxisAngle } from "../rig17.js";
-import { EASE, add, mixV, norm, qMul, qRotate, rad, sub } from "./math.js";
+import { EASE, add, len, mixV, norm, qMul, qRotate, rad, sub } from "./math.js";
 
 /** Verbs of the prop layer that only show or hide the prop. */
 const SHOWN = new Set(["hide", "show"]);
 
+const vec = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+
+/** A tip or move key that would place its prop nowhere (a pivot or to of two numbers, an axis of zero length) is
+ *  refused by name: placeOf would otherwise give the prop NaN positions while the clip reports ok. */
+function checkKey(id, k) {
+	const bad = (why) => new Error(`engine-simple: ${id} ${k.verb} at frame ${k.f}: ${why}`);
+	const turn = k.verb === "tip" || (k.verb === "move" && (k.axis !== undefined || k.deg !== undefined)); // ride checks its own (ride.js)
+	if (k.verb === "tip" && !vec(k.pivot)) throw bad(`pivot wants the hinge as a world point [x, y, z], got ${JSON.stringify(k.pivot)}`);
+	if (k.verb === "move" && k.to !== undefined && !vec(k.to)) throw bad(`to wants a world point [x, y, z], got ${JSON.stringify(k.to)}`);
+	if (turn && !(vec(k.axis) && len(k.axis) > 1e-9 && Number.isFinite(k.deg))) throw bad(`axis wants [x, y, z] (not all 0) and deg a number, got axis ${JSON.stringify(k.axis)}, deg ${JSON.stringify(k.deg)}`);
+	return k;
+}
+
 /** A prop's actions of the spec as { keys: its motion keys, shownKeys: its hide / show keys }, each by frame. */
-export const propKeys = acts => ({
-	keys: acts.filter(a => !SHOWN.has(a[1])).map(([f, verb, o = {}]) => ({ f, verb, ...o })).sort((a, b) => a.f - b.f),
+export const propKeys = (acts, id = "prop") => ({
+	keys: acts.filter(a => !SHOWN.has(a[1])).map(([f, verb, o = {}]) => checkKey(id, { f, verb, ...o })).sort((a, b) => a.f - b.f),
 	shownKeys: acts.filter(a => SHOWN.has(a[1])).map(([f, verb]) => ({ f, verb })).sort((a, b) => a.f - b.f),
 });
 

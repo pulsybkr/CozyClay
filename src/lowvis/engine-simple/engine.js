@@ -222,7 +222,7 @@ function buildOnce(written, def, carrier) {
 	const F = def.frames, clip = createClip({ demo: spec.demo, engine: "simple", frameCount: F });
 	const props = Object.fromEntries(def.props.map(p => [p.id, {
 		id: p.id, size: p.size, parts: partBoxes(p), ball: p.shape === "sphere", c: p.at.slice(), turn: rad(p.turn ?? 0), yaw: rad(p.turn ?? 0), q: p.turn ? qY(rad(p.turn)) : [0, 0, 0, 1], holder: null, hand: null, moves: !!p.moves, hollow: !!p.hollow, h1: p.at.slice(), h2: p.at.slice(), mass: massOf(p),
-		...propKeys(spec[p.id] ?? []), // keys, shownKeys (prop-keys.js)
+		...propKeys(spec[p.id] ?? [], p.id), // keys, shownKeys (prop-keys.js)
 	}]));
 	const hollow = new Set(def.props.filter(p => p.hollow).map(p => p.id)); if (def.lines?.length) props[LINES] = makeLines(def.lines, spec); const inside = (p, x, z) => { const [lx, lz] = toOwn(p, x - p.c[0], z - p.c[2]); return Math.abs(lx) <= p.size[0] / 2 && Math.abs(lz) <= p.size[2] / 2; }; // lines: line.js
 	const ground = (x, z, step = 0.3) => Math.max(0, ...Object.values(props).filter(p => !p.moves && p.c[1] + p.size[1] / 2 <= step && inside(p, x, z)).map(p => p.c[1] + p.size[1] / 2));

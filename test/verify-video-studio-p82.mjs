@@ -112,6 +112,12 @@ try {
 	const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 	assert.ok(d(joint("a", 30, J.LeftHand), joint("b", 30, J.RightArm)) < 0.15, "a's left hand on b's right shoulder");
 	for (const f of [0, 30, F - 1]) assert.ok(d(prop("bib").pos.slice(f * 3, f * 3 + 3), joint("b", f, J.Spine2)) < 0.2, `the bib rides b's chest (f${f})`);
+	// a tip or move that would place its prop nowhere is refused by name, never an ok clip with the prop lost
+	for (const [act, why] of [[[20, "tip", { pivot: [1.05, 1], axis: [0, 1, 0], deg: 90 }], /door tip at frame 20: pivot wants/], [[20, "tip", { pivot: [1.05, 1, 1.5], axis: [0, 0, 0], deg: 90 }], /door tip at frame 20: axis wants/], [[20, "move", { to: [1, 1] }], /door move at frame 20: to wants/]]) {
+		const refused = tool.call({ scene: SCENE, spec: { door: [act] } });
+		assert.notEqual(refused.status, "ok", `${JSON.stringify(act)} is refused`);
+		assert.match(`${refused.error ?? ""} ${refused.text ?? ""}`, why);
+	}
 } finally { rmSync(out, { recursive: true, force: true }); }
 
 console.log("verify-video-studio-p82: ok (five rules on every surface, conditional stand-in gesture, motion examples compile and play)");
