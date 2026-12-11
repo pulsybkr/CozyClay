@@ -149,6 +149,20 @@
 //     {world: [x,y,z]} (detail on use).
 //     It pulls nothing (what holds or ties it never feels it) and touches no body; no knots, coils or wraps.
 // Angles in a spec are degrees; lengths are metres.
+// Examples: a change the story tells is shown by the thing that changes, keyed, not by a gesture alone. Their scene: a at
+//   [0, 0] and b at [0.55, 0], heading 0; table [0.9, 0.75, 0.6] at [0, 0.375, 0.6]; moves: true: door [0.9, 2, 0.05] at
+//   [1.5, 1, 1.5], cup [0.08, 0.1, 0.08] at [0.25, 0.8, 0.45], lid [0.32, 0.22, 0.01] at [-0.2, 0.86, 0.75], ball
+//   [0.08, 0.08, 0.08] at [-0.21, 0.79, 0.09], vase [0.12, 0.25, 0.12] at [-0.3, 0.875, 0.45], shards [0.2, 0.03, 0.2] at
+//   [-0.3, 0.765, 0.45], bib [0.2, 0.2, 0.01] at [0.55, 1.2, 0.2]. A tip's pivot is a world point: the hinge, the edge it falls over.
+//     a door opens:      door: [[20, "tip", {pivot: [1.05, 1, 1.5], axis: [0, 1, 0], deg: 90, over: 16}]]
+//     a cup knocked over: cup: [[30, "tip", {pivot: [0.29, 0.75, 0.45], axis: [0, 0, -1], deg: 90, over: 8}]]
+//     a laptop shut:     lid: [[24, "tip", {pivot: [-0.2, 0.75, 0.75], axis: [1, 0, 0], deg: -90, over: 12}]]
+//     a ball thrown:     a: [[0, "hold", {prop: "ball", hand: "R"}], [16, "pose", {R: [-0.2, 0.5, 0.35], over: 8}],
+//       [24, "release", {prop: "ball"}], [30, "pose", {R: "rest", over: 12}]], ball: [[24, "launch", {vel: [0, 2, 3]}]]
+//     intact, then broken on one frame: vase: [[40, "hide"]], shards: [[0, "hide"], [40, "show"]]
+//     a hand on another's shoulder: a: [[12, "pose", {L: {joint: "RightArm", of: "b"}, over: 10}]]
+//     a number pinned on a chest: bib: [[0, "ride", {joint: "Spine2", of: "b", at: [0, 0.05, 0.1]}]] (ride it again in
+//       each later shot's spec: it stays on)
 // ON USE. The detail of the words above marked (detail on use), told once when a scene or spec has the thing
 // (src/lowvis/pi/manual-parts.mjs): each paragraph starts with its name and a colon.
 // launch: launch {to?:[x,z], heading?, vel?:[x,y,z]}   the body leaves the ground: from this frame to its next body action its

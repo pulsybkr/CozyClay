@@ -28,7 +28,9 @@ const FLOW_WAS = `    before it in that field ends, the field is at the earlier 
     starts at rest, and a hold's blend of a hand to its place stops on it.`;
 
 // the lines lot V5 added (stiff arms): where "rest" hangs, the way back after a let-go (engine.js) and the arm row (prompt.mjs ARM_ROW)
-const ARMS = text => text.replace(/\n +"rest": the hand hangs by the body[^]*?\(the arm row tells one held over 1 s\)/, "").replace(/\n +a hand a release or a place leaves holding nothing[^]*?its elbow has a target/, "").replace(/\n- arm held out \(advice only\)[^\n]*/, "");
+// the examples lot C1 added at the end of the SPEC text (engine.js: tip, launch, hide/show, {joint, of}, ride)
+const EXAMPLES = text => text.replace(/\nExamples: a change the story tells[^]*?it stays on\)/, "");
+const ARMS = text => EXAMPLES(text).replace(/\n +"rest": the hand hangs by the body[^]*?\(the arm row tells one held over 1 s\)/, "").replace(/\n +a hand a release or a place leaves holding nothing[^]*?its elbow has a target/, "").replace(/\n- arm held out \(advice only\)[^\n]*/, "");
 
 /** The text of systemPrompt(variant, off, ...) as the manual of before had it. */
 export function manualBefore(text, variant = "base", off = []) {
