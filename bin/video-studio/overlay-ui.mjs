@@ -1,7 +1,7 @@
 // On-screen elements, part 1: the title card, the power chip, the dial and the gauge. Each element is
 // { defaults, state(props, t, d), draw(props, st, ctx) }: `t` is the frame inside the element on the 24 fps animation
 // clock, `d` its length on that clock; `state` is the plain numbers it shows (the tests read it), `draw` makes the SVG.
-import { PAL, FONT, backOut, caps, clamp, easeOut, envelope, esc, fmtClock, fmtCount, lerp, num, place, r2, wrapWords } from "./overlay-svg.mjs";
+import { EDGE, PAL, FONT, backOut, bold, caps, clamp, easeOut, envelope, esc, fmtClock, fmtCount, lerp, num, place, r2, wrapWords } from "./overlay-svg.mjs";
 
 const sanitize = (w) => caps(w).replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -44,22 +44,24 @@ const ICONS = Object.freeze({
 });
 
 export const chip = {
-	defaults: { position: "top-left", half: () => [30, 52] },
+	defaults: { position: "top-left", text: 44, half: () => [30, 52] },
 	state(props, t, d) {
 		const env = envelope(t, d, 5, 5);
 		return { ...env, blink: Math.floor(t / 5) % 2 ? 1 : 0.5, label: caps(props.label ?? "") };
 	},
 	draw(props, st, ctx) {
-		const label = st.label, w = 130 + label.length * 29, right = ctx.cx > ctx.W * 0.55;
+		const label = st.label, w = 136 + Array.from(label).length * 32, right = ctx.cx > ctx.W * 0.55;
 		const ox = right ? -w + 30 : -30;
 		const icon = ICONS[props.icon] ?? ICONS.dot;
-		const body = `<rect x="${ox}" y="-46" width="${w}" height="92" rx="46" fill="${PAL.pill}" opacity="0.62"/><g transform="translate(${ox + 56} 0)" opacity="${st.blink}">${icon}</g><text x="${ox + 100}" y="14" font-family="${FONT.ui}" font-size="40" font-weight="500" letter-spacing="5" fill="${PAL.text}">${esc(label)}</text>`;
-		return place(ctx.cx, ctx.cy, st.scale * ctx.u, body, st.alpha);
+		// anchored on one side: a long label shrinks to the room left on the other side rather than hang off the frame
+		const k = Math.min(ctx.u, Math.floor((100 * (right ? ctx.cx - EDGE : ctx.W - EDGE - ctx.cx)) / Math.max(1, w - 30)) / 100); // floored: place() rounds to 0.01
+		const body = `<rect x="${ox}" y="-48" width="${w}" height="96" rx="48" fill="${PAL.pill}" opacity="0.88" stroke="${PAL.text}" stroke-width="3"/><g transform="translate(${ox + 58} 0) scale(1.1)" opacity="${st.blink}">${icon}</g><text x="${ox + 104}" y="15" font-family="${FONT.ui}" font-size="44" font-weight="500" letter-spacing="4" ${bold(PAL.text)}>${esc(label)}</text>`;
+		return place(ctx.cx, ctx.cy, st.scale * k, body, st.alpha);
 	},
 };
 
 export const dial = {
-	defaults: { position: "top-right", half: () => [92, 118] },
+	defaults: { position: "top-right", text: 44, half: () => [92, 118] },
 	state(props, t, d) {
 		const mode = ["stopwatch", "countdown", "battery"].includes(props.mode) ? props.mode : "stopwatch";
 		const sec = d / 24;
@@ -67,12 +69,20 @@ export const dial = {
 		const to = num(props.to, mode === "countdown" ? 0 : mode === "battery" ? 0 : Math.round(sec));
 		const value = lerp(from, to, clamp(t / Math.max(1, d)));
 		const lo = Math.min(from, to), hi = Math.max(from, to);
-		const readout = props.format === "number" || mode === "battery" ? `${fmtCount(Math.round(value))}${props.suffix ?? (mode === "battery" ? "%" : "")}` : fmtClock(value);
-		return { mode, value: r2(value), p: r2(hi > lo ? (value - lo) / (hi - lo) : 1), readout, ...envelope(t, d, 6, 6) };
+		// a unit (suffix: " jours", " km") makes it a count, never a clock: format "clock" alone keeps the clock with a suffix
+		const counted = props.format === "number" || mode === "battery" || (props.suffix !== undefined && props.suffix !== null && props.suffix !== "" && props.format !== "clock");
+		const main = counted ? fmtCount(Math.round(value)) : fmtClock(value), unit = counted ? String(props.suffix ?? (mode === "battery" ? "%" : "")) : "";
+		return { mode, value: r2(value), p: r2(hi > lo ? (value - lo) / (hi - lo) : 1), readout: `${main}${unit}`, main, unit, ...envelope(t, d, 6, 6) };
 	},
 	draw(props, st, ctx) {
-		const r = 84, c = 2 * Math.PI * r, low = st.mode !== "stopwatch" && st.p < 0.2;
-		const body = `<circle r="${r}" fill="${PAL.pill}" opacity="0.62"/><circle r="${r}" fill="none" stroke="${PAL.text}" stroke-width="5" opacity="0.85"/><circle r="${r}" fill="none" stroke="${low ? PAL.bad : PAL.live}" stroke-width="9" stroke-dasharray="${r2(c)}" stroke-dashoffset="${r2(c * (1 - clamp(st.p)))}" transform="rotate(-90)"/><rect x="-14" y="${-r - 28}" width="28" height="18" rx="4" fill="${PAL.text}" opacity="0.85"/><text y="14" text-anchor="middle" font-family="${FONT.ui}" font-size="${st.readout.length > 4 ? 36 : 44}" font-weight="500" fill="${low ? PAL.bad : PAL.live}">${esc(st.readout)}</text>`;
+		const r = 84, c = 2 * Math.PI * r, low = st.mode !== "stopwatch" && st.p < 0.2, color = low ? PAL.bad : PAL.live, inner = 2 * r * 0.8;
+		const fit = (text, cap) => Math.min(cap, Math.floor(inner / (Math.max(1, Array.from(text).length) * 0.6)));
+		const unit = String(st.unit ?? "").trim();
+		// a word unit goes under the number ("41" over "jours"); a sign ("%") stays on its line
+		const readout = unit.length > 1
+			? `<text y="8" text-anchor="middle" font-family="${FONT.ui}" font-size="${fit(st.main, 62)}" font-weight="500" ${bold(color, 2)}>${esc(st.main)}</text><text y="44" text-anchor="middle" font-family="${FONT.ui}" font-size="${fit(unit, 28)}" font-weight="500" letter-spacing="1" ${bold(PAL.text, 0.8)}>${esc(unit)}</text>`
+			: `<text y="${r2(fit(st.readout, 52) * 0.36)}" text-anchor="middle" font-family="${FONT.ui}" font-size="${fit(st.readout, 52)}" font-weight="500" ${bold(color, 1.6)}>${esc(st.readout)}</text>`;
+		const body = `<circle r="${r}" fill="${PAL.pill}" opacity="0.88"/><circle r="${r}" fill="none" stroke="${PAL.text}" stroke-width="6" opacity="0.95"/><circle r="${r - 2}" fill="none" stroke="${color}" stroke-width="14" stroke-dasharray="${r2(c)}" stroke-dashoffset="${r2(c * (1 - clamp(st.p)))}" transform="rotate(-90)"/><rect x="-16" y="${-r - 30}" width="32" height="20" rx="4" fill="${PAL.text}"/>${readout}`;
 		return place(ctx.cx, ctx.cy, st.scale * ctx.u, body, st.alpha);
 	},
 };

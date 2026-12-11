@@ -1,7 +1,8 @@
 // Studio WebUI Agent tools for the full CozyClay 3D Video Studio workflow (videoId -> voice -> plan -> 3D sets -> animate -> SFX -> MP4).
 import { existsSync, readFileSync } from "node:fs";
 import { createEpisode, readEpisode, writeEpisode } from "../video-studio/episode.mjs";
-import { mergePlanFields } from "../video-studio/plan-merge.mjs";
+import { applyPlanFields, hasPlanFields } from "../video-studio/plan-merge.mjs";
+import { HOOK_TYPES } from "../video-studio/hook-catalogue.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../video-studio/plan.mjs";
 import { syncEpisodeScene } from "../video-studio/sync-scene.mjs";
@@ -96,7 +97,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_plan",
-			"Update sets (sets.<id>.extras for background extras always shown), shots (shots[].present: [\"Name\"] per-shot presence inherited across the set, absent cast auto-hidden via vis track; shots[].appears / shots[].gone for props), edit cues (unnumbered word cues pick the first occurrence after the previous shot; use word#N for an explicit occurrence), fx, transitions, grades, finish, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic, screen, paper: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed. shots[].props: [\"phone\"] = the props the action's hand takes or carries (short names), which the set must hold under that name. A kind \"schematic\", \"screen\" or \"page\" shot is a pure graphic plate (overlays only, no set built). fx: [{ at, type: flash|impact|shake|zoom_punch|crash_zoom|push_in|handheld|slowmo|speed_ramp|freeze|glitch|vhs, durationFrames?, strength?, rate? }]; transitions: [{ at: \"S4\", kind: whip|dip_black|dip_white|flash|smash_zoom|glitch|vhs, frames?, dir? }] (a hard cut is the default); grades: [{ look: power|turn|night|flashback|dread|warm|cold|noir|neon, shots: [ids] or from/to cues, strength? }]; finish: false switches the film grain and base grade off; shots[].effects: [{ preset, at: frames into the shot, durationFrames?, target?, pos? }] particle cues.",
+			"Update sets (sets.<id>.extras for background extras always shown), shots (shots[].present: [\"Name\"] per-shot presence inherited across the set, absent cast auto-hidden via vis track; shots[].appears / shots[].gone for props), edit cues (unnumbered word cues pick the first occurrence after the previous shot; use word#N for an explicit occurrence), fx, transitions, grades, finish, or on-screen overlays (title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic, screen, paper: see the cozyclay-video skill) in episode.json and compile word-cued timeline.json + shotlist.md with pace & anti-monotony audit. A shot is a character shot (subject + action, the default) or B-roll: kind \"broll\" (a place, an exterior, a cutaway, a transition) or kind \"insert\" (big close-up of an object) with focus = what the camera frames, no subject needed. shots[].props: [\"phone\"] = the props the action's hand takes or carries (short names), which the set must hold under that name. A kind \"schematic\", \"screen\" or \"page\" shot is a pure graphic plate (overlays only, no set built). fx: [{ at, type: flash|impact|shake|zoom_punch|crash_zoom|push_in|handheld|slowmo|speed_ramp|freeze|glitch|vhs, durationFrames?, strength?, rate? }]; transitions: [{ at: \"S4\", kind: whip|dip_black|dip_white|flash|smash_zoom|glitch|vhs, frames?, dir? }] (a hard cut is the default); grades: [{ look: power|turn|night|flashback|dread|warm|cold|noir|neon, shots: [ids] or from/to cues, strength? }]; finish: false switches the film grain and base grade off; shots[].effects: [{ preset, at: frames into the shot, durationFrames?, target?, pos? }] particle cues. hook = the opening hook chosen for this story; the answer's advice (never a refusal) names a hook type the last episodes already opened on and a set no wide shot (EWS/WS/MWS) shows.",
 			{
 				slug: { type: "string" },
 				sets: { type: "object" },
@@ -111,29 +112,18 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				finish: { description: "the film grain: false for none, or { grain: 0..1 }" },
 				lead: { type: "integer" },
 				tail: { type: "number" },
+				hook: { type: "string", enum: [...HOOK_TYPES], description: "The opening hook chosen for this story (video_manual lists what each shows); recorded in timeline.json, the answer's advice notes a type the last episodes already opened on" },
 			},
 			["slug"],
-			async ({ slug, sets, shots, edit, fx, overlays, transitions, grades, finish, acts, merge, lead, tail }) => {
-				if (sets || shots || edit || fx || overlays || transitions || grades || finish !== undefined || acts || lead !== undefined || tail !== undefined) {
+			async ({ slug, merge, ...fields }) => {
+				if (hasPlanFields(fields)) {
 					const { episode } = readEpisode(slug, { rootDir });
-					({ sets, shots, edit, fx, overlays, transitions, grades, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, transitions, grades, acts }, merge === true));
-					if (acts) episode.acts = acts;
-					if (sets) episode.sets = sets;
-					if (shots) episode.shots = shots;
-					if (edit) episode.edit = edit;
-					if (fx) episode.fx = fx;
-					if (overlays) episode.overlays = overlays;
-					if (transitions) episode.transitions = transitions;
-					if (grades) episode.grades = grades;
-					if (finish !== undefined) episode.finish = finish;
-					if (lead !== undefined) episode.lead = lead;
-					if (tail !== undefined) episode.tail = tail;
-					writeEpisode(slug, episode, { rootDir });
+					writeEpisode(slug, applyPlanFields(episode, fields, merge === true), { rootDir });
 				}
 				const { episode: planned } = readEpisode(slug, { rootDir });
 				if (merge === true && !planned.edit?.length && !planned.shots?.length) return { ok: true, slug, saved: true, note: "Plan saved: add shots and edit cues to compile the timeline." };
 				const { timeline } = planEpisode({ slug, rootDir });
-				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, overlayCount: timeline.overlays.length, segmentCount: timeline.segments.length, pace: timeline.pace };
+				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, overlayCount: timeline.overlays.length, segmentCount: timeline.segments.length, pace: timeline.pace, hook: timeline.hook, advice: timeline.advice };
 			},
 		),
 

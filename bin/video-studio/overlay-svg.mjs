@@ -17,6 +17,19 @@ export const FONT = Object.freeze({
 /** The animation clock: every element times its beats in frames at this rate, whatever the video's fps. */
 export const REF_FPS = 24;
 
+// Readable on a phone: a small readout (tag, toast, chip, dial) draws its main text at least this fraction of the frame's
+// height (65 px of a 1920 px 9:16 frame); 16:9 already draws it larger. Kept inside the edges by EDGE drawing units, and
+// in 9:16 above CAPTION_TOP (the captions sit lower: subtitles.mjs, marginV 340 of 1920, two lines).
+export const MIN_TEXT_FRAC = 0.034;
+export const EDGE = 36;
+export const CAPTION_TOP = 0.72;
+
+/** Bold readouts (tag, toast, chip, dial) sit on an opaque pill with a cream outline; their text is thickened by a stroke of its own colour. */
+export const bold = (fill, w = 1.4) => `fill="${fill}" stroke="${fill}" stroke-width="${w}"`;
+
+/** The scale of an element whose main text is `px` drawing units: the format's own, raised to MIN_TEXT_FRAC of the height. */
+export const readableScale = (space, px) => Math.max(space.u, (MIN_TEXT_FRAC * space.H) / px);
+
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const lerp = (a, b, k) => a + (b - a) * k;
 export const easeOut = (k) => 1 - (1 - clamp(k)) ** 3;

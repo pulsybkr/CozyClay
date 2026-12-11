@@ -5,7 +5,7 @@ import { float, marquee, rings, tag, toast } from "./overlay-marks.mjs";
 import { schematic } from "./overlay-schematic.mjs";
 import { screen } from "./overlay-screen.mjs";
 import { paper } from "./overlay-paper.mjs";
-import { placeFraction, REF_FPS } from "./overlay-svg.mjs";
+import { CAPTION_TOP, EDGE, placeFraction, readableScale, REF_FPS } from "./overlay-svg.mjs";
 
 const ELEMENTS = Object.freeze({ title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic, screen, paper });
 /** Full-frame sheets go under the small elements. */
@@ -40,10 +40,15 @@ export function frameSvg(overlays, frame, { width, height, fps = REF_FPS }) {
 	const body = parts.map((part) => {
 		const ov = byId.get(part.id), el = ELEMENTS[ov.type];
 		const [fx, fy] = placeFraction(ov.position, placeFraction(el.defaults.position));
-		// a small element never hangs off the frame: keep its half size (and a margin) inside the edges
-		const [hw, hh] = (el.defaults.half?.(ov.props) ?? [0, 0]).map((v) => v * space.u + 36);
+		// a small readout keeps a readable size (overlay-svg.mjs readableScale); `budget` is the width it may wrap its text to
+		const text = el.defaults.text, k = text ? readableScale(space, text) : space.u, budget = (space.W - 2 * EDGE) / k;
+		const [hwU, hhU] = el.defaults.half?.(ov.props, budget) ?? [0, 0];
+		const u = text && hwU > 0 ? Math.min(k, (space.W - 2 * EDGE) / (2 * hwU)) : k; // a line that cannot wrap still fits across
+		// a small element never hangs off the frame: keep its half size (and a margin) inside the edges, and above the captions in 9:16
+		const [hw, hh] = [hwU * u + EDGE, hhU * u + EDGE];
 		const keep = (v, half, whole) => (whole - half < half ? whole / 2 : Math.min(whole - half, Math.max(half, v)));
-		return el.draw(ov.props, part.state, { ...space, cx: keep(fx * space.W, hw, space.W), cy: keep(fy * space.H, hh, space.H) });
+		const floor = text && space.portrait ? space.H * CAPTION_TOP : space.H;
+		return el.draw(ov.props, part.state, { ...space, u, budget, cx: keep(fx * space.W, hw, space.W), cy: Math.min(floor - hh, keep(fy * space.H, hh, space.H)) });
 	}).join("");
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${space.W} ${space.H}" width="${width}" height="${height}">${body}</svg>`;
 }

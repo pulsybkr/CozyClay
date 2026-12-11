@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { isGraphicKind } from "./overlay-cues.mjs";
 import { PAL } from "./overlay-svg.mjs";
 
-const OVERLAY_FRAMES_VERSION = 1;
+const OVERLAY_FRAMES_VERSION = 2; // 2: readable readouts in 9:16 (lot V4), so cached frames are drawn again
 export const overlayManifestPath = (paths) => join(paths.outDir, "overlays", "manifest.json");
 export const isGraphicSegment = (seg) => isGraphicKind(seg?.kind);
 

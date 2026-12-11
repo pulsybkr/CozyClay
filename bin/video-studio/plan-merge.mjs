@@ -30,3 +30,17 @@ export function mergePlanFields(episode, { sets, shots, edit, fx, overlays, tran
 		acts: acts ? byId(episode.acts, acts) : acts,
 	};
 }
+
+const LISTS = ["acts", "sets", "shots", "edit", "fx", "overlays", "transitions", "grades"];
+const VALUES = ["finish", "lead", "tail", "hook"];
+
+/** True when a video_plan call carries something to store (a list or a value), false for a plain recompile. */
+export const hasPlanFields = (fields) => LISTS.some((key) => fields[key]) || VALUES.some((key) => fields[key] !== undefined);
+
+/** Stores a video_plan call's fields on the episode (merged when merge is true) and returns it; hook is the declared opening hook (plan-staging.mjs). */
+export function applyPlanFields(episode, fields, merge) {
+	const merged = mergePlanFields(episode, fields, merge);
+	for (const key of LISTS) if (merged[key]) episode[key] = merged[key];
+	for (const key of VALUES) if (fields[key] !== undefined) episode[key] = fields[key];
+	return episode;
+}

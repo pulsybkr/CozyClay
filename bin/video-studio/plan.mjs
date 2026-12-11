@@ -11,6 +11,7 @@ import { kindFields } from "./shot-kind.mjs";
 import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
 import { planProps } from "./action-props.mjs";
 import { planPresence } from "./presence.mjs";
+import { planStaging } from "./plan-staging.mjs";
 
 /** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
 export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {}, afterFrame } = {}) {
@@ -259,7 +260,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 		lang: episode.lang || "fr", format: profile.format, targetSec: profile.targetSec, aspect: episode.aspect || "9:16", width, height, fps, totalFrames, durationSec,
 		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, acts, fx: fxPlan.fx, transitions: fxPlan.transitions, grades: fxPlan.grades, finish: fxPlan.finish, particles: fxPlan.particles, overlays,
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
-		pace,
+		pace, ...planStaging({ episode, segments, fx: fxPlan.fx, fps, paths }), // hook + staging advice (plan-staging.mjs): advice only, never a refusal
 	};
 
 	writeJsonAtomic(paths.timelineFile, timeline);

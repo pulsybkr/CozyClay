@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
-import { mergePlanFields } from "../bin/video-studio/plan-merge.mjs";
+import { applyPlanFields, hasPlanFields } from "../bin/video-studio/plan-merge.mjs";
+import { HOOK_TYPES } from "../bin/video-studio/hook-catalogue.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
@@ -109,7 +110,7 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Compile word-cued episode timeline and shotlist",
 				description:
-					"Optionally update sets (sets.<id>.extras: [\"Élève 1\"] for background extras always shown), shots (shots[].present: [\"Name\"] lists who is present in that shot — inherited from the previous shot of the same set, absent characters auto-masked by vis track; shots[].appears / shots[].gone for props entering/leaving; kind \"broll\" or \"insert\" with focus instead of subject; shots[].props: [\"phone\"] for held props), edit cues (unnumbered word cues pick the first occurrence after the previous shot; use word#N for an explicit occurrence), fx, transitions, grades, finish (film grain + default base grade eq saturation 1.22 / contrast 1.06, no vignette: false for none, or { grain: 0..1, grade: 0..1|false }) or overlays in episodes/<slug>/episode.json, then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit.",
+					"Optionally update sets (sets.<id>.extras: [\"Élève 1\"] for background extras always shown), shots (shots[].present: [\"Name\"] lists who is present in that shot — inherited from the previous shot of the same set, absent characters auto-masked by vis track; shots[].appears / shots[].gone for props entering/leaving; kind \"broll\" or \"insert\" with focus instead of subject; shots[].props: [\"phone\"] for held props), edit cues (unnumbered word cues pick the first occurrence after the previous shot; use word#N for an explicit occurrence), fx, transitions, grades, finish (film grain + default base grade eq saturation 1.22 / contrast 1.06, no vignette: false for none, or { grain: 0..1, grade: 0..1|false }) or overlays in episodes/<slug>/episode.json, then resolve all word/time/frame cues against words.json to write timeline.json and out/shotlist.md with pace and anti-monotony audit. The answer's advice (never a refusal) names a hook type the folder's last episodes already opened on and a set that no wide shot (EWS/WS/MWS) shows: vary the hook, and give such a set a wide master, a location B-roll (facade, detail, exterior) or a high/low angle.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					sets: z.record(z.string(), z.unknown()).optional(),
@@ -118,7 +119,8 @@ export function videoStudioTools({ tool, text }) {
 					fx: z.array(z.record(z.string(), z.unknown())).optional(),
 					acts: z.array(z.record(z.string(), z.unknown())).optional().describe("Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on"),
 					merge: z.boolean().optional().describe("Add to what the episode holds instead of replacing it (plan a long episode act by act)"),
-					overlays: z.array(z.record(z.string(), z.unknown())).optional().describe("On-screen elements cued like edit cues: { type: title|chip|dial|gauge|tag|float|marquee|toast|rings|schematic|screen|paper, at, until?, dur?, position?, ...props } (screen: phone|laptop|monitor|tv|tablet, style?: messaging|video-feed|profile|game-page|search|email; paper: note|letter|card|sign|grade|poster; real brands allowed; min reading duration max(1.5, words/3)s)"),
+					hook: z.union([z.enum(HOOK_TYPES), z.object({ type: z.enum(HOOK_TYPES), note: z.string().optional() })]).optional().describe(`The opening hook chosen for this story (video_manual lists what each shows): ${HOOK_TYPES.join(" | ")}; or { type, note }. Recorded in timeline.json; the answer's advice notes a hook type the folder's last episodes already opened on`),
+					overlays: z.array(z.record(z.string(), z.unknown())).optional().describe("On-screen elements cued like edit cues: { type: title|chip|dial|gauge|tag|float|marquee|toast|rings|schematic|screen|paper, at, until?, dur?, position?, ...props } (dial: a suffix such as \" jours\" makes it a count, \"41 jours\", not a clock; screen: phone|laptop|monitor|tv|tablet, style?: messaging|video-feed|profile|game-page|search|email; paper: note|letter|card|sign|grade|poster; real brands allowed; min reading duration max(1.5, words/3)s)"),
 					transitions: z.array(z.record(z.string(), z.unknown())).optional(),
 					grades: z.array(z.record(z.string(), z.unknown())).optional(),
 					finish: z.union([z.boolean(), z.record(z.string(), z.unknown())]).optional(),
@@ -127,23 +129,11 @@ export function videoStudioTools({ tool, text }) {
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, sets, shots, edit, fx, overlays, transitions, grades, finish, acts, merge, lead, tail, rootDir }) => {
+			async ({ slug, merge, rootDir, ...fields }) => {
 				try {
-					if (sets || shots || edit || fx || overlays || transitions || grades || finish !== undefined || acts || lead !== undefined || tail !== undefined) {
+					if (hasPlanFields(fields)) {
 						const { episode } = readEpisode(slug, { rootDir });
-						({ sets, shots, edit, fx, overlays, transitions, grades, acts } = mergePlanFields(episode, { sets, shots, edit, fx, overlays, transitions, grades, acts }, merge === true));
-						if (acts) episode.acts = acts;
-						if (sets) episode.sets = sets;
-						if (shots) episode.shots = shots;
-						if (edit) episode.edit = edit;
-						if (fx) episode.fx = fx;
-						if (overlays) episode.overlays = overlays;
-						if (transitions) episode.transitions = transitions;
-						if (grades) episode.grades = grades;
-						if (finish !== undefined) episode.finish = finish;
-						if (lead !== undefined) episode.lead = lead;
-						if (tail !== undefined) episode.tail = tail;
-						writeEpisode(slug, episode, { rootDir });
+						writeEpisode(slug, applyPlanFields(episode, fields, merge === true), { rootDir });
 					}
 					const { episode: held } = readEpisode(slug, { rootDir });
 					if (merge === true && !held.edit?.length && !held.shots?.length) return text(JSON.stringify({ ok: true, slug, saved: true, note: "Plan saved: add shots and edit cues to compile the timeline." }));
@@ -151,7 +141,7 @@ export function videoStudioTools({ tool, text }) {
 					return text(JSON.stringify({
 						ok: true, slug: timeline.slug, timelineFile: paths.timelineFile, shotlistFile: paths.shotlistFile,
 						aspect: timeline.aspect, fps: timeline.fps, durationSec: timeline.durationSec, totalFrames: timeline.totalFrames,
-						shotCount: timeline.shots.length, segmentCount: timeline.segments.length, fxCount: timeline.fx.length, overlayCount: timeline.overlays.length, pace: timeline.pace,
+						shotCount: timeline.shots.length, segmentCount: timeline.segments.length, fxCount: timeline.fx.length, overlayCount: timeline.overlays.length, pace: timeline.pace, hook: timeline.hook, advice: timeline.advice,
 						acts: timeline.acts.map(({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets }) => ({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets })),
 						// a long episode has hundreds of segments: the list stays in shotlist.md past 60
 						segments: timeline.segments.length > 60 ? undefined : timeline.segments.map((s) => ({ id: s.id, shot: s.shot, set: s.set, startSec: s.startSec, endSec: s.endSec, durationSec: s.durationSec, size: s.size, view: s.view, move: s.move, reverse: s.reverse, cue: s.cue })),
