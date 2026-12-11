@@ -62,7 +62,10 @@ function applyCharacterUpdates(scene, chars) {
 	for (const spec of chars) {
 		if (!spec || typeof spec !== "object") continue;
 		const id = spec.id ? String(spec.id) : `char-${list.length + 1}`;
-		const idx = list.findIndex((c) => c.id === id);
+		let idx = list.findIndex((c) => c.id === id);
+		// A named cast member takes over the stand-in video_sync_scene seeded (char-a at the origin, no subject) rather
+		// than leaving it in the set as a second body
+		if (idx < 0 && spec.subject) idx = list.findIndex((c) => !c.subject && /^char-[a-z]$/.test(c.id) && !chars.some((s) => s?.id === c.id));
 		if (idx >= 0) list[idx] = createCharacterEntry({ ...list[idx], ...spec, id }, idx);
 		else list.push(createCharacterEntry({ model: NEW_CHARACTER_MODEL, ...spec, id }, list.length));
 	}
@@ -181,6 +184,8 @@ export async function dressEpisodeSet({
 	if (Array.isArray(removeIds) && removeIds.length) {
 		const rm = new Set(removeIds.map(String));
 		scene.objects = scene.objects.filter((o) => !rm.has(o.id) && !rm.has(o.name));
+		// a character is removed by its id too (the placement advice names it so: "char-a")
+		if (Array.isArray(scene.stage?.characters)) scene.stage.characters = scene.stage.characters.filter((c) => !rm.has(c.id));
 	}
 	applyLightingConfig(scene.stage, lighting);
 	if (Array.isArray(characters) && characters.length) applyCharacterUpdates(scene, characters);
