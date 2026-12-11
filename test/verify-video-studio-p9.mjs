@@ -88,6 +88,16 @@ try {
 	assert.ok(Math.abs(focused.target.x - 2.1) < 0.01 && focused.extent < 0.5, "the focus resolves to the phone, not the table");
 	assert.equal(resolveFocus(sceneOf("rue"), byId.S1).extent > 10, true, "« les maisons » is the whole row");
 	assert.deepEqual(resolveFocus(sceneOf("salon"), { focusAt: { x: 5, y: 1, z: 5 }, focusSize: 2 }).target, { x: 5, y: 1, z: 5 }, "an explicit point wins");
+	// lkh5cDooI4U: an imported model is its measured size, a focus may name an extra, and a name said in full wins
+	const room = {
+		objects: [{ id: "mesh-3", name: "casque", renderer: "mesh", x: 0, y: 0.75, z: -1, scaleX: 1, scaleY: 1, scaleZ: 1, footprint: { width: 0.19, depth: 0.16 }, height: 0.18 }],
+		stage: { characters: [1, 2, 3, 4].map((n) => ({ id: `j${n}`, subject: `Joueur ${n}`, x: n * 1.6 - 4, z: -1.3 })) },
+	};
+	assert.ok(resolveFocus(room, { kind: "insert", focus: "casque" }).extent < 0.25, "an 18 cm headset is no 1.2 m object");
+	const extra = resolveFocus(room, { kind: "broll", focus: "Joueur 2" });
+	assert.equal(extra.found, true);
+	assert.ok(Math.abs(extra.target.x + 0.8) < 1e-9 && Math.abs(extra.target.z + 1.3) < 1e-9, "the extra Joueur 2, not the four players");
+	assert.ok(resolveFocus(room, { kind: "broll", focus: "les joueurs" }).extent > 4, "« les joueurs » is the whole row");
 	const ecuSmall = computeShotFraming({ size: "ECU", view: "front", target: { x: 0, y: 0.5, z: 0 }, focusExtent: 0.15 });
 	const ecuPerson = computeShotFraming({ size: "ECU", view: "front", target: { x: 0, y: 0.5, z: 0 } });
 	assert.ok(dist(ecuSmall.start.pos, { x: 0, y: 0.5, z: 0 }) < dist(ecuPerson.start.pos, { x: 0, y: 0.5, z: 0 }) / 2, "a small focus gets a closer camera");

@@ -54,6 +54,10 @@ function boxOf(objects) {
 
 /** The objects whose name shares the most words with the focus (all those tied at the top: "les maisons" is the whole row). */
 function matches(objects, focus) {
+	// a name said in full wins over shared words ("Joueur 2" is that extra, not the four "Joueur <n>")
+	const exact = String(focus ?? "").trim().toLowerCase();
+	const same = exact ? objects.filter((o) => String(o.name ?? "").trim().toLowerCase() === exact) : [];
+	if (same.length) return same;
 	const wanted = tokens(focus).map(singular);
 	if (!wanted.length) return [];
 	const scored = objects.map((o) => {
@@ -71,7 +75,12 @@ function matches(objects, focus) {
 export function resolveFocus(scene, shot) {
 	if (shot?.focusAt) return { target: { x: shot.focusAt.x, y: shot.focusAt.y, z: shot.focusAt.z }, groupSpan: 0, facingDeg: 0, extent: num(shot.focusSize, 3), found: true };
 	const objects = (scene.objects ?? []).filter(framable);
-	const named = matches(objects, shot?.focus);
+	// a focus may name a character of the set (a B-roll on an extra: "Joueur 2"), taken as a standing body
+	const bodies = (scene.stage?.characters ?? []).filter((c) => c && !c.hidden && c.subject).map((c) => ({
+		id: c.id, name: c.subject, renderer: "cube", x: num(c.x), y: 0, z: num(c.z), rot: num(c.rot),
+		scaleX: 0.5 * num(c.scale, 1), scaleY: 1.7 * num(c.scale, 1), scaleZ: 0.5 * num(c.scale, 1),
+	}));
+	const named = matches([...objects, ...bodies], shot?.focus);
 	const group = named.length ? named : objects;
 	if (!group.length) return { target: { x: 0, y: 1.2, z: 0 }, groupSpan: 0, facingDeg: 0, extent: num(shot?.focusSize, 6), found: false };
 	const box = boxOf(group);
