@@ -80,9 +80,11 @@ function sceneShot(scene, shot, row, asked, dry, planShot = shot, avoid) {
 	};
 }
 
-/** A cutaway or an insert: aimed at the focus it is given, else left as it is (never framed on a character). */
-function focusShot(scene, shot, row, settings, aspect) {
-	if (!settings.focus && !settings.size && !settings.view) return { status: "skipped", why: `${normalizeKind(shot.kind) === "insert" ? "an insert" : "a cutaway"}: not framed on a character; give focus (a set object, in words) to aim it` };
+/** A cutaway or an insert: aimed at the focus it is given; asked alone, at the plan's own focus in the set as it now
+ *  stands (a piece moved since); else left as it is (framing a whole set keeps a cutaway placed by hand). Never framed
+ *  on a character. */
+function focusShot(scene, shot, row, settings, aspect, alone = false) {
+	if (!settings.focus && !settings.size && !settings.view && !(alone && (shot.focus || shot.focusAt))) return { status: "skipped", why: `${normalizeKind(shot.kind) === "insert" ? "an insert" : "a cutaway"}: not framed on a character; give focus (a set object, in words) to aim it` };
 	const aimed = { ...shot, ...(settings.focus ? { focus: settings.focus, focusAt: undefined } : {}), ...(settings.size ? { size: settings.size } : {}), ...(settings.view ? { view: settings.view } : {}) };
 	const keys = focusCameraKeys(scene, aimed, { startFrame: num(row.startFrame), endFrame: num(row.endFrame), aspect });
 	const unused = ["height", "offset"].filter((k) => settings[k] !== undefined);
@@ -128,7 +130,7 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 		const shot = state.planned.get(id), at = state.where.get(id);
 		if (!shot || !at) { report.push({ id, status: "skipped", why: shot ? "not synced into the project (video_sync_scene)" : "not in timeline.json" }); continue; }
 		const planShot = (state.episode?.shots ?? []).find((s) => s.id === id) ?? shot;
-		const out = isFocusShot(shot) ? focusShot(at.scene, shot, at.row, settings, state.timeline.aspect || "9:16") : sceneShot(at.scene, shot, at.row, settings, dry, planShot, neighbourKinds(state, id));
+		const out = isFocusShot(shot) ? focusShot(at.scene, shot, at.row, settings, state.timeline.aspect || "9:16", ids.length === 1) : sceneShot(at.scene, shot, at.row, settings, dry, planShot, neighbourKinds(state, id));
 		if (out.row && !dry) Object.assign(at.row, out.row);
 		if (out.planPatch && !dry) { Object.assign(shot, out.planPatch); timelineChanged = true; }
 		report.push({ id, status: out.status, ...(out.why ? { why: out.why } : {}), ...(out.text ? { text: out.text } : {}), ...(out.tried ? { tried: out.tried } : {}), ...(out.told ?? {}) });

@@ -97,10 +97,11 @@ try {
 	assert.equal(frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S2" }).ok, false);
 	assert.ok(ms < 20000, `search took ${ms} ms`);
 
-	// an insert is never framed on a character, blocked or not
-	const insertBefore = keysOf("S4");
-	assert.equal(frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S4" }).shots[0].status, "skipped");
-	assert.equal(keysOf("S4"), insertBefore, "the insert is untouched");
+	// an insert is never framed on a character, blocked or not: asked alone, it is aimed again on its plan's focus
+	const insert = frameEpisodeShots({ slug, rootDir: tmpRoot, shotId: "S4" }).shots[0];
+	assert.equal(insert.status, "framed");
+	assert.equal(insert.focus, "le mur", JSON.stringify(insert));
+	assert.equal(insert.subject, undefined, "not on a character");
 	console.log(`PASS verify-video-studio-p34 (same-side 3/4 taken for a blocked front in ${msA} ms, opposite 3/4 behind a wall, repeat of S1 passed over, all blocked listed (${b.tried.length} tried); blocked search ${ms} ms)`);
 } finally {
 	rmSync(tmpRoot, { recursive: true, force: true });
