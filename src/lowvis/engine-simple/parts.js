@@ -7,12 +7,12 @@
 //    resolveParts writes them as the prop's own {on, at} before the engine reads the spec. The same form with on: a
 //    character id names a drawn part of that body (body-parts.js; the scene's `figure`, the look it is drawn in): at
 //    from that part's centre in its joint's frame, written as {joint, of, at} (of left out on the own body).
-//  - a seat: sit {on, part} sits on that part's top; sit {on} on a prop with parts sits on the highest drawn top under the
-//    hips (spec-layers.js), the box top where nothing is drawn under them.
+//  - a seat: sit {on, part} sits on that part's top; sit {on} on a prop with parts sits on the highest seat-high drawn top under the
+//    hips (seatUnder: 0.35 to 0.74 m for a body of scale 1; else the highest top there; spec-layers.js), the box top where nothing is drawn under them.
 //  - a stand: a foot of a body action {on: propId} on a prop with parts stands on the drawn top under it (spec-layers.js).
 //  - the distance of a point to the nearest part (src/lowvis/pi/gaps.mjs, inside.mjs).
 // Pure JS: node, the browser and the sidecar.
-import { qAxisAngle, qConj, qMul, qRotate } from "../rig17.js";
+import { INDEX as J, REST, qAxisAngle, qConj, qMul, qRotate } from "../rig17.js";
 import { add, sub } from "./math.js";
 import { bodyPartOf } from "./body-parts.js";
 
@@ -73,10 +73,22 @@ export function spanAt(b, x, z) {
 /** The top of a part's box over the vertical line through prop-frame [x, z] (prop-frame y), or null when the line misses it. */
 export const topAt = (b, x, z) => spanAt(b, x, z)?.[1] ?? null;
 /** The highest drawn top under a prop-frame point [x, z] no higher than `most` (prop frame), or null when none is. */
-export function topUnder(boxes, x, z, most = Infinity) {
+export const topUnder = (boxes, x, z, most = Infinity) => topPartUnder(boxes, x, z, most)?.y ?? null;
+/** As topUnder, with the part that has it: { y, part (its box) }, or null. */
+function topPartUnder(boxes, x, z, most = Infinity, least = -Infinity, wide = 0) {
 	let top = null;
-	for (const b of boxes ?? []) { const y = topAt(b, x, z); if (y != null && y <= most + 1e-9 && (top == null || y > top)) top = y; }
+	for (const b of boxes ?? []) { const y = topAt(b, x, z); if (y != null && y <= most + 1e-9 && y >= least - 1e-9 && Math.min(b.h[0], b.h[2]) * 2 >= wide && (top == null || y > top.y)) top = { y, part: b }; }
 	return top;
+}
+// What a body sits on without a part named: a top between 0.65 and 1.4 knee heights over the floor (0.35 to 0.74 m at
+// scale 1), a hip joint's width across if one is, the highest such under the hips; else the highest top under them.
+const KNEE = REST[J.LeftLeg][1], HIP_WIDTH = 2 * REST[J.LeftUpLeg][0];
+/** The seat of a sit {on} with no part, under prop-frame [x, z] for a body of scale s over a floor at prop-frame height floor:
+ *  { y, part: its box, fell: true when no top is a seat and the highest top under the hips is taken }, or null with none. */
+export function seatUnder(boxes, x, z, s, floor) {
+	const [hi, lo] = [floor + 1.4 * KNEE * s, floor + 0.65 * KNEE * s];
+	const seat = topPartUnder(boxes, x, z, hi, lo, HIP_WIDTH * s) ?? topPartUnder(boxes, x, z, hi, lo);
+	return seat ?? (fell => fell && { ...fell, fell: true })(topPartUnder(boxes, x, z));
 }
 
 /** A place on a part written as the prop's own: { on, part, at?, ...rest } -> { on, at: the point, ...rest }; on a

@@ -7,8 +7,8 @@
 //     A `to` here or in launch may be a place on a prop as for a hand: the floor under it as the scene puts the prop.
 //     A planted foot stands on a top under it up to 0.43 m (times the body's scale) over the plant before; a run's on none higher.
 //     sit {on:propId} | stand | kneel | lie {on:propId, head:deg}
-//     A prop with parts (its drawn shape): sit {on} sits on the highest part top under the hips (sit {on, part}: on that
-//     part's top), and on any body action `on` it but lie each foot stands on the part top under it (up to 0.5 m up).
+//     A prop with parts (its drawn shape): sit {on} sits on its highest seat-high part top under the hips (0.35-0.74 m, scale 1; else the
+//     highest top, told) (sit {on, part}: on that part's top); on any body action `on` it but lie each foot stands on the part top under it (up to 0.5 m up).
 //     launch {to?:[x,z], heading?, vel?:[x,y,z]}   the body leaves the ground: from this frame to its next body action its
 //     hips fly the path gravity gives, as high as that time in the air takes them, and it comes down on to, facing heading;
 //     or it leaves with the velocity vel (m/s) and comes down where gravity brings it (detail on use).

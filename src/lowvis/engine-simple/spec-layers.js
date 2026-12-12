@@ -5,7 +5,7 @@ import { hold, home, locomote, shuffle, standB } from "./gait.js";
 import { kneel, lie, sit, stand } from "./posture.js";
 import { PAD, across, offBox } from "./prop-frame.js";
 import { carriedFrames, carryState } from "./carry.js";
-import { partOf, standOnParts, topAt, topUnder } from "./parts.js";
+import { partOf, seatUnder, standOnParts, topAt, topUnder } from "./parts.js";
 import { fly, launch, raised } from "./air.js";
 import { STEP, beyond, legTiming, settled, stepFeet } from "./legs.js";
 import { lineHold } from "./line.js";
@@ -142,13 +142,15 @@ const flat = (p, x, z) => { const d = offBox(p, [x, p.c[1], z]); return Math.hyp
 const topOn = (p, [x, z]) => { const cs = Math.cos(p.turn), sn = Math.sin(p.turn), y = topUnder(p.parts, (x - p.c[0]) * cs - (z - p.c[2]) * sn, (x - p.c[0]) * sn + (z - p.c[2]) * cs, 0.5 - p.c[1]); return y == null ? 0 : p.c[1] + y; };
 const ownToWorld = (p, v) => { const cs = Math.cos(p.turn), sn = Math.sin(p.turn); return [p.c[0] + v[0] * cs + v[2] * sn, p.c[1] + v[1], p.c[2] - v[0] * sn + v[2] * cs]; };
 /** The seat top (world y) of a sit on prop p with drawn parts: over the point the hips end on (st moved back by `back`),
- *  the top of part `seat` there (at its centre when the hips end off it), else the highest drawn top under the hips (the
- *  box top when nothing is drawn under them). */
-function drawnSeat(p, seat, st, back) {
+ *  the top of part `seat` there (at its centre when the hips end off it), else the seat-high drawn top under the hips
+ *  (parts.js seatUnder, for a body of scale s over `level`; the highest top when none is seat-high; the box top when
+ *  nothing is drawn under them). picked: the part taken when it is not a seat. */
+function drawnSeat(p, seat, st, back, s, level) {
 	const B = standB(st), x = B.p[0] - Math.sin(st.yaw) * back - p.c[0], z = B.p[2] - Math.cos(st.yaw) * back - p.c[2];
 	const cs = Math.cos(p.turn), sn = Math.sin(p.turn), lx = x * cs - z * sn, lz = x * sn + z * cs;
-	const y = seat ? topAt(seat, lx, lz) ?? topAt(seat, seat.c[0], seat.c[2]) ?? seat.c[1] + seat.h[1] : topUnder(p.parts, lx, lz);
-	return p.c[1] + (y ?? p.size[1] / 2);
+	const under = seat ? null : seatUnder(p.parts, lx, lz, s, level - p.c[1]);
+	const y = seat ? topAt(seat, lx, lz) ?? topAt(seat, seat.c[0], seat.c[2]) ?? seat.c[1] + seat.h[1] : under?.y;
+	return { y: p.c[1] + (y ?? p.size[1] / 2), picked: under?.fell ? under.part.name : undefined };
 }
 
 /** One posture change of n frames from state st. A sit on a prop tells ctx.note how far its hips end from the seat's
@@ -159,9 +161,10 @@ function posture(c, a, st, n, prop, ctx, legs) {
 		// a part to sit on (its centre is where the hips go back toward); with drawn parts the seat is the drawn top under the hips
 		const seat = prop && a.o.part != null ? partOf(prop.parts, a.o.part, prop.id, `${c.id} sit at frame ${a.f}`) : null, toward = seat ? ownToWorld(prop, seat.c) : prop?.c;
 		const d = prop ? Math.hypot(toward[0] - st.p[0], toward[2] - st.p[1]) : 0.33, back = Math.min(0.35, d);
-		const top = Number.isFinite(a.o.height) ? a.o.height : prop.parts ? drawnSeat(prop, seat, st, back) : prop.c[1] + prop.size[1] / 2;
+		const drawn = !Number.isFinite(a.o.height) && prop.parts ? drawnSeat(prop, seat, st, back, c.scale ?? 1, ctx.level ?? 0) : null;
+		const top = Number.isFinite(a.o.height) ? a.o.height : drawn ? drawn.y : prop.c[1] + prop.size[1] / 2;
 		const r = sit(st, n, { y: top - (ctx.level ?? 0), back }, legs), h = r.frames.at(-1)?.p;
-		if (prop && h) ctx.note?.({ f: a.f, verb: "sit", prop: prop.id, off: flat(prop, h[0], h[2]), feetIn: st.feet.filter(ft => flat(prop, ft.g[0], ft.g[1]) === 0).length });
+		if (prop && h) ctx.note?.({ f: a.f, verb: "sit", prop: prop.id, ...(drawn?.picked ? { picked: drawn.picked } : {}), off: flat(prop, h[0], h[2]), feetIn: st.feet.filter(ft => flat(prop, ft.g[0], ft.g[1]) === 0).length });
 		return r;
 	}
 	if (a.verb === "stand") return stand(st, n, legs, ctx.ground) ?? { frames: hold(st, n), st };
