@@ -19,6 +19,7 @@ import { GIZMO_LAYER } from "./dualview.jsx";
 import { CUTOUT_KIND, MESH_KIND, EMPTY_KIND, EMPTY_MARKER_SIZE, SCULPT_KIND } from "./scene-objects.js";
 import { TEXT_KIND } from "./text/text-record.js";
 import { MarkObject } from "./mark/mark-object.jsx";
+import { placeScreenPlate, ScreenPlate } from "./screen-feed/screen-plate.jsx";
 import { placeMarkGrowth } from "./mark/mark-geometry.js";
 import { TextObject } from "./text/text-object.jsx";
 import { useSharedSculpt } from "./shared-sculpt.js";
@@ -337,6 +338,7 @@ function SceneObject({ object, selected, frameRef = null, take = null, attachFra
 		if (object.mark && frameRef) placeMarkGrowth(group, object, frame);
 		// A light's level, flicker and aim, and a glow, for this frame (scene-light-place.js).
 		placeObjectLook(group, object, frame, take, aimAtFor(registryRef, travelLookupRef, attachFrameRef, cast));
+		placeScreenPlate(group, object, frame, take);
 	};
 	useFrame(place);
 	useLookRefresh(object);
@@ -377,6 +379,7 @@ function SceneObject({ object, selected, frameRef = null, take = null, attachFra
 			userData={{ sceneObjectId: object.id }}
 		>
 			<SceneObjectContent object={object} depthRank={depthRank} />
+			{object.screen && <ScreenPlate object={object} />}
 			{selected && <SelectionBox object={object} />}
 		</group>
 	);

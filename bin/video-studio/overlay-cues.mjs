@@ -11,7 +11,7 @@ const OVERLAY_TYPES = Object.freeze(["title", "chip", "dial", "gauge", "tag", "f
 const GRAPHIC_KINDS = Object.freeze(["schematic", "title", "screen", "page"]);
 export const isGraphicKind = (kind) => GRAPHIC_KINDS.includes(kind);
 
-const RESERVED = new Set(["type", "at", "atWord", "time", "atSec", "frame", "until", "dur", "props", "position", "anchor", "id"]);
+const RESERVED = new Set(["type", "at", "atWord", "time", "atSec", "frame", "until", "dur", "props", "position", "anchor", "id", "on"]);
 const DEFAULT_SEC = Object.freeze({ title: 3.2, chip: 2.5, dial: 4, gauge: 3.5, tag: 2.5, float: 1, marquee: 2.5, toast: 1.6, rings: 0.8, schematic: 5, screen: 3.5, paper: 3.5 });
 const MAX_ITEMS = 60;
 
@@ -42,6 +42,14 @@ function cleanProps(entry, type) {
 	return props;
 }
 
+/** `on`: the object of the set a screen overlay is shown on (screen-on.mjs finds it), not laid flat over the picture. */
+function onTarget(entry, type, idx) {
+	if (entry.on === undefined || entry.on === null) return null;
+	if (type !== "screen") throw new Error(`overlays[${idx}] (${type}): "on" belongs to a screen overlay only.`);
+	if (typeof entry.on !== "string" || !entry.on.trim() || entry.on.trim().length > 60) throw new Error(`overlays[${idx}] (screen): "on" must be the name or the id of an object of the set (up to 60 characters), got ${JSON.stringify(entry.on)}.`);
+	return entry.on.trim();
+}
+
 /** Resolve the episode's overlay entries against the words, the shot starts and the compiled segments. */
 export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames, segments = [], lang = "fr" }) {
 	const out = [];
@@ -51,11 +59,12 @@ export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames,
 		if (!OVERLAY_TYPES.includes(type)) throw new Error(`overlays[${idx}]: unknown type "${type}" (expected ${OVERLAY_TYPES.join(", ")}).`);
 		const position = entry.position ?? entry.anchor ?? null;
 		if (typeof position === "string" && !POSITION_NAMES.includes(position)) throw new Error(`overlays[${idx}]: unknown position "${position}" (expected ${POSITION_NAMES.join(", ")} or { x, y } fractions).`);
-		const props = cleanProps(entry, type);
+		const props = cleanProps(entry, type), on = onTarget(entry, type, idx);
 		if ((type === "screen" || type === "paper") && !props.lang) props.lang = lang || "fr";
 		const cue = entryCue(entry);
 		const startFrame = resolveCue(cue, words, { fps, prevFrame: 0, lead: 0, shotStarts });
 		const graphic = segments.find((seg) => isGraphicKind(seg.kind) && startFrame >= seg.startFrame && startFrame < seg.endFrame);
+		if (on && graphic) throw new Error(`overlays[${idx}] (screen): "on" shows the screen on an object of the 3D set, but frame ${startFrame} is in ${graphic.shot} (a ${graphic.kind} shot with no 3D clip): cue it to a 3D shot.`);
 		if (graphic && (type === "screen" || type === "paper") && props.full === undefined) props.full = true;
 		let endFrame;
 		if (entry.until !== undefined && entry.until !== null && entry.until !== "") endFrame = resolveCue(entry.until, words, { fps, prevFrame: startFrame, lead: 0, shotStarts });
@@ -78,7 +87,7 @@ export function resolveOverlays(raw, words, { fps, shotStarts = {}, totalFrames,
 		out.push({
 			id: `ov${String(idx + 1).padStart(2, "0")}`, type, cue: String(cue), startFrame, endFrame, durationFrames: endFrame - startFrame,
 			startSec: Number((startFrame / fps).toFixed(3)), endSec: Number((endFrame / fps).toFixed(3)),
-			position, props,
+			position, props, ...(on ? { on } : {}),
 		});
 	});
 	return out;

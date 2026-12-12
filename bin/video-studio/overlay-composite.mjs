@@ -10,6 +10,9 @@ const OVERLAY_FRAMES_VERSION = 2; // 2: readable readouts in 9:16 (lot V4), so c
 export const overlayManifestPath = (paths) => join(paths.outDir, "overlays", "manifest.json");
 export const isGraphicSegment = (seg) => isGraphicKind(seg?.kind);
 
+/** The overlays laid flat over the picture: a screen with `on` is drawn on its object in the 3D clip instead (screen-feed.mjs). */
+export const flatOverlays = (overlays) => (overlays ?? []).filter((ov) => !ov.on);
+
 /** What the frames depend on: change any of it and they are drawn again. */
 export function overlayHash(overlays, { width, height, fps, mock = false }) {
 	return createHash("sha256").update(JSON.stringify({ v: OVERLAY_FRAMES_VERSION, overlays, width, height, fps, mock: !!mock })).digest("hex").slice(0, 16);
@@ -22,7 +25,7 @@ export function graphicSegmentInput(seg, { width, height, fps }) {
 
 /** The rendered frames of this timeline's overlays (null when it has none); throws when they are missing or stale. */
 export function loadOverlayFrames(paths, timeline) {
-	const overlays = timeline.overlays ?? [];
+	const overlays = flatOverlays(timeline.overlays);
 	if (!overlays.length) return null;
 	const file = overlayManifestPath(paths);
 	if (!existsSync(file)) throw new Error(`Overlay frames missing for "${paths.slug}" (${overlays.length} overlays planned). Run video_render_clips first.`);

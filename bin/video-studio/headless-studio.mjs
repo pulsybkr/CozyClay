@@ -19,7 +19,7 @@ const CHROME_CANDIDATES = [
 // A cast's anime figures (src/vroid-skin.jsx) load their .vrm after the project opens: no frame is drawn before every
 // skinned character's figure stands (counting only the loads in flight passed before a skin had even mounted).
 const SKINS_READY = `(() => { const want = (window.__cozyclay?.characters ?? []).filter((c) => c?.skin && !c.hidden).length;
-	return !(window.__cozySkinsPending?.() > 0) && (window.__cozySkinsShown?.() ?? 0) >= want; })()`;
+	return !(window.__cozySkinsPending?.() > 0) && !(window.__cozyScreensPending?.() > 0) && (window.__cozySkinsShown?.() ?? 0) >= want; })()`;
 const SKINS_TIMEOUT_MS = 240_000;
 
 const MIME = Object.freeze({

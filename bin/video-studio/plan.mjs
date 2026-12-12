@@ -11,6 +11,7 @@ import { kindFields } from "./shot-kind.mjs";
 import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
 import { planProps } from "./action-props.mjs";
 import { planChanges, resolveChanges } from "./shot-changes.mjs";
+import { resolveScreenOn } from "./screen-on.mjs";
 import { planPresence } from "./presence.mjs";
 import { planStaging } from "./plan-staging.mjs";
 
@@ -255,6 +256,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 	}
 
 	const overlays = resolveOverlays(episode.overlays, words, { fps, shotStarts, totalFrames, segments, lang: episode.lang || "fr" });
+	resolveScreenOn({ overlays, segments, sets: episode.sets ?? {}, projectFile: paths.projectFile }); // overlays[].on: the object of the set (screen-on.mjs)
 	const profile = lengthProfile(episode);
 	const acts = compileActs(episode.acts, segments, { fps });
 	const pace = auditPace(segments, { fps, profile, acts });

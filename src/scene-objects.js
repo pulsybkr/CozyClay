@@ -30,6 +30,7 @@ import { objectSize } from "./object-size.js";
 import { EFFECT_ENTRY, effectFields } from "./effects/effect-record.js";
 import { TEXT_ENTRY, TEXT_KIND, textFields, textPatch } from "./text/text-record.js";
 import { MARK_ENTRY, MARK_KIND, markFields, markPatch } from "./mark/mark-record.js";
+import { screenFields } from "./screen-feed/screen-record.js";
 import { LIGHT_KIND, LIGHT_MENU_ENTRIES, lightLibraryEntry, objectLookFields, objectLookPatch, objectGraspFields, objectGraspPatch, objectMaterialKeys } from "./object-look.js";
 import { floorSlabMinY } from "./floor-slab.js";
 export { OBJECT_COLORS, normalizeObjectColor, rememberObjectColor, readStoredObjectColors, writeStoredObjectColors } from "./object-colors.js";
@@ -1059,10 +1060,8 @@ export function normalizeSceneObject(record) {
 				: { footprint: { ...entry.footprint }, height: entry.height, supportY: Number.isFinite(entry.supportY) ? entry.supportY : entry.height }),
 		// A light's light, and a glow on any record (object-look.js); grasp sockets (object-grasp.js).
 		...objectLookFields(record, entry), ...objectGraspFields(record),
-		// An effect record's emitter (src/effects/effect-record.js).
-		...effectFields(record),
-		// A text's words; its box is measured from them (src/text/text-record.js).
-		...textFields(record), ...markFields(record),
+		// An effect's emitter (effect-record.js); a text's words, its box measured from them (text-record.js); a screen's feed (screen-record.js).
+		...effectFields(record), ...textFields(record), ...markFields(record), ...screenFields(record),
 		// Who made it, in which turn, for which motion, and what its maker said it is for (object-made.js).
 		...madeFields(record),
 	};

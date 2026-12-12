@@ -13,6 +13,7 @@ import { holdRestPoses } from "./hold-pose.mjs";
 import { guardProjectLights } from "./light-guard.mjs";
 import { remoteRenderMode, renderOnModal } from "./render-remote.mjs";
 import { renderEpisodeOverlays } from "./overlay-episode.mjs";
+import { applyScreenFeeds } from "./screen-feed.mjs";
 import { restorePlannedMoves } from "./move-restore.mjs";
 import { createAbortError, execTimeoutMs } from "./process-guard.mjs";
 import { BT709_ENCODE_ARGS, BT709_VF } from "./bt709.mjs";
@@ -120,7 +121,9 @@ export async function renderEpisodeClips({
 	let projectRaw = readFileSync(paths.projectFile, "utf8");
 	// a character at rest (the T) holds its last pose through the shots nobody animated (hold-pose.mjs)
 	const held = JSON.parse(projectRaw), lightWarnings = guardProjectLights(held);
-	if (holdRestPoses(held) || lightWarnings.length) { projectRaw = JSON.stringify(held); withEpisodeLockSync(paths, () => writeJsonAtomic(paths.projectFile, held, { indent: null })); }
+	// what the screen objects of the set show (overlays with `on`, screen-feed.mjs) rides the project file, as a cloud render reads it
+	const fed = applyScreenFeeds(held, timeline);
+	if (holdRestPoses(held) || lightWarnings.length || fed) { projectRaw = JSON.stringify(held); withEpisodeLockSync(paths, () => writeJsonAtomic(paths.projectFile, held, { indent: null })); }
 	// a move the plan asked for that a reframe left still is given back here, in memory only: the file stays the one an
 	// open Studio holds (move-restore.mjs). The keys change, so the clip's hash does too: no still clip is served again.
 	const moves = restorePlannedMoves(held, timeline);
