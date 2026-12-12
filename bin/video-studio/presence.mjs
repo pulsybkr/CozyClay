@@ -36,6 +36,19 @@ export function planPresence(def) {
 	return out;
 }
 
+/**
+ * A shot's object events as cast keys: { appears, gone } from `appears` / `gone` and from `changes` (shot-changes.mjs: object
+ * goes, becomes appears), and `cuts` ([{ gone, appears, offset }]) for the changes that fall inside the shot, after its start:
+ * the shot shows `object` first, `becomes` from offset frames on (the end state is the same as for a change at its start).
+ */
+function objectEvents(s) {
+	const keys = (list) => (Array.isArray(list) ? list : []).map(castKey).filter(Boolean), changes = (Array.isArray(s.changes) ? s.changes : []).filter((c) => c?.object && c?.becomes);
+	return {
+		appears: [...keys(s.appears), ...keys(changes.map((c) => c.becomes))], gone: [...keys(s.gone), ...keys(changes.map((c) => c.object))],
+		cuts: changes.filter((c) => c.offset > 0).map((c) => ({ gone: castKey(c.object), appears: castKey(c.becomes), offset: c.offset })),
+	};
+}
+
 /** Normalized cast keys identifying a Studio character (subject, name, lowvis-stripped id, or non-generic id). */
 function characterKeys(c) {
 	const rawId = String(c?.id ?? ""), stripped = /^lowvis-/i.test(rawId) ? castKey(stripLowvis(rawId)) : "";
@@ -100,8 +113,9 @@ export function resolveSetPresence(timeline, setId) {
 	// Pre-scan object appears/gone events: an object whose first event is `appears` starts hidden (0); `gone`-only starts shown (1).
 	const objState = new Map();
 	for (const s of shots) {
-		for (const n of Array.isArray(s.appears) ? s.appears : []) { const k = castKey(n); if (k && !objState.has(k)) objState.set(k, 0); }
-		for (const n of Array.isArray(s.gone) ? s.gone : []) { const k = castKey(n); if (k && !objState.has(k)) objState.set(k, 1); }
+		const { appears, gone } = objectEvents(s);
+		for (const k of appears) if (!objState.has(k)) objState.set(k, 0);
+		for (const k of gone) if (!objState.has(k)) objState.set(k, 1);
 	}
 
 	let hasExplicit = false, inherited = null, prevActive = null;
@@ -118,9 +132,10 @@ export function resolveSetPresence(timeline, setId) {
 		const leaving = prevActive ? [...prevActive].filter(([k]) => !extraKeys.has(k) && !active.has(k)).map(([, n]) => n) : [];
 		const absent = [...allKnown].filter(([k]) => !extraKeys.has(k) && !presentKeys.has(k)).map(([, n]) => n);
 
-		for (const n of Array.isArray(s.appears) ? s.appears : []) { const k = castKey(n); if (k) objState.set(k, 1); }
-		for (const n of Array.isArray(s.gone) ? s.gone : []) { const k = castKey(n); if (k) objState.set(k, 0); }
-		byShot.set(s.id, { explicit, present: [...active.values()], presentKeys, absent, extras, entering, leaving, objectVis: new Map(objState) });
+		const { appears, gone, cuts } = objectEvents(s), objectCuts = new Map(cuts.flatMap((c) => [[c.gone, { before: 1, offset: c.offset }], [c.appears, { before: 0, offset: c.offset }]]));
+		for (const k of appears) objState.set(k, 1);
+		for (const k of gone) objState.set(k, 0);
+		byShot.set(s.id, { explicit, present: [...active.values()], presentKeys, absent, extras, entering, leaving, objectVis: new Map(objState), objectCuts });
 		prevActive = active;
 	}
 	return { setId: bare, hasExplicit, extras, extraKeys, byShot };
@@ -197,11 +212,11 @@ export function objectPresenceVis(timeline, scene, totalFrames) {
 		if (!match) continue;
 		const vis = new Uint8Array(totalFrames).fill(1), covered = new Uint8Array(totalFrames);
 		for (const row of scene.shotDocument?.shots ?? []) {
-			const val = resolved.byShot.get(row.id)?.objectVis?.get(match);
+			const st = resolved.byShot.get(row.id), val = st?.objectVis?.get(match), cut = st?.objectCuts?.get(match);
 			if (val === undefined) continue;
 			const start = Math.max(0, Math.round(row.startFrame ?? 0));
 			const end = Math.min(totalFrames - 1, Math.round(row.endFrame ?? (totalFrames - 1)));
-			for (let f = start; f <= end; f++) { vis[f] = val; covered[f] = 1; }
+			for (let f = start; f <= end; f++) { vis[f] = cut && f - start < cut.offset ? cut.before : val; covered[f] = 1; } // a change inside the shot: the state before it up to its frame
 		}
 		holdGaps(covered, (to, from) => { vis[to] = vis[from]; });
 		if (vis.some((v) => v === 0)) out.set(obj.id, vis);

@@ -10,6 +10,7 @@ import { resolveWordCue, wordsBetween } from "./plan-words.mjs";
 import { kindFields } from "./shot-kind.mjs";
 import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
 import { planProps } from "./action-props.mjs";
+import { planChanges, resolveChanges } from "./shot-changes.mjs";
 import { planPresence } from "./presence.mjs";
 import { planStaging } from "./plan-staging.mjs";
 
@@ -233,6 +234,7 @@ export function planEpisode({ slug, rootDir } = {}) {
 				...(def.says && typeof def.says === "object" && !Array.isArray(def.says) ? { says: def.says } : {}), // { <name>: "a quoted line" | [lines] }: who mouths which words of this shot (cast-skins.mjs)
 				...planProps(def), // ["téléphone"]: the props the action takes or carries, which the built set must hold (action-props.mjs)
 				...planPresence(def), // present / appears / gone per shot (presence.mjs)
+				...planChanges(def), // [{ object, becomes, at? }]: a thing of the set that becomes another (shot-changes.mjs)
 				...kindFields(def), // kind "broll" | "insert" + focus: shots with no character as their subject (shot-kind.mjs)
 				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
 			});
@@ -242,6 +244,8 @@ export function planEpisode({ slug, rootDir } = {}) {
 			existing.segmentIds.push(seg.id);
 		}
 	}
+
+	resolveChanges({ shots: [...shotsById.values()], segments, sets: episode.sets ?? {}, projectFile: paths.projectFile, resolveAt: (cue, seg) => resolveCue(cue, words, { fps, prevFrame: seg.startFrame, lead: 0, shotStarts, afterFrame: seg.startFrame - 1 }) });
 
 	// editing effects, transitions, grades, the film finish and particle cues (fx-spec.mjs)
 	const fxPlan = compileFxPlan({ episode, segments, resolved, shotMap, fps, totalFrames, resolveFrame: (cue) => resolveCue(cue, words, { fps, prevFrame: 0, lead: 0, shotStarts }) });

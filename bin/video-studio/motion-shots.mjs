@@ -23,6 +23,7 @@ import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
 import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
+import { applyKept, carryRides, keptFromBefore } from "./motion-keep.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 import { staleShotIssues } from "./stale-shots.mjs";
 import { characterVisTrack, presenceSummary } from "./presence.mjs";
@@ -67,6 +68,7 @@ async function shotScene({ slug, shotId, rootDir } = {}) {
 	const told = { ...studio.ids };
 	delete told.shapes;
 	delete told.unmeasured;
+	const motionsDir = join(paths.dir, "motions"), kept = keptFromBefore({ timeline, shotId, motionsDir, scene: studio.scene }); // what the shot before put down or put on a body (motion-keep.mjs)
 	const info = {
 		ok: true,
 		shotId,
@@ -77,8 +79,9 @@ async function shotScene({ slug, shotId, rootDir } = {}) {
 		frameCount,
 		durationSec: Number((frameCount / 24).toFixed(3)),
 		action: shotMeta.action ?? null,
-		scene: { frames: frameCount, ...studio.scene },
-		ids: told, ...presenceSummary(timeline, shotId, scene.stage?.characters ?? []), ...heldFromBefore({ timeline, shotId, motionsDir: join(paths.dir, "motions"), characters: studio.scene.characters ?? [] }), // what a hand still holds from the shot before
+		scene: { frames: frameCount, ...kept.scene },
+		ids: told, ...presenceSummary(timeline, shotId, scene.stage?.characters ?? []), ...heldFromBefore({ timeline, shotId, motionsDir, characters: studio.scene.characters ?? [] }), // what a hand still holds from the shot before
+		...(kept.keptFromBefore ? { keptFromBefore: kept.keptFromBefore, keptText: kept.keptText } : {}),
 	};
 	return { info, ids: studio.ids, shotRow, aspect: shotAspectRatio(scene.stage?.shotAspect) };
 }
@@ -215,11 +218,12 @@ export async function animateEpisodeShot({
 	const clipFile = join(runDir, "clip.json");
 
 	const baseScene = sceneOverride && typeof sceneOverride === "object" ? sceneOverride : info.scene;
-	const lowvisScene = { frames: info.frameCount, ...baseScene };
+	const lowvisScene = { frames: info.frameCount, ...applyKept(baseScene, info.keptFromBefore) }; // a scene of the caller's keeps the props it moved itself
 	// what each listed character already has (a scene that leaves its scale out keeps it), as the Studio's motion tool
 	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));
 	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes), camera = shotCameraFor(shotRow, sampleFraming, aspect);
-	const { spec: compiled, carried, carriedText } = carryHolds(spec, info.heldFromBefore, lowvisScene), kept = carried ? { carried, carriedText } : {}; // motion-carry.mjs
+	const held = carryHolds(spec, info.heldFromBefore, lowvisScene), worn = carryRides(held.spec, info.keptFromBefore), compiled = worn.spec; // motion-carry.mjs, motion-keep.mjs
+	const kept = { ...(held.carried ? { carried: held.carried, carriedText: held.carriedText } : {}), ...(worn.worn ? { worn: worn.worn } : {}) };
 	const useRemote = remote !== null ? Boolean(remote) : remoteRender(env); // Modal CPU by default, like stills / clips / master; COZYCLAY_RENDER=local keeps it here
 	let result, modalMeta = null;
 	if (useRemote) {

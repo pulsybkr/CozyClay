@@ -17,6 +17,7 @@ import { expectedPresentFor } from "./presence.mjs";
 import { isWallLike } from "./set-quality.mjs";
 import { bodyOf, cameraTrack, characterShownAt, num, shotCast } from "./shot-body.mjs";
 import { isCharacterShot, isFocusShot } from "./shot-kind.mjs";
+import { stateIssues } from "./state-advice.mjs";
 
 const DEG = Math.PI / 180;
 const SAMPLES = 5; // frames sampled across each scene shot
@@ -241,5 +242,6 @@ export function presenceIssues(timeline, scenes = [], { set = null, expectedPres
 			}
 		}
 	}
-	return { fix, notes };
+	const state = stateIssues(timeline, scenes, { set }); // an object of a changed state seen before its cause, a changes name the set lacks (state-advice.mjs)
+	return { fix: [...fix, ...state.fix], notes: [...notes, ...state.notes] };
 }
