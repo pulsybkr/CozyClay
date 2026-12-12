@@ -7,6 +7,7 @@ import { BODY } from "./spec-layers.js";
 import { solveSized } from "./size.js";
 import { standB, home } from "./gait.js";
 import { rad } from "./math.js";
+import { STILL } from "./prop-keys.js";
 
 /** Trunk hinge angle (deg) from the reach assist above which a standing character steps closer instead of bending. */
 export const STEP_INSTEAD_DEG = 30;
@@ -141,7 +142,7 @@ function reachHingeDeg(at, headingDeg, targets, s) {
 
 /** True when another character (or prop keys) moves `propId` at or before `frame` so its static `p.at` is stale. */
 function movedBefore(spec, def, propId, frame, selfId) {
-	if (Array.isArray(spec[propId]) && spec[propId].some(a => a[0] <= frame && a[1] !== "hide" && a[1] !== "show")) return true;
+	if (Array.isArray(spec[propId]) && spec[propId].some(a => a[0] <= frame && !STILL.has(a[1]))) return true;
 	return def.characters.some(other => other.id !== selfId && Array.isArray(spec[other.id])
 		&& spec[other.id].some(a => a[0] <= frame && (a[1] === "carry" || a[1] === "hold" || a[1] === "place") && a[2]?.prop === propId));
 }

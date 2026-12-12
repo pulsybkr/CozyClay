@@ -33,6 +33,7 @@ import { figureOf, lookBody } from "../studio/figure.js";
 import { VIEWS, drawSheet, encodePng, stackSheets } from "./render.mjs";
 import { runFiles } from "../../../bin/agent/motion-files.mjs";
 import { clipDiff, resentLines, spanText } from "./span.mjs";
+import { STILL } from "../engine-simple/prop-keys.js";
 import { resolveFloor } from "../engine-simple/floor-place.js";
 import { placedText, reportTaken } from "./placed.mjs";
 import { compile, offender } from "./offender.mjs";
@@ -49,7 +50,7 @@ function withMovers(scene, spec) {
 	const moved = new Set();
 	for (const [key, acts] of Object.entries(spec)) {
 		if (!Array.isArray(acts)) continue;
-		if (scene.props?.some(p => p.id === key) && acts.some(a => a?.[1] !== "hide" && a?.[1] !== "show")) moved.add(key); // hide / show move nothing
+		if (scene.props?.some(p => p.id === key) && acts.some(a => !STILL.has(a?.[1]))) moved.add(key); // hide / show / level move nothing
 		for (const a of acts) if (MOVERS.has(a[1]) && typeof a[2]?.prop === "string") moved.add(a[2].prop);
 	}
 	const set = (scene.props ?? []).filter(p => moved.has(p.id) && !p.moves && !isLine(p)).map(p => p.id);

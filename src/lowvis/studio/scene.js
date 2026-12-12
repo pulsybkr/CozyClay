@@ -85,7 +85,7 @@ function whyNot(row) {
 const whyScale = row => (Math.abs(finite(row.scale, 1) - 1) > 1e-6 ? `scale ${round(finite(row.scale, 1))}` : null);
 
 /**
- * studioScene(describe, { turn, tops, body, kinds }) -> { scene: { characters: [{ id, at, heading, scale?, tint? }], props: [{ id, size, at, turn?, shape?, parts?, kind?, hollow? }], others: [{ id, why }] }, ids }
+ * studioScene(describe, { turn, tops, body, kinds }) -> { scene: { lit: [ids of the props whose object has a glow, light or effect: a level key on another changes nothing], characters: [{ id, at, heading, scale?, tint? }], props: [{ id, size, at, turn?, shape?, parts?, kind?, hollow? }], others: [{ id, why }] }, ids }
  * describe: the editor's describe answer ({ characters, objects }). ids: { characters: { <lowvis id>: <Studio id> },
  * props: { <lowvis id>: { id: <Studio id>, x, y, z, rot } }, switch: [<Studio id>] } with each object's base pivot
  * and turn about Y as the Studio holds them. switch: the listed characters whose model the install changes to the
@@ -191,7 +191,7 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 	// here, its name); then the nearest, the oldest
 	const says = namer(want);
 	const first = row => moved.has(row.id) || Boolean(given?.has(row.id)) || moved.props.has(told.get(row)) || says(row.id) || says(told.get(row)) || says(row.name) || says(idFor(row.name, new Set(), ""));
-	const chosen = choose(candidates, { first, characters, max: MAX_PROPS }), left = [];
+	const lit = [], chosen = choose(candidates, { first, characters, max: MAX_PROPS }), left = [];
 	for (const row of rows) {
 		if (!row || !told.has(row)) continue;
 		const id = told.get(row);
@@ -211,6 +211,7 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 			const kind = kindOf(row, rows);
 			ids.props[id] = { id: row.id, x: finite(row.x), y: finite(row.y), z: finite(row.z), rot: finite(row.rot), point: true, kind, quat: quatOf(row), ...group };
 			props.push({ id, size: [POINT, POINT, POINT], at: [round(finite(row.x)), round(finite(row.y)), round(finite(row.z))], kind, hollow: true });
+			if (row.glow || row.light || row.effect) lit.push(id);
 			if (ours) studioIds[id] = row.id;
 			continue;
 		}
@@ -223,6 +224,7 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 		ids.props[id] = { id: row.id, ...(tilted ? { x: centre[0], y: centre[1] - h / 2, z: centre[2] } : { x: finite(row.x), y: finite(row.y), z: finite(row.z) }), rot: finite(row.rot), ...group };
 		if (ours) studioIds[id] = row.id;
 		if (tilted) leaning.push(id);
+		if (row.glow || row.light || row.effect) lit.push(id);
 		const sphere = row.renderer === "sphere", own = turn && !sphere, yaw = round(finite(row.rot));
 		props.push({ id, size: sphere ? [side(w), side(w), side(w)] : own ? [side(w), side(h), side(d)] : [side(w * cs + d * sn), side(h), side(w * sn + d * cs)],
 			at: centre.map(round), ...(own && yaw ? { turn: yaw } : {}), ...(sphere ? { shape: "sphere" } : {}), ...massOf(moved.kept.get(id)), ...(!ours && h > 0 && h < FLAT ? { hollow: true } : {}) }); // a mass a take's scene gave this prop
@@ -235,5 +237,5 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 	}
 	props.push(...lines.props);
 	if (left.length) ids.left = left;
-	return { scene: { characters, props, others, ...(left.length ? { left: left.map(o => o.id) } : {}), ...(attached.length ? { attached } : {}), ...(Object.keys(studioIds).length ? { studioIds } : {}), ...(leaning.length ? { tilted: leaning } : {}) }, ids };
+	return { scene: { characters, props, others, lit, ...(left.length ? { left: left.map(o => o.id) } : {}), ...(attached.length ? { attached } : {}), ...(Object.keys(studioIds).length ? { studioIds } : {}), ...(leaning.length ? { tilted: leaning } : {}) }, ids };
 }

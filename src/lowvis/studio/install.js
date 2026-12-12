@@ -222,13 +222,14 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 		// one that stands tilted (an object's own fields hold a turn about Y only here), follows a track. A prop the clip hides
 		// on some frames (clip.js shown) gets a vis track as well, alone for one no track moves (object-travel.js trackShown).
 		const vis = prop.shown && Array.from(prop.shown).some(v => !v) ? Uint8Array.from(prop.shown) : null;
+		const lvl = prop.level && Array.from(prop.level).some(v => v !== 1) ? Float32Array.from(prop.level) : null; // how lit it is on each frame (clip.js level): the lvl track object-travel.js trackLevel reads
 		if (ride) rides.push({ id, ...ride, ...(known?.attach && keepsPlace(existing, clip, ride, id, known) ? { kept: true } : {}) });
 		if (!ride && (moves(prop) || (!known && !upright))) {
 			const pos = new Float32Array(F * 3), quat = new Float32Array(F * 4), owner = ownerOf(clip, prop), holdTrack = extractPropHoldTrack(clip, prop, owner, charIds);
 			for (let f = 0; f < F; f++) { const p = poseAt(f); pos.set(p.pos, f * 3); quat.set(p.quat, f * 4); }
-			tracks[id] = { pos, quat, ...(vis ? { vis } : {}), ...holdTrack };
+			tracks[id] = { pos, quat, ...(vis ? { vis } : {}), ...(lvl ? { lvl } : {}), ...holdTrack };
 			owners[id] = owner;
-		} else if (vis) { tracks[id] = { vis }; owners[id] = ride ? ride.index : ownerOf(clip, prop); }
+		} else if (vis || lvl) { tracks[id] = { ...(vis ? { vis } : {}), ...(lvl ? { lvl } : {}) }; owners[id] = ride ? ride.index : ownerOf(clip, prop); }
 	}
 	// a line: one box object per segment (line-objects.js), each on a track of the take of the character that holds it
 	// most; the segments a listed line already has are moved again when they are as many and of that length and

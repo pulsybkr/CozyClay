@@ -5,6 +5,7 @@
 // world joints are scale times the skeleton's (the hips are the world hips divided by it); object tracks stay world.
 // An object track is { pos, quat } (Float32), with vis (one byte per frame, 1 shown, 0 hidden: object-travel.js
 // trackShown) when the take shows or hides the object, or { vis } alone for an object it only shows or hides.
+// lvl (Float32, one per frame, 0..4: trackLevel) is how lit it is: with pos/quat, with vis, or { lvl } alone.
 // Browser-safe: no Buffer and no node:* import, so the editor bundle can load it.
 const SCHEMA = "cozyclay.raw-track.v1";
 const TAKE_SCHEMA = "cozyclay.take.v3";
@@ -77,7 +78,7 @@ export function encodeRawTrack(raw) {
 		const hand = track.hand && Array.from(track.hand).some(v => v !== 0) ? toBase64(Uint8Array.from(track.hand)) : null;
 		const holders = hand && Array.isArray(track.holders) && track.holders.length && track.holder ? track.holders.slice() : null;
 		const holder = holders ? toBase64(Uint8Array.from(track.holder)) : null;
-		objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}), ...(hand ? { hand } : {}), ...(holders ? { holders, holder } : {}) };
+		objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}), ...(track.lvl ? { lvl: encodeFloats(track.lvl) } : {}), ...(hand ? { hand } : {}), ...(holders ? { holders, holder } : {}) };
 	}
 	const contacts = raw.contacts && Array.from(raw.contacts).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.contacts)) : null;
 	const handPoses = raw.handPoses && Array.from(raw.handPoses).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.handPoses)) : null;
@@ -98,7 +99,9 @@ export function decodeRawTrack(encoded, sk) {
 	if (encoded.scale !== undefined && !(Number.isFinite(encoded.scale) && encoded.scale > 0)) invalid("scale must be a number over 0");
 	const rot = decodeFloats(encoded.rot, F * B * 4, "rot"), hips = decodeFloats(encoded.hips, F * 3, "hips"), objects = {};
 	for (const [id, track] of Object.entries(encoded.objects ?? {})) {
-		if (!plain(track) || (track.vis === undefined && track.pos === undefined)) invalid(`objects.${id} must be { pos, quat, vis? } or { vis }`);
+		if (!plain(track) || (track.vis === undefined && track.pos === undefined && track.lvl === undefined)) invalid(`objects.${id} must be { pos, quat, vis?, lvl? }, { vis, lvl? } or { lvl }`);
+		const lvl = track.lvl === undefined ? null : decodeFloats(track.lvl, F, `objects.${id}.lvl`);
+		if (lvl && lvl.some(v => v < 0 || v > 4)) invalid(`objects.${id}.lvl must be ${F} floats of 0..4`);
 		const vis = track.vis === undefined ? null : fromBase64(track.vis, `objects.${id}.vis`);
 		if (vis && (vis.length !== F || vis.some(v => v > 1))) invalid(`objects.${id}.vis must be ${F} bytes of 0 or 1`);
 		const hand = track.hand === undefined ? null : fromBase64(track.hand, `objects.${id}.hand`);
@@ -110,7 +113,7 @@ export function decodeRawTrack(encoded, sk) {
 			if (holder.length !== F || holder.some(v => v > track.holders.length)) invalid(`objects.${id}.holder must be ${F} bytes of 0..${track.holders.length}`);
 			holders = track.holders.slice();
 		}
-		objects[id] = { ...(track.pos === undefined && vis ? {} : { pos: decodeFloats(track.pos, F * 3, `objects.${id}.pos`), quat: decodeFloats(track.quat, F * 4, `objects.${id}.quat`) }), ...(vis ? { vis } : {}), ...(hand ? { hand } : {}), ...(holders ? { holders, holder } : {}) };
+		objects[id] = { ...(track.pos === undefined && (vis || lvl) ? {} : { pos: decodeFloats(track.pos, F * 3, `objects.${id}.pos`), quat: decodeFloats(track.quat, F * 4, `objects.${id}.quat`) }), ...(vis ? { vis } : {}), ...(lvl ? { lvl } : {}), ...(hand ? { hand } : {}), ...(holders ? { holders, holder } : {}) };
 	}
 	const contacts = encoded.contacts === undefined ? null : fromBase64(encoded.contacts, "contacts");
 	if (contacts && (contacts.length !== F || contacts.some(v => v > 3))) invalid(`contacts must be ${F} bytes of 0..3`);

@@ -143,6 +143,11 @@
 //       that place in `over` frames (default 12, or the fewer frames to its next key or since its key before; 0, 1,
 //       frame 0: at once). Until a later key of its own or a hand takes it off. While a hand holds it the ride waits (written while it is held, or taken on its frame: from the let-go)
 //     hide | show   from this frame the prop is not drawn / drawn again; nothing else about it changes
+//     level {to, over?, ease?, pulse?: {every, low?}}   how lit the prop is, for a thing that glows (a screen, neon, bulb) or
+//       a light of the set: to 0..4 (0 off, 1 as set, 4 the most; beyond is cut), over = frames of the change (default 0:
+//       at once), pulse = it alternates between to and low (default 0) every `every` frames until its next key (a beacon,
+//       a neon, an alarm; over is not read). 1 before the first key. On an object with no glow, light or effect: a note,
+//       nothing written. Written as the prop's lvl track: a screen on: tv: [[0, "level", {to: 0}], [30, "level", {to: 1, over: 4}]]
 //   Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. Its keys
 //     tie {at, to, over?} | over {to} | untie {at?, to?} | hide | show, a hand's hold {prop: lineId, hand, at?} and
 //     target {on: lineId, at}: at is metres along it from one end, to is {on: propId, at?}, {joint, of, at?} or
@@ -193,7 +198,7 @@ import { DEMOS } from "../demos.js";
 import { INDEX as J, OFFSET, qAxisAngle } from "../rig17.js";
 import { addCharacter, addProp, createClip, setPose } from "../clip.js";
 import { add, poseEase, toJerk, clamp, dot, len, mix, mixV, mul, qConj, qMul, qRotate, qSlerp, qX, qY, rad, sub } from "./math.js";
-import { keyPose, propKeys, shownAt } from "./prop-keys.js";
+import { keyPose, levelAt, propKeys, shownAt } from "./prop-keys.js";
 import { carriedBuild } from "./carry.js"; import { keepSteps } from "./line-memo.js";
 import { arcSized, buildBodySized, solveSized } from "./size.js"; import { balanceSolve } from "./balance.js"; // the balance assist (LOWVIS_BALANCE_ASSIST=1)
 import { PAD, grab, offBox, toOwn, toWorld } from "./prop-frame.js";
@@ -233,7 +238,7 @@ function buildOnce(written, def, carrier) {
 		return (upper => ({ id: c.id, s, travels: travelSpans(acts, F), body: buildBodySized(c, acts, F, { props, ground: (x, z) => ground(x, z, 0.3 * s), note: e => seats.push({ who: c.id, ...e }), walked: e => walks.push({ who: c.id, ...e }), raised: e => raised.push({ who: c.id, ...e }), legs: e => legs.push({ who: c.id, ...e }), carrier, lift: shiftOf(upper.keys.tilt), lower: lowerOf(upper.keys.hip) }, s), ...upper, out, rest: [true, true], up: [0, 0], last: {}, cur: {}, pose: null }))(buildUpper(c.id, acts, props, s)); // lift: where the tilt keys' shift moves the body, lower: how far the hip keys lower it (air.js)
 	});
 	const joined = chars.flatMap(c => (c.joined ?? []).map(j => ({ who: c.id, ...j }))); if (joined.length) clip.stats.joined = joined; const holds = new Map(), shapes = Object.fromEntries(def.props.map(p => [p.id, p.shape])); const byId = Object.fromEntries(chars.map(c => [c.id, c])); for (const c of chars) for (const e of c.lineEvents ?? []) props[LINES].get(e.prop).events.push(e); // joined: the short gaps a pose closed (flow.js joinKeys); holds of a line (line.js lineHold)
-	const outProps = def.props.map(p => ({ p: props[p.id], out: Object.assign(addProp(clip, p.id, p.size, p.moves ? F : 1), p.shape ? { shape: p.shape } : {}, p.moves ? { by: [] } : {}, props[p.id].shownKeys.length ? { shown: [] } : {}) })); // by: what carries a moving prop on each frame, shown: whether it is drawn (clip.js)
+	const outProps = def.props.map(p => ({ p: props[p.id], out: Object.assign(addProp(clip, p.id, p.size, p.moves ? F : 1), p.shape ? { shape: p.shape } : {}, p.moves ? { by: [] } : {}, props[p.id].shownKeys.length ? { shown: [] } : {}, props[p.id].levelKeys.length && !(def.lit && !def.lit.includes(p.id)) ? { level: [] } : {}) })); // level: how lit it is (clip.js); by: what carries a moving prop on each frame, shown: whether it is drawn (clip.js)
 	const aux = { contacts: Object.fromEntries(chars.map(c => [c.id, []])), holders: Object.fromEntries(def.props.map(p => [p.id, []])), placed: [] };
 	Object.assign(aux, {
 		grips: Object.fromEntries(def.props.map(p => [p.id, []])), keyed: Object.fromEntries(def.props.map(p => [p.id, []])), slid: {},
@@ -446,12 +451,12 @@ function buildOnce(written, def, carrier) {
 			aux.contacts[c.id].push(c.bodyNow.feet.map(ft => ft.planted && !c.tilt && c.bodyNow.on == null)); // a tilted figure, or one on a moving prop, does not stand on the floor
 		}
 		markHolds(holds, Object.values(props), props[LINES]?.values(), f, F); solveLines(props, f, { props, byId, F, hollow }); for (const { p, out } of outProps) { // holds: the hands that hold on this frame (hand-hold.js, clip.js holds); the lines first (line.js): they read the props as they ended the frame
-			p.h2 = p.h1; p.h1 = p.c.slice(); out.by?.push(carriersOf(p)); out.shown?.push(shownAt(p, f));
+			p.h2 = p.h1; p.h1 = p.c.slice(); out.by?.push(carriersOf(p)); out.shown?.push(shownAt(p, f)); out.level?.push(levelAt(p.levelKeys, f));
 			aux.holders[p.id].push(p.holder); aux.grips[p.id].push(p.holder && p.hand != null ? { c: p.holder, hand: p.hand, from: p.takenAt } : null); // from: the frame it took hold
 			if (out.pos.length === 3 && f > 0) continue;
 			out.pos.set(p.c, out.pos.length === 3 ? 0 : f * 3); out.quat.set(p.q, out.pos.length === 3 ? 0 : f * 4);
 		}
 	}
-	for (const c of chars) if (holds.get(c.id)?.some(Boolean)) { c.out.holds = holds.get(c.id); holdRamps(c); if (c.palmLog) c.out.turns = turnsOf(c); } for (const c of chars) if (c.touches?.size) c.out.touches = [...c.touches.values()].map(e => ({ ...e, off: Math.round(e.off) })); if (props[LINES]) { const ln = linesOut(props, hollow); clip.lines = ln.clip; Object.assign(aux, ln.aux); } clip.notes.push(...touchNotes(aux.mass ? massNotes(NOTES) : NOTES, aux)); // load.js: with a mass the weight note says so; hand-touch.js: each key that put a point of a hand on a surface (touches), and with one the hand note says so
+	for (const c of chars) if (holds.get(c.id)?.some(Boolean)) { c.out.holds = holds.get(c.id); holdRamps(c); if (c.palmLog) c.out.turns = turnsOf(c); } for (const c of chars) if (c.touches?.size) c.out.touches = [...c.touches.values()].map(e => ({ ...e, off: Math.round(e.off) })); if (props[LINES]) { const ln = linesOut(props, hollow); clip.lines = ln.clip; Object.assign(aux, ln.aux); } clip.notes.push(...def.props.filter(p => def.lit && !def.lit.includes(p.id) && props[p.id].levelKeys.length).map(p => `${p.id}: level changes nothing, the object has no glow, light or effect: nothing written (give it object.glow or a light first)`), ...touchNotes(aux.mass ? massNotes(NOTES) : NOTES, aux)); // load.js: with a mass the weight note says so; hand-touch.js: each key that put a point of a hand on a surface (touches), and with one the hand note says so
 	return { clip, aux };
 }

@@ -38,6 +38,13 @@ export const EFFECT_PRESETS = Object.freeze({
 	confetti: { rate: 180, life: 2.4, size: 0.025, grow: 1, speed: 3.5, spread: 0.45, gravity: 5, wind: ZERO, color: "#ff4fa3", opacity: 1, additive: false, area: vec(0.1, 0, 0.1), width: 0 },
 	burst: { rate: 900, life: 0.35, size: 0.05, grow: 0.4, speed: 6, spread: 1, gravity: 2, wind: ZERO, color: "#ffd9a0", opacity: 1, additive: true, area: vec(0.05, 0.05, 0.05), width: 0 },
 	embers: { rate: 25, life: 3.5, size: 0.012, grow: 0.4, speed: 0.5, spread: 0.5, gravity: -0.35, wind: ZERO, color: "#ff6a1a", opacity: 1, additive: true, area: vec(0.5, 0, 0.5), width: 0 },
+	// Water, read as toon: opaque round drops (drag is the preset's own look in simulate.js), no fade before the floor.
+	// water: a stream that arcs and falls (a tap, an overflow, a spill; aim it with rotX); splash: a short fan of drops
+	// thrown up from a hit (show it 4 to 8 frames); drip: single slow drops (a leak); foam: white bubbles that stay on a surface.
+	water: { rate: 220, life: 1.1, size: 0.026, grow: 1, speed: 1.1, spread: 0.12, gravity: 9.8, wind: ZERO, color: "#58b4ea", opacity: 0.92, additive: false, area: vec(0.05, 0, 0.02), width: 0 },
+	splash: { rate: 700, life: 0.7, size: 0.03, grow: 0.7, speed: 2.4, spread: 0.7, gravity: 9.8, wind: ZERO, color: "#8fd0f4", opacity: 0.95, additive: false, area: vec(0.1, 0, 0.1), width: 0 },
+	drip: { rate: 3, life: 1.4, size: 0.03, grow: 1, speed: 0, spread: 0, gravity: 9.8, wind: ZERO, color: "#58b4ea", opacity: 0.95, additive: false, area: vec(0.01, 0, 0.01), width: 0 },
+	foam: { rate: 45, life: 2.2, size: 0.045, grow: 1.5, speed: 0.06, spread: 1, gravity: -0.05, wind: ZERO, color: "#f2faff", opacity: 0.9, additive: false, area: vec(0.35, 0, 0.35), width: 0 },
 	trail: { rate: 0, life: 0.3, size: 0, grow: 1, speed: 0, spread: 0, gravity: 0, wind: ZERO, color: "#a7b8ca", opacity: 0.75, additive: false, area: ZERO, width: 0.5 },
 });
 const EFFECT_PRESET_NAMES = Object.freeze(Object.keys(EFFECT_PRESETS));

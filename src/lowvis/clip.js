@@ -22,6 +22,8 @@
 //                                                    // it, else the character (a joint) or the prop it rides; [] none
 //                                                    // optional shown (a prop with hide / show keys): per frame of the
 //                                                    // clip (F entries, also for a static prop), 1 drawn, 0 hidden
+//                                                    // optional level (a glowing or lit prop with level keys): per frame
+//                                                    // how lit, 0..4 (0 off, 1 as set), the Studio's lvl track
 //   lines: [{ id, length, thick, segments: n, points: [F*(n+1)*3], by: [F lists], shown? }] // optional: a bending line,
 //                                                    // its n + 1 points per frame from one end to the other (WORLD),
 //                                                    // by: per frame what holds or ties it (ids), shown as for a prop
@@ -68,7 +70,7 @@ export function serializeClip(clip) {
 	return JSON.stringify({
 		...clip,
 		characters: clip.characters.map(c => ({ id: c.id, ...((c.scale ?? 1) === 1 ? {} : { scale: c.scale }), ...(c.tint ? { tint: c.tint } : {}), pos: round(c.pos), quat: round(c.quat), ...(c.holds ? { holds: Array.from(c.holds) } : {}), ...(c.turns ? { turns: c.turns } : {}), ...(c.touches ? { touches: c.touches } : {}) })),
-		props: clip.props.map(p => ({ id: p.id, size: p.size, ...(p.shape ? { shape: p.shape } : {}), pos: round(p.pos), quat: round(p.quat), ...(p.by ? { by: p.by } : {}), ...(p.shown ? { shown: Array.from(p.shown) } : {}) })),
+		props: clip.props.map(p => ({ id: p.id, size: p.size, ...(p.shape ? { shape: p.shape } : {}), pos: round(p.pos), quat: round(p.quat), ...(p.by ? { by: p.by } : {}), ...(p.shown ? { shown: Array.from(p.shown) } : {}), ...(p.level ? { level: round(p.level) } : {}) })),
 		...(clip.lines ? { lines: clip.lines.map(l => ({ id: l.id, length: l.length, thick: l.thick, segments: l.segments, points: round(l.points), by: l.by, ...(l.shown ? { shown: Array.from(l.shown) } : {}) })) } : {}),
 	});
 }
@@ -108,6 +110,7 @@ export function validateClip(clip, { maxStretch = 0.005 } = {}) {
 		const n = p.pos?.length / 3;
 		if (p.size?.length !== 3 || (n !== 1 && n !== F) || p.quat?.length !== n * 4 || (p.by !== undefined && (!Array.isArray(p.by) || p.by.length !== n))) errors.push(`prop ${p.id}: size/pos/quat/by lengths`);
 		if (p.shown !== undefined && (p.shown?.length !== F || !Array.from(p.shown).every(v => v === 0 || v === 1))) errors.push(`prop ${p.id}: shown wants ${F} entries of 0 or 1`);
+		if (p.level !== undefined && (p.level?.length !== F || !Array.from(p.level).every(v => v >= 0 && v <= 4))) errors.push(`prop ${p.id}: level wants ${F} entries of 0 to 4`);
 	}
 	for (const l of clip?.lines ?? []) {
 		const n = l.segments;

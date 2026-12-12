@@ -47,6 +47,11 @@ const LOOKS = {
 	confetti: { ...LOOK, drag: 1.2, sway: 0.08, curl: 0.05, curlRate: 3, jitter: 0.05, fadeIn: 0, fadeOut: 0.1, lifeVar: 0.3, sizeVar: 0.3, spin: 8, clean: true },
 	burst: { ...LOOK, drag: 3, fadeIn: 0, fadeOut: 1.2, lifeVar: 0.3, sizeVar: 0.4, streak: 0.04, clean: true },
 	embers: { ...LOOK, drag: 1, sway: 0.06, curl: 0.06, curlRate: 1.5, jitter: 0.05, fadeIn: 0.05, fadeOut: 0.8, lifeVar: 0.4, sizeVar: 0.4, flicker: 0.6, clean: true },
+	// water: drops that arc (little drag), a streak along their way, round and opaque until they hit the floor
+	water: { ...LOOK, drag: 0.15, jitter: 0.01, fadeIn: 0, fadeOut: 0, lifeVar: 0.15, sizeVar: 0.3, streak: 0.03, clean: true },
+	splash: { ...LOOK, drag: 0.6, jitter: 0.02, fadeIn: 0, fadeOut: 0.5, lifeVar: 0.3, sizeVar: 0.4, streak: 0.025, clean: true },
+	drip: { ...LOOK, drag: 0.05, fadeIn: 0, fadeOut: 0, lifeVar: 0, sizeVar: 0.1, streak: 0.04, clean: true },
+	foam: { ...LOOK, drag: 3, curl: 0.015, curlRate: 1.5, jitter: 0.02, fadeIn: 0.15, fadeOut: 1, lifeVar: 0.4, sizeVar: 0.5, clean: true },
 	trail: LOOK,
 };
 

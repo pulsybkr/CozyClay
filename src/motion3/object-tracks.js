@@ -1,5 +1,5 @@
 // Scene objects the installed takes animate (hinged doors and the like), for object-travel.js:
-// id -> { frameCount, characterId, pos: Float32Array(F*3), quat: Float32Array(F*4), hold?, vis? } across the whole cast
+// id -> { frameCount, characterId, pos: Float32Array(F*3), quat: Float32Array(F*4), hold?, vis?, lvl? } across the whole cast
 // (characterId: whose take draws it, for motion.keyObject).
 export function objectTracksOf(motionOwner, characters = []) {
 	const tracks = new Map();
