@@ -112,7 +112,7 @@ export function colorFadeIssues(frames, { measure = measureColorPng, looksOf = n
 		if (!m || !Number.isFinite(m.meanChroma)) continue;
 		const reasons = fadeReasons(m);
 		if (!reasons.length) continue;
-		notes.push(`${frame.id} paraît fade (${reasons.join(", ")}) : enrichis la palette des grandes surfaces avec des teintes distinctes (saturation 0,25 à 0,50, valeur 0,60 à 0,88 entre murs, sol et meubles), garde une ambiante neutre (ambient 0,4 à 0,5, hemiSky #fff6ea, hemiGround #d9ccb8) et une clé spot-light à shadow: true côté fenêtre visant le sol`);
+		notes.push(`${frame.id} paraît fade (${reasons.join(", ")}) : enrichis la palette des grandes surfaces avec des teintes distinctes (saturation 0,25 à 0,50, valeur 0,60 à 0,88 entre murs, sol et meubles), garde une ambiante neutre (ambient au moins 0,4 à 0,5, sans baisser une plus haute, hemiSky #fff6ea, hemiGround #d9ccb8) et une clé spot-light à shadow: true côté fenêtre visant le sol`);
 	}
 	return notes;
 }
@@ -121,7 +121,7 @@ function colorWarningText(report) {
 	if (!report?.measured || !report.fade.length) return null;
 	const named = report.fade.map((s) => `${s.shot} à ${comma(s.sec)} s (${s.reasons.join(", ")})`);
 	const many = report.fade.length > 1;
-	return `Attention : dans la vidéo finale, ${many ? `${report.fade.length} plans larges ou moyens paraissent fades` : "un plan large ou moyen paraît fade"} : ${named.join(" ; ")}. Enrichis la palette des grandes surfaces avec des teintes distinctes (saturation 0,25 à 0,50, valeur 0,60 à 0,88), garde une ambiante neutre (ambient 0,4 à 0,5, hemiSky #fff6ea, hemiGround #d9ccb8) et une clé spot-light (shadow: true), puis refais video_render_clips et video_master.`;
+	return `Attention : dans la vidéo finale, ${many ? `${report.fade.length} plans larges ou moyens paraissent fades` : "un plan large ou moyen paraît fade"} : ${named.join(" ; ")}. Enrichis la palette des grandes surfaces avec des teintes distinctes (saturation 0,25 à 0,50, valeur 0,60 à 0,88), garde une ambiante neutre (ambient au moins 0,4 à 0,5, sans baisser une plus haute, hemiSky #fff6ea, hemiGround #d9ccb8) et une clé spot-light (shadow: true), puis refais video_render_clips et video_master.`;
 }
 
 /** Middle frames of wide/medium non-graphic segments for final MP4 colour checks. */

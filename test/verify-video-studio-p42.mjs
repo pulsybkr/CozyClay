@@ -95,7 +95,7 @@ try {
 // 3. director-light.mjs (lightGuide) C.5 rules
 const guideIn = lightGuide({ interior: true });
 const guideOut = lightGuide({ interior: false });
-assert.match(guideIn, /exposure 1,2 à 1,4 et ambient 0,4 à 0,5/, "lightGuide states neutral ambient 0,4-0,5");
+assert.match(guideIn, /exposure 1,2 à 1,4 et ambient 0,4 à 0,5 au moins \(0,9 à 1,4 si l'image est sombre ; ne la baisse jamais si elle est plus haute\)/, "lightGuide states neutral ambient 0,4-0,5");
 assert.match(guideIn, /#fff6ea.*#d9ccb8/, "lightGuide names warm-white hemiSky and light hemiGround");
 assert.match(guideIn, /spot-light \(shadow: true\).*0,4 à 0,6 m.*angle 45 à 50°.*intensité 80 à 120/, "lightGuide specifies interior spot-light key");
 assert.match(guideIn, /point-light \(shadow: false\).*1,5 à 2/, "lightGuide specifies low-intensity shadowless point-lights");
@@ -109,7 +109,8 @@ assert.doesNotMatch(guideOut, /lumières pratiques/, "exterior guide keeps inter
 // 4. exposure.mjs C.5 rules (no ambient 0,7-0,9, no floor at 0,7, no lighten-walls-only fix)
 const darkMsg = exposureIssues([{ id: "S1", png: png("0x181818") }])[0];
 const burntMsg = exposureIssues([{ id: "S2", png: png("0xf8f8f8") }])[0];
-assert.match(darkMsg, /ambient neutre \(0,4 à 0,5\)/);
+assert.match(darkMsg, /remonte ambient à 0,9 à 1,4 si elle est plus basse \(jamais l'abaisser/);
+assert.doesNotMatch(darkMsg, /0,4 à 0,5/);
 assert.match(darkMsg, /spot-light \(shadow: true/);
 assert.match(darkMsg, /point-light toujours shadow: false/);
 assert.doesNotMatch(darkMsg, /0,7 à 0,9|éclaircis les murs/);

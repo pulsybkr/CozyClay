@@ -59,7 +59,7 @@ try {
 	const sizeFrames = ["EWS", "WS", "MWS", "MS", "MCU", "CU", "ECU"].map((size, i) => ({ id: `S${i + 1}`, size, png: grayPng }));
 	const sizeNotes = colorFadeIssues(sizeFrames);
 	assert.deepEqual(sizeNotes.map((n) => n.split(" ")[0]), ["S1", "S2", "S3", "S4"], "only EWS/WS/MWS/MS are flagged, never MCU/CU/ECU");
-	assert.match(sizeNotes[0], /0,25 à 0,50.*0,4 à 0,5.*spot-light/s, "phrase recommends richer palette, neutral ambient and spot key");
+	assert.match(sizeNotes[0], /0,25 à 0,50.*ambient au moins 0,4 à 0,5.*spot-light/s, "phrase recommends richer palette, neutral ambient and spot key");
 	assert.doesNotMatch(sizeNotes[0], /vignette|plan serré|réduire les plans larges/i, "never suggests vignette or shrinking wide shots");
 
 	const hueBoundary = colorFadeIssues([
@@ -156,7 +156,8 @@ try {
 	assert.equal(fl.finalColor.measured, true);
 	assert.equal(fl.colorWarning, fc.colorWarning, "finalLight exposes finalColor and colorWarning");
 	const darkWarn = lumaWarning({ measured: true, dark: [{ shot: "S1", sec: 0.5, luma: 30, grades: [], deliberate: false }] });
-	assert.match(darkWarn, /ambient 0,4 à 0,5/, "master-luma uses neutral ambient 0,4 à 0,5");
+	assert.match(darkWarn, /ambient remonté à 0,9 à 1,4/, "master-luma raises a low ambient, never lowers it");
+	assert.doesNotMatch(darkWarn, /0,4 à 0,5/);
 	assert.doesNotMatch(darkWarn, /0,7 à 0,9/, "stale 0,7 à 0,9 wording removed");
 
 	console.log("PASS verify-video-studio-p51 (CIELAB fade check on PNGs/MP4, size/hue/look rules, checkFrames & finalLight)");

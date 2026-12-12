@@ -27,7 +27,7 @@ export function exposureIssues(frames, { measure = meanLuma } = {}) {
 			continue;
 		}
 		if (luma >= DARK_LUMA) continue;
-		issues.push(`${id} est trop sombre (luminosité moyenne ${luma}/255, au moins ${DARK_LUMA} ; vise 110 à 160) : règle stage.lighting.exposure vers 1,3 (1,2 à 1,4) avec ambient neutre (0,4 à 0,5), hemiSky blanc chaud (#fff6ea) et hemiGround clair (#d9ccb8), et ajoute ou relève une clé spot-light (shadow: true, intensité 80 à 120, angle 45 à 50°, aim sur le sol où jouent les personnages ; point-light toujours shadow: false, intensité 1,5 à 2 ; toute lampe : range 0 ou au moins 1,5 fois sa distance à sa cible) sur une palette à teintes franches (saturation 0,25 à 0,50, valeur 0,60 à 0,88) ; garde le contraste avec les couleurs et la clé, pas avec le noir`);
+		issues.push(`${id} est trop sombre (luminosité moyenne ${luma}/255, au moins ${DARK_LUMA} ; vise 110 à 160) : règle stage.lighting.exposure vers 1,3 (1,2 à 1,4) et remonte ambient à 0,9 à 1,4 si elle est plus basse (jamais l'abaisser sur une image sombre : elle éclaire en proportion), avec hemiSky blanc chaud (#fff6ea) et hemiGround clair (#d9ccb8), des murs et un sol plus clairs, et ajoute ou relève une clé spot-light (shadow: true, intensité 80 à 120, angle 45 à 50°, aim sur le sol où jouent les personnages ; point-light toujours shadow: false, intensité 1,5 à 2 ; toute lampe : range 0 ou au moins 1,5 fois sa distance à sa cible) sur une palette à teintes franches (saturation 0,25 à 0,50, valeur 0,60 à 0,88) ; garde le contraste avec les couleurs et la clé, pas avec le noir`);
 	}
 	return issues;
 }
