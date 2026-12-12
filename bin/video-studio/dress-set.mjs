@@ -19,6 +19,7 @@ import { placementFacts } from "./placement-facts.mjs";
 import { floorInfo, recalibrateFloorSlabs } from "./floor-height.mjs";
 import { guardPracticalLight } from "./light-guard.mjs";
 import { addBaseboards, addRugs, restyleObjects } from "./set-trim.mjs";
+import { addMarks } from "./set-marks.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -161,7 +162,7 @@ async function addLibraryAssets(scene, projectAssets, libraryAssets, { env, clie
 
 export async function dressEpisodeSet({
 	slug, set, lighting = null, characters = null, primitives = null, lights = null,
-	libraryAssets = null, removeIds = null, clearObjects = false, refitCameras = true, baseboards = null, rugs = null, updates = null,
+	libraryAssets = null, removeIds = null, clearObjects = false, refitCameras = true, baseboards = null, rugs = null, marks = null, updates = null,
 	rootDir, env = process.env, client = null,
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
@@ -195,6 +196,8 @@ export async function dressEpisodeSet({
 	const addedLibrary = Array.isArray(libraryAssets) ? await addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) : [];
 	const recalibratedFloors = recalibrateFloorSlabs(scene);
 	const addedTrim = [...addBaseboards(scene, baseboards), ...addRugs(scene, rugs)]; // after the floor's height is final
+	const { added: addedMarks, warnings: markWarnings } = addMarks(scene, marks); // flat marks last: a mark sits on the floor at its final height
+	lightWarnings.push(...markWarnings);
 
 	const nextDoc = createProjectDocument({
 		scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout,
@@ -225,7 +228,7 @@ export async function dressEpisodeSet({
 		lighting: activeScene.stage.lighting?.preset ?? "studio",
 		characterCount: activeScene.stage.characters.length, objectCount: activeScene.objects.length,
 		floorTopY: floor.topY, ...(recalibratedFloors.length ? { recalibratedFloors } : {}),
-		addedPrimitives, addedLights, addedLibrary, ...(restyled.length ? { restyled } : {}), ...(addedTrim.length ? { addedTrim } : {}), ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
+		addedPrimitives, addedLights, addedLibrary, ...(restyled.length ? { restyled } : {}), ...(addedTrim.length ? { addedTrim } : {}), ...(addedMarks.length ? { addedMarks } : {}), ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
 		quality: {
 			interior: quality.interior,
 			...(quality.area != null ? { area: Math.round(quality.area * 10) / 10, propCount: quality.propCount, density: Math.round(quality.density * 100) / 100 } : {}),

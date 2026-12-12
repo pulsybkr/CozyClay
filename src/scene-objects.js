@@ -29,6 +29,7 @@ import { freshObjectId, madeFields } from "./object-made.js";
 import { objectSize } from "./object-size.js";
 import { EFFECT_ENTRY, effectFields } from "./effects/effect-record.js";
 import { TEXT_ENTRY, TEXT_KIND, textFields, textPatch } from "./text/text-record.js";
+import { MARK_ENTRY, MARK_KIND, markFields, markPatch } from "./mark/mark-record.js";
 import { LIGHT_KIND, LIGHT_MENU_ENTRIES, lightLibraryEntry, objectLookFields, objectLookPatch, objectGraspFields, objectGraspPatch, objectMaterialKeys } from "./object-look.js";
 import { floorSlabMinY } from "./floor-slab.js";
 export { OBJECT_COLORS, normalizeObjectColor, rememberObjectColor, readStoredObjectColors, writeStoredObjectColors } from "./object-colors.js";
@@ -185,6 +186,7 @@ function objectLibraryEntry(kind) {
 	if (kind === EMPTY_KIND) return EMPTY_ENTRY;
 	if (kind === EFFECT_ENTRY.kind) return EFFECT_ENTRY;
 	if (kind === TEXT_KIND) return TEXT_ENTRY;
+	if (kind === MARK_KIND) return MARK_ENTRY;
 	return OBJECT_LIBRARY.find((entry) => entry.kind === kind) ?? lightLibraryEntry(kind);
 }
 
@@ -337,7 +339,7 @@ export function createSceneObject(kind, existing = [], placement = {}, text = un
 		...objectLookFields({}, entry),
 		...effectFields({ renderer: kind }),
 		// A text's words and the box measured from them (src/text/text-record.js).
-		...textFields({ renderer: kind, text }),
+		...textFields({ renderer: kind, text }), ...markFields({ renderer: kind }),
 	};
 }
 
@@ -535,15 +537,14 @@ const TRANSFORM_LIMITS = {
 	scaleZ: (value) => clamp(value, OBJECT_SCALE_LIMITS.min.z, OBJECT_SCALE_LIMITS.max.z),
 };
 
+const RENDERER_PATCH_FIELDS = { [CUTOUT_KIND]: ["assetId", "sourceAssetId", "matteAssetId", "matteScale", "height", "aspect", "width", "stretch"], [MESH_KIND]: ["clay", "assetId", "height"], [SCULPT_KIND]: ["recipe"], [TEXT_KIND]: ["text"], [MARK_KIND]: ["mark"] };
+
 /** The patch keys updateSceneObject reads for this object; any other key is
  * silently ignored there, so callers that must not be silent check against this. */
 export function objectPatchFields(object) {
 	const fields = [...Object.keys(TRANSFORM_LIMITS), "name", "color", "hidden", "opacity", "path", "glow", "grasp", ...objectMaterialKeys(object?.renderer)];
 	if (object?.renderer === LIGHT_KIND) fields.push("light");
-	if (object?.renderer === CUTOUT_KIND) fields.push("assetId", "sourceAssetId", "matteAssetId", "matteScale", "height", "aspect", "width", "stretch");
-	if (object?.renderer === MESH_KIND) fields.push("clay", "assetId", "height");
-	if (object?.renderer === SCULPT_KIND) fields.push("recipe");
-	if (object?.renderer === TEXT_KIND) fields.push("text");
+	fields.push(...(RENDERER_PATCH_FIELDS[object?.renderer] ?? []));
 	return fields;
 }
 
@@ -840,7 +841,7 @@ export function updateSceneObject(objects, id, patch) {
 			}
 		}
 		// Light, glow and a text's words merge over the record's own and are repaired (object-look.js, text-record.js); grasp sockets replace (object-grasp.js).
-		Object.assign(update, objectLookPatch(object, patch), textPatch(object, patch), objectGraspPatch(object, patch));
+		Object.assign(update, objectLookPatch(object, patch), textPatch(object, patch), markPatch(object, patch), objectGraspPatch(object, patch));
 		if (!Object.keys(update).length) return object;
 		changed = true;
 		return { ...object, ...update };
@@ -1061,7 +1062,7 @@ export function normalizeSceneObject(record) {
 		// An effect record's emitter (src/effects/effect-record.js).
 		...effectFields(record),
 		// A text's words; its box is measured from them (src/text/text-record.js).
-		...textFields(record),
+		...textFields(record), ...markFields(record),
 		// Who made it, in which turn, for which motion, and what its maker said it is for (object-made.js).
 		...madeFields(record),
 	};

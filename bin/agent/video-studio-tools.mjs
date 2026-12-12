@@ -23,6 +23,7 @@ import { createVideoJournalTools } from "./video-journal-tools.mjs";
 import { journalScoped } from "./video-journal.mjs";
 import { READ_VIDEO_MANUAL_FIRST } from "../video-studio/manual.mjs";
 import { SURFACE_HELP } from "../video-studio/surface-advice.mjs";
+import { MARKS_HELP } from "../video-studio/set-marks.mjs";
 
 // Each handler runs in the Studio agent's journal scope (video-journal.mjs): the phases of a render or a master it starts are the Studio's.
 const fn = (name, description, properties, required, handler) => ({
@@ -162,7 +163,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_dress_set",
-			"Dress a 3D set inside episodes/<slug>/project.cclayproject and live-update the Studio viewport onto that set: atmosphere lighting preset or object { preset, sky, skyTop, ambient, fill, fog, exposure, wind, keyLight } (wind: 0..1, a light breath of air on hair and loose clothes; 0 for a closed room without air; default 0.3), practical lights (point-light/spot-light/directional-light), cast characters, textured primitives (material: wood/brick/stone/concrete/fabric/metal/glass/ceramic/plastic/rubber/paper/foliage/straw/clay or a room material, finish: matte/satin/gloss, glow), and Polyfork/Poly Pizza GLB libraryAssets. " + SURFACE_HELP,
+			"Dress a 3D set inside episodes/<slug>/project.cclayproject and live-update the Studio viewport onto that set: atmosphere lighting preset or object { preset, sky, skyTop, ambient, fill, fog, exposure, wind, keyLight } (wind: 0..1, a light breath of air on hair and loose clothes; 0 for a closed room without air; default 0.3), practical lights (point-light/spot-light/directional-light), cast characters, textured primitives (material: wood/brick/stone/concrete/fabric/metal/glass/ceramic/plastic/rubber/paper/foliage/straw/clay or a room material, finish: matte/satin/gloss, glow), and Polyfork/Poly Pizza GLB libraryAssets. " + SURFACE_HELP + " " + MARKS_HELP,
 			{
 				slug: { type: "string" },
 				set: { type: "string", description: "Set id or name from timeline" },
@@ -177,15 +178,16 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				updates: { type: "array", items: { type: "object" }, description: "[{ id, material, finish, color, x, y, z, rot }]: restyle or move objects already in the set" },
 				baseboards: { description: "true | { height, depth, color, material, finish, walls }: a baseboard along the inner foot of every wall" },
 				rugs: { type: "array", items: { type: "object" }, description: "[{ id, x, z, width, depth, rot, color, material }]: rugs (carpet by default) at the floor's height" },
+				marks: { type: "array", items: { type: "object" }, description: "[{ id, shape, x, y, z, normal, size, color, seed, turn, grow: { from, over } }]: flat puddle/stain/trace/scratch/splash on a surface" },
 			},
 			["slug", "set"],
-			async ({ slug, set, lighting, characters, primitives, lights, libraryAssets, removeIds, clearObjects, refitCameras, updates, baseboards, rugs }) => {
+			async ({ slug, set, lighting, characters, primitives, lights, libraryAssets, removeIds, clearObjects, refitCameras, updates, baseboards, rugs, marks }) => {
 				await keepLiveWork(slug);
 				const res = await dressEpisodeSet({
 					slug, set, lighting: lighting ?? null, characters: characters ?? null, primitives: primitives ?? null,
 					lights: lights ?? null, libraryAssets: libraryAssets ?? null, removeIds: removeIds ?? null,
 					clearObjects: clearObjects === true, refitCameras: refitCameras !== false, rootDir,
-					updates: updates ?? null, baseboards: baseboards ?? null, rugs: rugs ?? null,
+					updates: updates ?? null, baseboards: baseboards ?? null, rugs: rugs ?? null, marks: marks ?? null,
 				});
 				if (liveHub?.command && workspaceHandle) await openEpisodeInLiveStudio({ slug, rootDir, activeSceneId: res.sceneId, ...live });
 				return res;

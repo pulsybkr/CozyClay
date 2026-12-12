@@ -18,6 +18,8 @@ import * as THREE from "three";
 import { GIZMO_LAYER } from "./dualview.jsx";
 import { CUTOUT_KIND, MESH_KIND, EMPTY_KIND, EMPTY_MARKER_SIZE, SCULPT_KIND } from "./scene-objects.js";
 import { TEXT_KIND } from "./text/text-record.js";
+import { MarkObject } from "./mark/mark-object.jsx";
+import { placeMarkGrowth } from "./mark/mark-geometry.js";
 import { TextObject } from "./text/text-object.jsx";
 import { useSharedSculpt } from "./shared-sculpt.js";
 import { depthRankProps, usePrimitiveLook } from "./primitive-look.js";
@@ -217,6 +219,7 @@ function SceneObjectContent({ object, depthRank = 0 }) {
 	if (renderer === MESH_KIND) return <ImportedMesh object={object} />;
 	if (renderer === SCULPT_KIND) return <Sculpt object={object} depthRank={depthRank} />;
 	if (renderer === TEXT_KIND) return <TextObject object={object} />;
+	if (object.mark) return <MarkObject object={object} />;
 	if (PRIMITIVE_KINDS.has(renderer)) return <Primitive kind={renderer} object={object} color={color} autoColor={autoColor} depthRank={depthRank} />;
 	return null;
 }
@@ -331,6 +334,7 @@ function SceneObject({ object, selected, frameRef = null, take = null, attachFra
 			(window.__cclayPropWorld ??= {})[object.id] = { x: group.position.x, y: group.position.y, z: group.position.z, quat: { x: group.quaternion.x, y: group.quaternion.y, z: group.quaternion.z, w: group.quaternion.w }, frame };
 		}
 		applyPoseFade(group, fadeOpacity, object.opacity ?? 1);
+		if (object.mark && frameRef) placeMarkGrowth(group, object, frame);
 		// A light's level, flicker and aim, and a glow, for this frame (scene-light-place.js).
 		placeObjectLook(group, object, frame, take, aimAtFor(registryRef, travelLookupRef, attachFrameRef, cast));
 	};
@@ -406,15 +410,8 @@ export function SetProps({ objects = [], authoredObjects = null, selectedId = nu
 			{capPracticalLights(objects).map((object) => (
 				<SceneObject
 					key={object.id}
-					object={object}
-					selected={object.id === selectedId}
-					frameRef={frameRef}
-					take={take}
-					attachFrameRef={attachFrameRef}
-					registryRef={registryRef}
-					travelLookupRef={travelLookupRef} cast={cast}
-					fadeOpacity={fadeOpacity}
-					depthRank={depthRanks.get(object.id) ?? 0}
+					object={object} selected={object.id === selectedId} frameRef={frameRef} take={take} attachFrameRef={attachFrameRef}
+					registryRef={registryRef} travelLookupRef={travelLookupRef} cast={cast} fadeOpacity={fadeOpacity} depthRank={depthRanks.get(object.id) ?? 0}
 				/>
 			))}
 			<EffectsLayer objects={authoredObjects ?? objects} frameRef={frameRef} take={take} registryRef={registryRef} attachFrameAtRef={attachFrameAtRef} fadeOpacity={fadeOpacity} />

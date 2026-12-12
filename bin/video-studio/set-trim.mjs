@@ -18,7 +18,7 @@ const RUG_NAME = /tapis|\brug|carpet|\bmat\b/i;
 // recess by its own thickness (src/floor-slab.js; a slab named like furniture, "bureau", is lifted too; "sol_bureau" is a floor).
 const drawnY = (o) => Math.max(num(o.y), floorSlabMinY(o, 0));
 // The top of the floor under (x, z): the highest wide, thin cube lying at floor level there (any name but a rug's), else the deck.
-const floorTop = (objects, x, z) => Math.max(0, ...objects.filter((o) => !o.hidden && o.renderer === "cube" && !RUG_NAME.test(`${o.id} ${o.name ?? ""}`)
+export const floorTop = (objects, x, z) => Math.max(0, ...objects.filter((o) => !o.hidden && o.renderer === "cube" && !RUG_NAME.test(`${o.id} ${o.name ?? ""}`)
 	&& Math.abs(num(o.scaleX, 1) * num(o.scaleZ, 1)) >= 4 && Math.abs(num(o.scaleY, 1)) <= 0.12 && Math.abs(drawnY(o) + num(o.scaleY, 1)) <= 0.13
 	&& Math.abs(x - num(o.x)) <= Math.abs(num(o.scaleX, 1)) / 2 && Math.abs(z - num(o.z)) <= Math.abs(num(o.scaleZ, 1)) / 2).map((o) => drawnY(o) + num(o.scaleY, 1)));
 
