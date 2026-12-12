@@ -9,6 +9,7 @@ import { episodePaths } from "./episode.mjs";
 import { computeShotFraming } from "./framing.mjs";
 import { isFocusShot } from "./shot-kind.mjs";
 import { isWallLike } from "./set-quality.mjs";
+import { clearFocusKeys } from "./focus-clear.mjs";
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const PRIMITIVES = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "plane"]);
@@ -93,16 +94,21 @@ export function resolveFocus(scene, shot) {
 	};
 }
 
-/** The camera keys for a focus shot on its row (frames startFrame..endFrame), or null when the shot is not a focus shot. */
-export function focusCameraKeys(scene, shot, { startFrame, endFrame, aspect }) {
+/** The camera keys for a focus shot on its row (frames startFrame..endFrame), or null when the shot is not a focus shot.
+ *  A solid piece of the set between the camera and the focus makes it try the nearby views (focus-clear.mjs); `report`
+ *  ({ notes, changed }) collects what that told. */
+export function focusCameraKeys(scene, shot, { startFrame, endFrame, aspect, report }) {
 	if (!isFocusShot(shot)) return null;
-	const { target, groupSpan, facingDeg, extent } = resolveFocus(scene, shot);
-	const { start, end } = computeShotFraming({ size: shot.size, view: shot.view, move: shot.move, target, aspect, groupSpan, facingDeg, focusExtent: extent, obstacles: wallBoxes(scene) });
-	return start === end ? [{ frame: startFrame, framing: start }] : [{ frame: startFrame, framing: start }, { frame: endFrame, framing: end }];
+	const found = resolveFocus(scene, shot), { target, groupSpan, facingDeg, extent } = found;
+	const build = (view) => {
+		const { start, end } = computeShotFraming({ size: shot.size, view, move: shot.move, target, aspect, groupSpan, facingDeg, focusExtent: extent, obstacles: wallBoxes(scene) });
+		return start === end ? [{ frame: startFrame, framing: start }] : [{ frame: startFrame, framing: start }, { frame: endFrame, framing: end }];
+	};
+	return clearFocusKeys(scene, shot, found, build(shot.view), build, report);
 }
 
 /**
- * seedFocusCameras({ slug, rootDir, dry? }) -> { changed, seeded: [shot ids] }: the saved project's B-roll and insert
+ * seedFocusCameras({ slug, rootDir, dry? }) -> { changed, seeded: [shot ids], notes? }: the saved project's B-roll and insert
  * shots re-aimed on their focus in the set as it now stands (the director calls it before a set's shoot step; dry: nothing written).
  */
 export function seedFocusCameras({ slug, rootDir, dry = false }) {
@@ -113,18 +119,19 @@ export function seedFocusCameras({ slug, rootDir, dry = false }) {
 	const planned = new Map((timeline.shots ?? []).filter(isFocusShot).map((shot) => [shot.id, shot]));
 	if (!planned.size) return { changed: false, seeded: [] };
 	const project = JSON.parse(readFileSync(paths.projectFile, "utf8"));
-	const seeded = [];
+	const seeded = [], notes = [];
 	for (const scene of project.scenes?.scenes ?? []) {
 		for (const row of scene.shotDocument?.shots ?? []) {
 			const shot = planned.get(row.id);
 			if (!shot) continue;
-			const keys = focusCameraKeys(scene, shot, { startFrame: row.startFrame, endFrame: row.endFrame, aspect: timeline.aspect || "9:16" });
+			const report = {}, keys = focusCameraKeys(scene, shot, { startFrame: row.startFrame, endFrame: row.endFrame, aspect: timeline.aspect || "9:16", report });
+			if (report.notes) notes.push(...report.notes.map((n) => `${row.id}: ${n}`));
 			if (JSON.stringify(keys) === JSON.stringify(row.cameraKeys)) continue;
 			row.cameraKeys = keys;
 			seeded.push(row.id);
 		}
 	}
 	if (seeded.length && !dry) writeJsonAtomic(paths.projectFile, project);
-	return { changed: seeded.length > 0, seeded };
+	return { changed: seeded.length > 0, seeded, ...(notes.length ? { notes } : {}) };
 	});
 }

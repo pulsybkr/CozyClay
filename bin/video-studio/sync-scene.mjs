@@ -44,7 +44,7 @@ function sceneTarget(scene, subjectHint = null) {
 	return { target: { x: avg(xs), y: avg(ys), z: avg(zs) }, groupSpan: span, facingDeg: meanFacing(visible) };
 }
 
-function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
+function syncShotsForScene(scene, setShots, { aspect, resetCameras, notes = [] }) {
 	const existingShots = new Map();
 	for (const s of scene.shotDocument?.shots ?? []) {
 		if (s?.id) existingShots.set(s.id, s);
@@ -69,7 +69,9 @@ function syncShotsForScene(scene, setShots, { aspect, resetCameras }) {
 				frame: idx === 0 ? startFrame : idx === prev.cameraKeys.length - 1 ? endFrame : Math.max(startFrame, Math.min(endFrame, Math.round((k.frame ?? 0) + delta))),
 			}));
 		} else {
-			cameraKeys = focusCameraKeys(scene, shot, { startFrame, endFrame, aspect });
+			const report = {};
+			cameraKeys = focusCameraKeys(scene, shot, { startFrame, endFrame, aspect, report });
+			notes.push(...(report.notes ?? []).map((n) => `${shot.id}: ${n}`));
 		}
 		if (!cameraKeys) {
 			const { target, groupSpan, facingDeg } = sceneTarget(scene, shot.subject);
@@ -141,7 +143,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 	const syncedScenes = [];
 	const usedIds = new Set();
 	const summarySets = [];
-	const lightWarnings = [];
+	const lightWarnings = [], focusNotes = [];
 
 	for (const setId of setOrder) {
 		const setMeta = timeline.sets?.[setId] ?? {};
@@ -164,7 +166,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 		// resetCameras: true seeds every set's cameras again; a list of set or scene ids seeds only those (video_dress_set
 		// refits the set it dressed without undoing the framing of the others)
 		const reset = resetCameras === true || (Array.isArray(resetCameras) && (resetCameras.includes(scene.id) || resetCameras.includes(setId)));
-		const syncedShots = syncShotsForScene(scene, setShots, { aspect: timeline.aspect || "9:16", resetCameras: reset });
+		const syncedShots = syncShotsForScene(scene, setShots, { aspect: timeline.aspect || "9:16", resetCameras: reset, notes: focusNotes });
 		applyScenePresenceVis(timeline, scene);
 		lightWarnings.push(...guardSceneLights(scene));
 		syncedScenes.push(scene);
@@ -190,6 +192,6 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 		workflow: existingProject?.workflow,
 	});
 	writeJsonAtomic(paths.projectFile, projectDoc);
-	return { ok: true, slug: paths.slug, projectFile: paths.projectFile, aspect: timeline.aspect, sets: summarySets, totalShots: timeline.shots.length, ...(lightWarnings.length ? { warnings: lightWarnings } : {}) };
+	return { ok: true, slug: paths.slug, projectFile: paths.projectFile, aspect: timeline.aspect, sets: summarySets, totalShots: timeline.shots.length, ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(focusNotes.length ? { focusNotes } : {}) };
 	});
 }

@@ -207,7 +207,7 @@ export async function dressEpisodeSet({
 	// object of the set), and only this set's cameras are seeded again
 	const reshaped = (Array.isArray(characters) && characters.length) || addedPrimitives.length || addedLibrary.length || restyled.some((r) => r.moved) || clearObjects || (Array.isArray(removeIds) && removeIds.length);
 	if (refitCameras && reshaped && existsSync(paths.timelineFile)) {
-		syncEpisodeScene({ slug, rootDir, resetCameras: [scene.id] });
+		lightWarnings.push(...(syncEpisodeScene({ slug, rootDir, resetCameras: [scene.id] }).focusNotes ?? []));
 		const refreshed = readProjectDocument(readFileSync(paths.projectFile, "utf8"));
 		if (refreshed.ok) activeScene = findSetScene(refreshed.project.scenesDocument.scenes ?? [], set) ?? scene;
 	}

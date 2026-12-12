@@ -172,7 +172,7 @@ function fit(keys, ctx) {
 }
 
 /** Does the segment from `from` to `to` (world points) cross the object's box at `at`, short of `to`? */
-function crosses(row, at, from, to) {
+export function crosses(row, at, from, to) {
 	const [w, h, d] = sidesOf(row), a = inObject(from, at), b = inObject(to, at), lo = [-w / 2, 0, -d / 2], hi = [w / 2, h, d / 2];
 	let t0 = 0, t1 = 0.97;
 	for (let k = 0; k < 3; k++) {

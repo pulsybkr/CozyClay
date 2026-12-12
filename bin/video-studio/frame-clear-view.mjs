@@ -8,14 +8,14 @@ import { isWallLike } from "./set-quality.mjs";
 import { frameShotCamera } from "./shot-camera.mjs";
 
 export const MAX_TRIES = 8; // cameras worked out in all, the one that was blocked included
-const HEIGHT_STEPS = [0.5, -0.35]; // metres over (+) or under the height asked, the view kept
+export const HEIGHT_STEPS = [0.5, -0.35]; // metres over (+) or under the height asked, the view kept
 const round = (n) => Number(n.toFixed(2));
 
 /** "a wall ("Mur")" / "a piece of furniture ("Armoire")": what hides the head. */
 const obstacleName = (row) => `${isWallLike(row) ? "a wall" : "a piece of furniture"} ("${row.name || row.id}")`;
 
 /** The nearby views, nearest first, in the plan's words, the view asked left out. */
-function neighbours(view) {
+export function neighbours(view) {
 	const key = normalizeViewKey(view), side = /r$/.test(key) && /34|side/.test(key) ? "right" : "left", other = side === "left" ? "right" : "left";
 	return [`front three-quarter ${side}`, "front", `front three-quarter ${other}`, "high", "low"].filter((v) => normalizeViewKey(v) !== key);
 }
