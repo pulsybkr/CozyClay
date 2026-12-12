@@ -28,6 +28,8 @@ const FLOW_WAS = `    before it in that field ends, the field is at the earlier 
     starts at rest, and a hold's blend of a hand to its place stops on it.`;
 
 // the lines lot V5 added (stiff arms): where "rest" hangs, the way back after a let-go (engine.js) and the arm row (prompt.mjs ARM_ROW)
+// the seat-high sit lot 1 of 2026-12-12 told (engine.js: sit {on} takes the seat, not the backrest)
+const SEAT = text => text.replace(/sits on its highest seat-high part top under the hips \(0\.35-0\.74 m, scale 1; else the\n( +)highest top, told\) \(sit \{on, part\}: on that part's top\); on any/, (_, pad) => `sits on the highest part top under the hips (sit {on, part}: on that\n${pad}part's top), and on any`);
 // the examples lot C1 added at the end of the SPEC text (engine.js: tip, launch, hide/show, {joint, of}, ride)
 const EXAMPLES = text => text.replace(/\nExamples: a change the story tells[^]*?it stays on\)/, "");
 const ARMS = text => EXAMPLES(text).replace(/\n +"rest": the hand hangs by the body[^]*?\(the arm row tells one held over 1 s\)/, "").replace(/\n +a hand a release or a place leaves holding nothing[^]*?its elbow has a target/, "").replace(/\n- arm held out \(advice only\)[^\n]*/, "");
@@ -35,7 +37,7 @@ const ARMS = text => EXAMPLES(text).replace(/\n +"rest": the hand hangs by the b
 /** The text of systemPrompt(variant, off, ...) as the manual of before had it. */
 export function manualBefore(text, variant = "base", off = []) {
 	const part = name => manualPart(name, variant, off), [line, rows] = part("line").split("\nIts rows (THE NUMBERS):");
-	let t = ARMS(text).replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
+	let t = ARMS(SEAT(text)).replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
 		.replace(" mass: its kilograms (detail on use).", () => ` ${part("mass")}`).replace(ON_USE, "").replace(/(\n- jump between two frames: [^\n]*)/, (_, jump) => `${jump}${rows}`);
 	if (part("tilt")) t = t.replace(/\nIn pose: tilt: \[pitch, roll\][^\n]*\(detail on use\)\./, () => `\n${part("tilt")}`);
 	if (part("body")) t = t.replace(/ A character's scale is the size of its body, from [^\n]*?\(detail on use\)\./, () => ` ${part("body")}`);
