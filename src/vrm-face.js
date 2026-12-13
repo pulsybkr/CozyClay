@@ -6,6 +6,7 @@
 // mouth; faceWeights says how much of each expression shows at a frame from a character's keys (character-skin.js
 // faces), with eased changes and the eyes' own blinks, and the mouth on the lines the character says (vrm-mouth.js);
 // applyFace draws it.
+import { mul, quatFromMat, rx, ry } from "./motion3/compiler/math.js";
 import { mouthWeights } from "./vrm-mouth.js";
 
 const TRANSITION = 6; // frames from one key's face to the next
@@ -17,8 +18,19 @@ const EYES = 0.3;
 
 /** { expressions: { <name>: { morph: [{ node, index, weight }], color: [{ material, target }], blink, mouth } } } of a VRM's JSON, or null. nodeName(i): the parsed object's name of node i. */
 export function readVrmFace(json, nodeName = i => json?.nodes?.[i]?.name ?? "") {
-	const defined = json?.extensions?.VRMC_vrm?.expressions;
-	if (!defined) return null;
+	const vrm = json?.extensions?.VRMC_vrm, defined = vrm?.expressions ?? {};
+	const eyes = [];
+	if (vrm?.lookAt?.type === "bone") {
+		const range = axis => Math.max(0, Math.min(20, vrm.lookAt["rangeMap" + axis]?.outputScale ?? 10));
+		for (const side of ["leftEye", "rightEye"]) {
+			const node = vrm.humanoid?.humanBones?.[side]?.node;
+			if (!Number.isInteger(node) || !nodeName(node)) continue;
+			const outer = range("HorizontalOuter"), inner = range("HorizontalInner");
+			eyes.push({ name: nodeName(node), left: side === "leftEye" ? outer : inner, right: side === "rightEye" ? outer : inner,
+				up: range("VerticalUp"), down: range("VerticalDown") });
+		}
+	}
+	if (!vrm?.expressions && !eyes.length) return null;
 	const expressions = {};
 	for (const group of [defined.preset, defined.custom]) {
 		for (const [name, expression] of Object.entries(group ?? {})) {
@@ -26,11 +38,12 @@ export function readVrmFace(json, nodeName = i => json?.nodes?.[i]?.name ?? "") 
 				morph: (expression.morphTargetBinds ?? []).map(bind => ({ node: nodeName(bind.node), index: bind.index, weight: bind.weight ?? 1 })),
 				color: (expression.materialColorBinds ?? []).filter(bind => bind.type === "color").map(bind => ({ material: json.materials?.[bind.material]?.name ?? "", target: bind.targetValue })),
 				blink: expression.overrideBlink ?? "none",
+				...(expression.overrideLookAt ? { look: expression.overrideLookAt } : {}),
 				mouth: expression.overrideMouth ?? "none",
 			};
 		}
 	}
-	return { expressions };
+	return eyes.length ? { expressions, eyes } : { expressions };
 }
 
 /** The meshes and materials `face` drives in `rig`: { expressions, morph: [{ mesh, index }], color: Map(material -> { base, meshes }) }. */
@@ -64,7 +77,16 @@ export function bindFace(rig, face) {
 	// how far each expression closes the eyes (along blink) and opens the mouth (along aa) needs the meshes: measured
 	// once, onto the file's face faceWeights reads
 	for (const [along, key] of [["blink", "lids"], ["aa", "lips"]]) if (Object.values(face.expressions).some(def => def[key] === undefined)) markShare(face, expressions, along, key);
-	return { expressions, morph: [...morph.values()], color };
+	// The skin is bound in canonical space, before placement. Keep the eye
+	// axes in that frame even when its local bind rotation is non-identity.
+	const eyes = [];
+	for (const eye of face.eyes ?? []) {
+		const bone = byName.get(eye.name);
+		if (!bone) continue;
+		const rest = bone.quaternion.clone(), basis = bone.getWorldQuaternion(rest.clone());
+		eyes.push({ ...eye, bone, rest, basis, inverse: basis.clone().invert() });
+	}
+	return { expressions, morph: [...morph.values()], color, eyes };
 }
 
 // A morph target's move of vertex v (glTF targets are relative to the base).
@@ -103,16 +125,20 @@ const ease = t => t * t * (3 - 2 * t);
 const parse = key => Object.fromEntries((key?.face ?? "").split("+").filter(Boolean).map(name => [name, key.weight ?? 1]));
 
 /** How closed the eyes are at `frame` from the figure's own blinks: one every 2.5 to 5 s, at times the seed fixes. */
-export function blinkAt(frame, seed, fps = 24) {
-	for (let n = 0, at = Math.round(fps * (0.8 + 2 * hash(seed, 0))); at <= frame; n++, at += Math.round(fps * (2.5 + 2.5 * hash(seed, n + 1)))) {
-		if (frame - at < BLINK.length) return BLINK[frame - at];
+export function blinkAt(frame, seed, fps = 24, pauses = []) {
+	for (let n = 0, at = Math.round(fps * (0.8 + 2 * hash(seed, 0))); at <= frame + fps * 0.5; n++, at += Math.round(fps * (2.5 + 2.5 * hash(seed, n + 1)))) {
+		// Move a nearby blink onto a speech pause without adding extra blinks.
+		if (frame - at > BLINK.length + fps * 0.5) continue;
+		const pause = pauses.find(f => Math.abs(f - at) <= fps * 0.5);
+		const index = frame - (pause ?? at);
+		if (index >= 0 && index < BLINK.length) return BLINK[index];
 	}
 	return 0;
 }
 
 /** { <expression>: weight } at `frame` from keys [{ frame, face, weight, cut? }] (sorted), the eyes' blinks added; a cut key is in place at once (a shot's first face), another eases in from the key before.
  * mouth: the character's mouth keys (character-skin.js), their shape added under the expressions' hold (vrm-mouth.js). */
-export function faceWeights(faces, frame, { seed = "", fps = 24, face = null, mouth = null } = {}) {
+export function faceWeights(faces, frame, { seed = "", fps = 24, face = null, mouth = null, pauses, gaze } = {}) {
 	const keys = Array.isArray(faces) ? faces : [];
 	let k = -1;
 	while (k + 1 < keys.length && keys[k + 1].frame <= frame) k++;
@@ -126,11 +152,19 @@ export function faceWeights(faces, frame, { seed = "", fps = 24, face = null, mo
 	const said = mouthWeights(mouth, frame, weights, face);
 	// an expression holds the blink back (VRM overrideBlink: block stops it, blend scales it). Measured (bindFace: lids),
 	// block stops it only on eyes it shuts; else a blink closes what the expression leaves open, never past shut
-	let blink = blinkAt(frame, seed, fps);
+	let blink = blinkAt(frame, seed, fps, pauses), look = 1;
 	for (const [name, w] of Object.entries(weights)) {
-		const { blink: rule, lids } = face?.expressions?.[name] ?? {};
+		const { blink: rule, lids, look: eyes } = face?.expressions?.[name] ?? {};
+		if (/^blink(Left|Right)?$/i.test(name)) blink = 0;
+		look *= /^look(Left|Right|Up|Down)$/i.test(name) || eyes === "block" ? 0 : eyes === "blend" ? 1 - w : 1;
 		if (lids === undefined) blink *= rule === "block" ? 0 : rule === "blend" ? 1 - w : 1;
 		else blink *= rule === "block" && lids >= EYES ? 0 : 1 - Math.min(1, Math.max(0, lids)) * w;
+	}
+	if (gaze && look > 0) {
+		const [x, y] = gaze;
+		for (const [name, value] of [["lookLeft", x], ["lookRight", -x], ["lookUp", y], ["lookDown", -y]]) {
+			if (value * look > 1e-3 && (face?.expressions?.[name] || face?.eyes?.length)) weights[name] = value * look;
+		}
 	}
 	if (blink > 1e-3) weights.blink = Math.max(weights.blink ?? 0, blink);
 	for (const [shape, w] of Object.entries(said)) weights[shape] = Math.max(weights[shape] ?? 0, w);
@@ -140,9 +174,19 @@ export function faceWeights(faces, frame, { seed = "", fps = 24, face = null, mo
 /** Draws `weights` on a bound face: morph influences summed (clamped to 1), colours moved from their base toward each target. */
 export function applyFace(bound, weights) {
 	if (!bound) return;
+	for (const eye of bound.eyes ?? []) {
+		const yaw = (weights.lookLeft ?? 0) * eye.left - (weights.lookRight ?? 0) * eye.right;
+		const pitch = (weights.lookDown ?? 0) * eye.down - (weights.lookUp ?? 0) * eye.up;
+		const q = eye.bone.quaternion.copy(eye.rest);
+		if (yaw || pitch) {
+			const turn = q.clone().fromArray(quatFromMat(mul(ry(yaw), rx(pitch))));
+			q.multiply(eye.inverse).multiply(turn).multiply(eye.basis);
+		}
+	}
 	for (const bind of bound.morph) bind.mesh.morphTargetInfluences[bind.index] = 0;
 	const colours = new Map([...bound.color].map(([material, kept]) => [material, [...kept.base]]));
 	for (const [name, w] of Object.entries(weights)) {
+		if (bound.eyes?.length && /^look(Left|Right|Up|Down)$/.test(name)) continue;
 		const expression = bound.expressions[name];
 		if (!expression) continue;
 		for (const bind of expression.morph) bind.mesh.morphTargetInfluences[bind.index] = Math.min(1, bind.mesh.morphTargetInfluences[bind.index] + bind.weight * w);

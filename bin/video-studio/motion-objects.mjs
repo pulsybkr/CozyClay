@@ -11,6 +11,7 @@
 // of the holder (an insert, a shot without that character) and for an object nobody holds, it keeps its last place.
 // No attach to a bone is made (the Studio's attach would hold for every shot of the set): it is all in the track.
 import { encodeRawTrack, decodeRawTrack } from "../../src/motion-v4/track/codec.js";
+import { sceneGrasps } from "./motion-grasps.mjs";
 import { installClip } from "../../src/lowvis/studio/install.js";
 import { clipTrack } from "../../src/lowvis/studio/take.js";
 import { qAxisAngle, qConj, qMul, qRotate } from "../../src/lowvis/rig17.js";
@@ -27,7 +28,7 @@ const RAD = Math.PI / 180;
  * (studioScene ids: a prop with a listed id IS that object), each with the tracks of the objects that character
  * handles; missing: the props the clip moves that are not objects of the set (a line by its id).
  */
-export async function shotTakes(clip, ids, look, spec = null) {
+export async function shotTakes(clip, ids, look, spec = null, scene = null) {
 	const takes = {}, made = new Map();
 	let n = 0;
 	const run = (action, args) => {
@@ -37,14 +38,14 @@ export async function shotTakes(clip, ids, look, spec = null) {
 	};
 	// every listed object as one others are grouped under: installClip then keeps it on a track, never on a bone
 	const existing = { ...ids, props: Object.fromEntries(Object.entries(ids?.props ?? {}).map(([id, p]) => [id, { ...p, group: true }])) };
-	const done = await installClip(clip, run, { existing, turn: true, body: look, spec });
+	const done = await installClip(clip, run, { existing, turn: true, body: look, spec, source: scene ? { scene, spec } : null });
 	const moving = new Set(done.moving ?? []), missing = new Set();
 	for (const [id, name] of made) if (moving.has(id)) missing.add(name.replace(/~\d+$/, ""));
 	const tracks = {};
 	clip.characters.forEach((c, i) => {
 		const studioId = ids?.characters?.[c.id];
 		const raw = studioId ? takes[studioId] : null;
-		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i, { spec })); return; }
+		if (!raw) { tracks[c.id] = encodeRawTrack(clipTrack(clip, i, { spec, scene, existing })); return; }
 		tracks[studioId] = { ...raw, objects: Object.fromEntries(Object.entries(raw.objects ?? {}).filter(([id]) => !id.startsWith(MADE))) };
 	});
 	// installClip omits vis when all frames are 1; keep an explicit `show` so stitching turns a carried `hide` back on
@@ -187,7 +188,8 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 }
 
 /** Stitches per-shot optional Uint8Array channels (`contacts`, `handPoses`) for `characterId` over `totalFrames`. */
-export function sceneHandChannels(hits, characterId, totalFrames, skeleton) {
+export function sceneHandChannels(hits, characterId, totalFrames, skeleton, scale = 1) {
+	const grips = sceneGrasps(totalFrames, scale);
 	let contacts = null, handPoses = null;
 	const covered = new Uint8Array(totalFrames);
 	for (const { shotRow, data } of hits) {
@@ -195,15 +197,19 @@ export function sceneHandChannels(hits, characterId, totalFrames, skeleton) {
 		const startF = Math.max(0, Math.round(shotRow.startFrame ?? 0));
 		const endF = Math.min(totalFrames - 1, Math.round(shotRow.endFrame ?? (totalFrames - 1)));
 		covered.fill(1, startF, endF + 1);
-		if (decoded.contacts) {
-			contacts ??= new Uint8Array(totalFrames);
-			for (let f = startF; f <= endF; f++) contacts[f] = decoded.contacts[Math.min(decoded.frameCount - 1, f - startF)];
-		}
-		if (decoded.handPoses) {
-			handPoses ??= new Uint8Array(totalFrames);
-			for (let f = startF; f <= endF; f++) handPoses[f] = decoded.handPoses[Math.min(decoded.frameCount - 1, f - startF)];
+		grips.put(decoded, startF, endF);
+		for (let f = startF; f <= endF; f++) {
+			const k = Math.min(decoded.frameCount - 1, f - startF);
+			if (decoded.contacts) contacts ??= new Uint8Array(totalFrames);
+			if (decoded.handPoses) handPoses ??= new Uint8Array(totalFrames);
+			if (contacts) contacts[f] = decoded.contacts?.[k] ?? 0;
+			if (handPoses) handPoses[f] = decoded.handPoses?.[k] ?? 0;
 		}
 	}
-	holdGaps(covered, (to, from) => { if (contacts) contacts[to] = contacts[from]; if (handPoses) handPoses[to] = handPoses[from]; }); // as the body (holdGaps)
-	return { ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
+	holdGaps(covered, (to, from) => {
+		grips.copy(to, from);
+		if (contacts) contacts[to] = contacts[from];
+		if (handPoses) handPoses[to] = handPoses[from];
+	});
+	return { ...grips.channels(), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

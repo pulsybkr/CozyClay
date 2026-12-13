@@ -1,3 +1,5 @@
+import { reachShoulders } from "./figure-reach.js";
+import { poseDrink } from "./figure-drink.js";
 // Play a take v3 on a character's own bones. A take compiled for a built-in body (X Bot, Y Bot) goes straight onto the
 // Mixamo bones (motion3/playback.js applyTakeFrame). A take compiled for an imported rig (character-rig.js) drives the
 // rig's canonical bones, which the file does not have: each frame is posed on the canonical skeleton (fk), turned into
@@ -14,6 +16,8 @@ import { fk } from "./motion3/compiler/skeleton.js";
 import { mul, T, quatFromMat } from "./motion3/compiler/math.js";
 import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
+import { poseBody } from "./figure-grasp-body.js";
+import { fitGrasp } from "./figure-grasp.js";
 import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
 import { applyLegIk } from "./figure-leg-ik.js";
 import { canonicalPalmFrames } from "./figure-hand-frames.js";
@@ -29,7 +33,7 @@ const IMPORTED = "imported:"; // the rig root's name before its model id (import
  * its own rest as the same bone turns from its rest in `from` (R_to = R_from x T(rest_from) x rest_to). The hips keep
  * their path on the ground and drop or rise from their rest height in proportion to the two rests' hip heights.
  */
-function carryState(from, to, quats, hips, opts = null) {
+export function carryState(from, to, quats, hips, opts = null) {
 	let carry = carries.get(to);
 	if (carry?.from !== from) {
 		const hf = from.index.Hips, ht = to.index.Hips;
@@ -44,10 +48,18 @@ function carryState(from, to, quats, hips, opts = null) {
 		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
 	});
 	const dst = fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
-	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, dst, opts);
+	const cue = from !== to && opts?.legIk !== false && opts?.grasps?.body?.[opts.graspFrame];
+	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, cue ? poseBody(to, dst, cue, opts.ikWeights, opts.grasps.bend?.[opts.graspFrame] ?? opts.grasps.bend) : dst, opts);
+	out = reachShoulders(from, to, src, out, opts?.ikWeights);
 	if (opts?.ikWeights) out = applyArmIk(from, to, src, out, opts.ikWeights);
 	if (opts?.handCurls) out = applyHandPoses(to, out, opts.handCurls);
-	return { carry, src, out };
+	let anchors;
+	if (opts?.handCurls && opts.grasps && Number.isInteger(opts.graspFrame)) {
+		out = poseDrink(from, to, src, out, opts.grasps.frames[opts.graspFrame], opts.onFaceTarget);
+		anchors = canonicalPalmFrames(from, to, carry.rest, src, out);
+		if (!opts.anchorsOnly) out = fitGrasp(to, out, opts, from, src, anchors);
+	}
+	return { carry, src, out, anchors };
 }
 function carryAcross(from, to, quats, hips, opts = null) { return carryState(from, to, quats, hips, opts).out; }
 
@@ -113,7 +125,7 @@ export function playTakeFrame(rig, take, frame) {
 	const hips = [h[f * 3], h[f * 3 + 1], h[f * 3 + 2]];
 	const ikWeights = !own && take.contacts ? contactWeights(take.contacts, f) : null;
 	const handCurls = !own && take.handPoses ? handCurlsAt(take.handPoses, f) : null;
-	const opts = ikWeights || handCurls ? { ikWeights, handCurls } : null;
+	const opts = ikWeights || handCurls ? { ikWeights, handCurls, grasps: take.grasps, graspFrame: f } : null;
 	writeImported(rig, hit, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips, opts));
 }
 
@@ -145,6 +157,6 @@ export function carryPoseOnto(rig, model, from, quats, hips, opts = null) {
 export function carryPoseHands(model, from, quats, hips, opts = null) {
 	const hit = planFor(model);
 	if (!hit) return null;
-	const srcSk = skeletonFor(from), { carry, src, out } = carryState(srcSk, hit.sk, quats, hips, opts);
-	return canonicalPalmFrames(srcSk, hit.sk, carry.rest, src, out);
+	const srcSk = skeletonFor(from), { carry, src, out, anchors } = carryState(srcSk, hit.sk, quats, hips, { ...opts, anchorsOnly: true });
+	return anchors ?? canonicalPalmFrames(srcSk, hit.sk, carry.rest, src, out);
 }

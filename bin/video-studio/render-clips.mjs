@@ -1,4 +1,5 @@
 // Per-shot 3D Toon clip renderer (headless CozyClay Studio -> PNG frames -> H.264 MP4) with content-hash caching.
+import { renderPoseWarnings } from "./feet-check.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -33,7 +34,8 @@ const sceneBase = (scene) => {
 // 5 = bounded skinned hair chains plus hand IK, held props, hand poses, and forearm twist cleanup;
 // 6 = VRM leg grounding and 2-bone leg IK for seated and kneeling postures (src/figure-leg-ik.js);
 // 7 = per-shot character visibility tracks from shots[].present (src/motion-v4/track/codec.js, vroid-skin.jsx).
-export const CLIP_RENDER_VERSION = 7;
+// 8 = adaptive VRM grasp, reach, body and facial animation.
+export const CLIP_RENDER_VERSION = 8;
 
 export function clipHash(scene, shotRow, output, fps, mock, version = CLIP_RENDER_VERSION, occlusion = false, line = "color") {
 	return createHash("sha256").update(JSON.stringify({
@@ -170,7 +172,8 @@ export async function renderEpisodeClips({
 	const effectiveMode = mock ? "mock" : (renderMode || remoteRenderMode());
 	const providers = {};
 	let remote = null, fallback = null;
-	const warnings = [...lightWarnings];
+	const poseFindings = [];
+	const warnings = [...lightWarnings, ...renderPoseWarnings(toRender, emitProgress, poseFindings)];
 	const recordProvider = (provider) => { providers[provider] = (providers[provider] || 0) + 1; };
 	if (toRender.length && mock) {
 		for (const task of toRender) {
@@ -260,6 +263,7 @@ export async function renderEpisodeClips({
 		engine,
 		providers,
 		...(fallback ? { fallback } : {}),
+		...(poseFindings.length ? { poseFindings } : {}),
 		...(warnings.length ? { warnings } : {}),
 		clipsDir: paths.clipsDir,
 		overlays: { count: overlays.overlays, frames: overlays.frames, cached: overlays.cached },

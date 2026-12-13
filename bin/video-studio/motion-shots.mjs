@@ -164,7 +164,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 			objects: charObjects,
 			...(Math.abs(scale - 1) > 1e-6 ? { scale } : {}),
 			...(vis ? { vis } : {}),
-			...(hits.length ? sceneHandChannels(hits, character.id, totalFrames, REST_SKEL) : {}),
+			...(hits.length ? sceneHandChannels(hits, character.id, totalFrames, REST_SKEL, scale) : {}),
 		});
 		character.motionTake = {
 			schema: "cozyclay.take.v3", rig: TRACK_RIG, takeId: `${sceneId}:${character.id}`,
@@ -240,7 +240,7 @@ export async function animateEpisodeShot({
 	if (result.status !== "ok") return { ok: false, shotId, set: info.set, status: result.status, text: result.text ?? result.error ?? "lowvis compile rejected", ...kept, ...(modalMeta ?? {}) };
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
-	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure), result.spec);
+	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure), result.spec, result.scene ?? lowvisScene);
 	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing, action: info.action });
 	const shotSheetFile = result.files?.find((f) => f.endsWith("-shot.png")) ?? null;
 	if (refused.length && !accept) {

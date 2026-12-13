@@ -5,9 +5,10 @@
 // Flags two cases as notes (never blocking, since stairs, platforms or jumps can legitimately differ):
 // - feet sunk below the floor by more than UNDER_FLOOR_M (2 cm);
 // - standing character floating above the floor by more than FLOAT_M (3 cm), excluding running/jumping airborne phases.
-import { createSkeleton, fk } from "../../src/motion3/compiler/skeleton.js";
-import { add, apply, mul, quatFromMat, ry, scale, T } from "../../src/motion3/compiler/math.js";
-import { applyLegIk, footSolePoints } from "../../src/figure-leg-ik.js";
+import { shotPoseCheck, poseNote } from "./pose-check.mjs";
+import { characterTakeShown } from "../../src/character-playback.js";
+import { add, apply, ry, scale } from "../../src/motion3/compiler/math.js";
+import { footSolePoints } from "../../src/figure-leg-ik.js";
 import { TIMELINE_FPS } from "../../src/timeline-defaults.js";
 import { floorSampler } from "./floor-height.mjs";
 import { normalizeKind } from "./shot-kind.mjs";
@@ -18,52 +19,10 @@ export const FLOAT_M = 0.03; // 3 cm floating while standing
 const RUN_SPEED_MPS = 1.8; // horizontal speed above which airborne stride frames are ignored for floating
 const JUMP_VY_MPS = 0.8; // vertical hip speed above which airborne jump frames are ignored for floating
 const STAND_LEG_RATIO = 0.7; // hips-to-sole vertical span vs rest hips height: separates standing from seated/kneeling/lying
-const MAX_SAMPLES = 120;
-
-const skinCache = new WeakMap();
 const round1 = (v) => Math.round(v * 10) / 10;
 const round4 = (v) => Math.round(v * 10000) / 10000;
 const cm1 = (m) => round1(m * 100);
 const labelOf = (c) => c.subject || c.name || c.id;
-
-/** Cached adapted VRM skeleton + carry mapping from `from` (X Bot) onto the character's VRM skin. */
-function carryPlanFor(from, adaptedRig) {
-	if (!adaptedRig) return null;
-	let entry = skinCache.get(adaptedRig);
-	if (!entry || entry.from !== from) {
-		const to = createSkeleton(adaptedRig);
-		const hf = from.index.Hips, ht = to.index.Hips;
-		const at = to.names.map((name) => from.index[name]);
-		const rest = to.names.map((name, j) => (from.index[name] === undefined ? null : mul(T(from.restWorldRot[from.index[name]]), to.restWorldRot[j])));
-		entry = { from, to, at, rest, yFrom: from.restWorldPos[hf][1], yTo: to.restWorldPos[ht][1] };
-		skinCache.set(adaptedRig, entry);
-	}
-	return entry;
-}
-
-/** Carried pose on the VRM skin (matches src/character-playback.js carryState), or plain FK on the motor rig. */
-function posedSkeleton(from, carry, quats, hips) {
-	const src = fk(from, quats, hips);
-	if (!carry) return { sk: from, pose: src };
-	const { to, at, rest, yFrom, yTo } = carry;
-	const world = to.names.map((_, j) => (at[j] === undefined ? null : mul(src.R[at[j]], rest[j])));
-	const local = to.names.map((_, j) => {
-		if (!world[j]) return quatFromMat(to.restLocalRot[j]);
-		const p = to.parent[j];
-		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
-	});
-	const dst = fk(to, local, [hips[0], yTo + (hips[1] - yFrom) * (yTo / yFrom), hips[2]]);
-	return { sk: to, pose: applyLegIk(from, to, src, dst) };
-}
-
-/** Frame indices sampled over a shot row (every frame up to MAX_SAMPLES, evenly stepped past that). */
-function shotFrames(row) {
-	const start = Math.round(num(row.startFrame));
-	const end = Math.max(start, Math.round(num(row.endFrame, start)));
-	const len = end - start + 1;
-	if (len <= MAX_SAMPLES) return Array.from({ length: len }, (_, i) => start + i);
-	return [...new Set(Array.from({ length: MAX_SAMPLES }, (_, i) => Math.round(start + ((end - start) * i) / (MAX_SAMPLES - 1))))];
-}
 
 function readFrame(take, B, frame) {
 	const cf = Math.max(0, Math.min(take.frameCount - 1, frame));
@@ -79,9 +38,11 @@ function readFrame(take, B, frame) {
 function measureCharacterShot(character, body, row, floorAt) {
 	const take = body.placed, from = body.sk, size = body.size, B = from.names.length;
 	const fps = num(take.fps, TIMELINE_FPS);
-	const carry = carryPlanFor(from, character.skin?.adaptedRig ?? null);
+	const { sk, poseAt, issues } = shotPoseCheck(from, character.skin?.adaptedRig, take, size);
 	const rotY = ry(take.placement?.yaw ?? 0), pos = take.placement?.position ?? [0, 0, 0];
-	const frames = shotFrames(row);
+	const start = Math.max(0, Math.round(num(row.startFrame))), end = Math.max(start, Math.round(num(row.endFrame, start)));
+	const under = [], floating = [];
+	let total = 0, underFrame, floatFrame;
 	const toWorld = (pt) => add(pos, apply(rotY, scale(pt, size)));
 
 	let underCount = 0, worstUnder = 0;
@@ -91,9 +52,11 @@ function measureCharacterShot(character, body, row, floorAt) {
 		return toWorld([take.hips[o], take.hips[o + 1], take.hips[o + 2]]);
 	};
 
-	for (const frame of frames) {
+	for (let frame = start; frame <= end; frame++) {
+		if (!characterTakeShown(take, frame)) continue;
+		total++;
 		const { quats, hips } = readFrame(take, B, frame);
-		const { sk, pose } = posedSkeleton(from, carry, quats, hips);
+		const pose = poseAt(frame, quats, hips);
 		const restHipsY = sk.restWorldPos[sk.index.Hips][1];
 		const localPts = ["Left", "Right"].flatMap((side) => {
 			const sp = footSolePoints(sk, pose, side);
@@ -108,7 +71,8 @@ function measureCharacterShot(character, body, row, floorAt) {
 
 		if (low < -UNDER_FLOOR_M) {
 			underCount += 1;
-			if (low < worstUnder) worstUnder = low;
+			under.push(frame);
+			if (low < worstUnder) { worstUnder = low; underFrame = frame; }
 		}
 
 		// Central-difference hip speed (world m/s) to skip running & jumping airborne phases, including on frame 0.
@@ -124,11 +88,12 @@ function measureCharacterShot(character, body, row, floorAt) {
 		const standing = (hipsLocalY - lowLocalY) >= STAND_LEG_RATIO * restHipsY;
 		if (standing && hSpeed <= RUN_SPEED_MPS && vSpeed <= JUMP_VY_MPS && low > FLOAT_M) {
 			floatCount += 1;
-			if (low > worstFloat) worstFloat = low;
+			floating.push(frame);
+			if (low > worstFloat) { worstFloat = low; floatFrame = frame; }
 		}
 	}
 
-	return { total: frames.length, underCount, worstUnder: round4(worstUnder), floatCount, worstFloat: round4(worstFloat) };
+	return { total, under, floating, underFrame, floatFrame, issues, underCount, worstUnder: round4(worstUnder), floatCount, worstFloat: round4(worstFloat) };
 }
 
 /**
@@ -155,20 +120,41 @@ export function feetIssues(scene, items = null) {
 			try {
 				const m = measureCharacterShot(character, body, row, floorAt);
 				const who = labelOf(character);
+				for (const issue of m.issues.values()) {
+					findings.push({ shotId, characterId: character.id, character: who, ...issue, frameIndices: issue.frames, frames: issue.frames.length, totalFrames: m.total });
+					notes.push(poseNote(shotId, who, issue));
+				}
 				if (m.underCount > 0) {
 					const worstCm = cm1(m.worstUnder);
-					findings.push({ shotId, characterId: character.id, character: who, kind: "under_floor", worstM: m.worstUnder, worstCm, frames: m.underCount, totalFrames: m.total });
-					notes.push(`${shotId} : pieds de ${who} sous le sol (${worstCm} cm au pire, ${m.underCount}/${m.total} images) : vérifie la hauteur du sol (≤ 1 cm) et la pose du personnage`);
+					findings.push({ shotId, characterId: character.id, character: who, kind: "under_floor", worstM: m.worstUnder, worstCm, frames: m.underCount, frameIndices: m.under, worstFrame: m.underFrame, totalFrames: m.total });
+					notes.push(`${shotId} : pieds de ${who} sous le sol (${worstCm} cm au pire à l’image ${m.underFrame}, ${m.underCount}/${m.total} images) : vérifie la hauteur du sol (≤ 1 cm) et la pose du personnage`);
 				}
 				if (m.floatCount > 0) {
 					const worstCm = cm1(m.worstFloat);
-					findings.push({ shotId, characterId: character.id, character: who, kind: "floating", worstM: m.worstFloat, worstCm, frames: m.floatCount, totalFrames: m.total });
-					notes.push(`${shotId} : ${who} flotte au-dessus du sol (+${worstCm} cm au pire, ${m.floatCount}/${m.total} images) : vérifie si le décor a changé depuis la compilation (recompile avec video_animate_shot)`);
+					findings.push({ shotId, characterId: character.id, character: who, kind: "floating", worstM: m.worstFloat, worstCm, frames: m.floatCount, frameIndices: m.floating, worstFrame: m.floatFrame, totalFrames: m.total });
+					notes.push(`${shotId} : ${who} flotte au-dessus du sol (+${worstCm} cm au pire à l’image ${m.floatFrame}, ${m.floatCount}/${m.total} images) : vérifie si le décor a changé depuis la compilation (recompile avec video_animate_shot)`);
 				}
 			} catch (error) {
-				notes.push(`${shotId} : pieds de ${labelOf(character)} non mesurés (${String(error?.message ?? error).slice(0, 80)})`);
+				notes.push(`${shotId} : pose de ${labelOf(character)} non mesurée (${String(error?.message ?? error).slice(0, 80)})`);
 			}
 		}
 	}
 	return { notes, findings };
+}
+
+// Run once per uncached shot, after the final cast has been installed.
+export function renderPoseWarnings(tasks, report, findings = []) {
+	const warnings = [];
+	for (const { scene, shot, shotRow, startF, endF } of tasks) {
+		try {
+			const row = { ...shotRow, startFrame: startF, endFrame: endF };
+			const { notes, findings: measured } = feetIssues(scene, [{ shot, row }]);
+			findings.push(...measured);
+			warnings.push(...notes);
+		} catch (error) {
+			warnings.push(`${shot.id} · contrôle de pose incomplet (${error.message})`);
+		}
+	}
+	for (const note of warnings) report(note);
+	return warnings;
 }
