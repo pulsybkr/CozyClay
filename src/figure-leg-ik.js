@@ -109,6 +109,27 @@ export function applyLegIk(from, to, src, dst, opts = null) {
 		}
 	}
 
+	// If a shorter leg cannot reach a planted sole, share the missing
+	// vertical reach across the pelvis before solving either leg. Never
+	// follow a swinging foot or pull a jumping body down to the ground.
+	if (kMax === 0 && w.Left > 0 && w.Right > 0) {
+		let drop = 0;
+		for (const side of SIDES) {
+			const up = to.index[side + "UpLeg"], leg = to.index[side + "Leg"], foot = to.index[side + "Foot"];
+			const anchor = opts?.grasps?.body?.[opts.graspFrame] ? src.P[from.index[side + "Foot"]] : P[foot];
+			const reach = len(to.restLocalPos[leg]) + len(to.restLocalPos[foot]);
+			const span = Math.hypot(anchor[0] - P[up][0], anchor[2] - P[up][2]);
+			const dy = w.srcSoleY[side] - footSoleY(to, dst, side);
+			const excess = P[up][1] - P[foot][1] - dy - Math.sqrt(Math.max(0, reach ** 2 - span ** 2));
+			drop = Math.max(drop, excess);
+		}
+		drop = Math.min(0.06, drop) * Math.min(w.Left, w.Right);
+		if (drop > 0.0001) {
+			ensureClone();
+			for (const point of P) point[1] -= drop;
+		}
+	}
+
 	const hipsTo = to.index.Hips;
 	const hipForward = hipsTo !== undefined ? apply(R[hipsTo], [0, 0, 1]) : [0, 0, 1];
 

@@ -123,11 +123,18 @@ try {
 
 	const handlers = createToolHandlers();
 	const byName = new Map(handlers.map((h) => [h.name, h]));
-	const mcpRen = JSON.parse((await byName.get("video_render_clips").handler({ slug: "p5-master", scale: 0.5, mock: true, rootDir: tmpRoot })).content[0].text);
+	const gate = JSON.parse((await byName.get("video_render_clips").handler({ slug: "p5-master", scale: 0.5, mock: true, rootDir: tmpRoot })).content[0].text);
+	assert.equal(gate.code, "CHECKS_OPEN");
+	// This mock episode has no compiled animation. Exercise the same explicit
+	// exception as the CLI above, waiting for the result before deleting it.
+	const mcpRen = JSON.parse((await byName.get("video_render_clips").handler({
+		slug: "p5-master", scale: 0.5, mock: true, rootDir: tmpRoot, wait: true, skipChecks: true, reason: "mock render test",
+	})).content[0].text);
 	assert.equal(mcpRen.ok, true);
+	assert.equal(mcpRen.clips.length, 2);
 	const mcpSub = JSON.parse((await byName.get("video_subtitles").handler({ slug: "p5-master", rootDir: tmpRoot })).content[0].text);
 	assert.equal(mcpSub.ok, true);
-	const mcpMas = JSON.parse((await byName.get("video_master").handler({ slug: "p5-master", rootDir: tmpRoot })).content[0].text);
+	const mcpMas = JSON.parse((await byName.get("video_master").handler({ slug: "p5-master", rootDir: tmpRoot, wait: true })).content[0].text);
 	assert.equal(mcpMas.ok, true);
 
 	console.log(`PASS verify-video-studio-p5 (clips, ASS subtitles, FX, -14 LUFS master = ${master.loudness.integratedLufs} LUFS / ${master.loudness.truePeakDbtp} dBTP, CLI, MCP)`);

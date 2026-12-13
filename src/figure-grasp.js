@@ -49,9 +49,10 @@ export function validGrasps(g, count) {
 	const vec = (v, n = 3) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
 	const pose = p => vec(p?.offset) && vec(p.q, 4) && Math.abs(Math.hypot(...p.q) - 1) < 0.001;
 	if (g?.manual !== undefined && !(Array.isArray(g.manual) && g.manual.length === count && g.manual.every(v => [0, 1, 2, 3].includes(v)))) return false;
-	if (g?.bend !== undefined && typeof g.bend !== "boolean") return false;
+	if (g?.bend !== undefined && typeof g.bend !== "boolean" &&
+		!(Array.isArray(g.bend) && g.bend.length === count && g.bend.every(v => typeof v === "boolean"))) return false;
 	if (g?.body !== undefined && !(Array.isArray(g.body) && g.body.length === count &&
-		g.body.every(row => vec(row, 7) && row.every((x, i) => Math.abs(x) <= (i < 3 ? 0.025 : i < 5 ? 3 : 30))))) return false;
+		g.body.every(row => row === null || vec(row, 7) && row.every((x, i) => Math.abs(x) <= (i < 3 ? 0.025 : i < 5 ? 3 : 30))))) return false;
 	return Array.isArray(g?.shapes) && g.shapes.every(parts => Array.isArray(parts) && parts.length <= 16 &&
 		parts.every(p => pose(p) && vec(p.half) && p.half.every(x => x > 0) && ["sphere", "box", "cylinder"].includes(p.renderer))) &&
 		Array.isArray(g.frames) && g.frames.length === count && g.frames.every(row => row === null || (Array.isArray(row) &&
@@ -60,7 +61,7 @@ export function validGrasps(g, count) {
 				[0, 1, 2, 3].includes(p.bits) && Number.isFinite(p.weight) && p.weight >= 0 && p.weight <= 1)));
 }
 
-function entriesAt(g, row, from, src, palms) {
+export function graspEntriesAt(g, row, from, src, palms) {
 	const result = [[], []];
 	for (const p of row) {
 		const j = from.index[sides[p.mask & 1 ? 0 : 1] + "Hand"];
@@ -95,7 +96,7 @@ function sampleOffsets(sk, from, g, row, radius) {
 		src.P[a] = sub(palm, apply(src.R[a], palmLocalOffset(from, side)));
 	}
 	// Older two-hand tracks only stored the left wrist frame. Keep their finger fit.
-	const entries = entriesAt(g, row.filter(p => p.mask !== 3), from, src, null);
+	const entries = graspEntriesAt(g, row.filter(p => p.mask !== 3), from, src, null);
 	const curls = { Left: HAND_CURL.fist, Right: HAND_CURL.fist };
 	if (!fists.has(sk)) fists.set(sk, applyHandPoses(sk, { P: sk.restWorldPos, R: sk.restWorldRot }, curls));
 	const closed = fists.get(sk);
@@ -152,12 +153,12 @@ export function fitGrasp(sk, state, opts, from, src, palms) {
 	const sample = row => sampleOffsets(sk, from, grasps, row, radius);
 	const adjusted = fitWrists(sk, state, grasps.frames, f, sample);
 	if (grasps.frames[f]?.some(p => p.mask === 3)) {
-		return fitCurls(sk, adjusted, handCurls, entriesAt(grasps, grasps.frames[f], from, src, palms), radius);
+		return fitCurls(sk, adjusted, handCurls, graspEntriesAt(grasps, grasps.frames[f], from, src, palms), radius);
 	}
 	const curls = smoothCurls(sk, grasps, f, sample, radius, handCurls);
 	const pose = applyHandPoses(sk, adjusted, curls);
 	const row = grasps.frames[f];
-	return row ? settleContacts(sk, state, pose, entriesAt(grasps, row, from, src, palms), radius) : pose;
+	return row ? settleContacts(sk, state, pose, graspEntriesAt(grasps, row, from, src, palms), radius) : pose;
 }
 
 // Each chain is independent. Sample all five at once, keeping the tightest

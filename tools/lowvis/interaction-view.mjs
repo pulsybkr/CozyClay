@@ -1,4 +1,7 @@
 import * as T from "three";
+import { readVrmFace, bindFace, applyFace } from "../../src/vrm-face.js";
+import { createVrmActing } from "../../src/vrm-acting.js";
+import { skeletonFor } from "../../src/motion3/rigs/index.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildImportedRig } from "../../src/imported-rig-root.js";
 import { carryPoseHands, carryPoseOnto } from "../../src/character-playback.js";
@@ -24,6 +27,10 @@ async function render() {
 	for (const [i, a] of actors.entries()) {
 		const gltf = await loader.loadAsync("/actor" + i);
 		a.rig = buildImportedRig(gltf.scene, a.skin);
+		const names = new Map();
+		for (const [object, at] of gltf.parser.associations) if (object.isObject3D && Number.isInteger(at.nodes)) names.set(at.nodes, object.name);
+		a.face = readVrmFace(gltf.parser.json, j => names.get(j) ?? gltf.parser.json.nodes?.[j]?.name ?? "");
+		a.bound = bindFace(a.rig, a.face);
 		stage.add(a.rig);
 	}
 	stage.background = new T.Color(0xc4d2d7);
@@ -50,6 +57,7 @@ async function render() {
 	for (const shot of shots) {
 		const { i, tracks, item, prop, hand, holder } = shot;
 		const cast = i >= 4 ? actors : [actors[i % 2]];
+		const acting = tracks.map((clip, j) => createVrmActing(skeletonFor(clip.rig), { clip, seed: cast[j].name, face: cast[j].face }));
 		for (const a of actors) a.rig.visible = cast.includes(a);
 		const group = new T.Group();
 		stage.add(group);
@@ -58,7 +66,7 @@ async function render() {
 		}
 		if (i === 3) shape(group, [0.048, 0.201, 0.251], [0, 0, 0], 0xe7be86);
 		if (i === 2) shape(group, [0.063, 0.131, 0.001], [0, 0, 0.006], 0x739bb6);
-		for (const f of preview ? [i >= 4 ? 45 : 48] : Array.from({ length: 100 }, (_, n) => n)) {
+		for (const f of preview ? [4, i >= 4 ? 45 : 48] : Array.from({ length: 100 }, (_, n) => n)) {
 			if (!preview && skip[100 * i + f]) continue;
 			const pos = prop.pos.slice(f * 3, f * 3 + 3), quat = prop.quat.slice(f * 4, f * 4 + 4);
 			const output = [0, 1].map(() => document.createElement("canvas"));
@@ -69,8 +77,10 @@ async function render() {
 					const qs = t.bones.map((_, b) => t.rot.slice(4 * (f * t.bones.length + b), 4 * (f * t.bones.length + b + 1)));
 					const opts = { ikWeights: contactWeights(t.contacts, f), handCurls: handCurlsAt(t.handPoses, f),
 						grasps: after ? t.grasps : null, graspFrame: f };
-					carryPoseOnto(actor.rig, actor.skin.model, t.rig, qs, hp, opts);
-					return carryPoseHands(actor.skin.model, t.rig, qs, hp, opts);
+					const { quats, weights } = after ? acting[j](f, f, qs, opts.ikWeights) : { quats: qs, weights: {} };
+					carryPoseOnto(actor.rig, actor.skin.model, t.rig, quats, hp, opts);
+					applyFace(actor.bound, weights);
+					return carryPoseHands(actor.skin.model, t.rig, quats, hp, opts);
 				});
 				const delta = heldObjectDelta(hands[holder ? holder[f] - 1 : 0], hand[f], holdEdgeWeight(hand, f, 3, holder));
 				const located = applyRigidDelta(delta, pos, quat);
