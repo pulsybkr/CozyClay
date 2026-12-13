@@ -112,9 +112,9 @@ export function shotAction(scene, { shot, row, motion = null }, { at = [] } = {}
  * The frame a shot's still is drawn at for its action (stills.mjs), else null: the contact, when the hand is not
  * already on its object at the default still (a third of the way in, which keeps its cached still).
  */
-export function actionMoment(scene, shot, row) {
+export function actionMoment(scene, shot, row, planned = null) {
 	try {
-		const third = Math.round(num(row?.startFrame) + (num(row?.endFrame) - num(row?.startFrame)) * STILL_SAMPLE);
+		const third = planned ?? Math.round(num(row?.startFrame) + (num(row?.endFrame) - num(row?.startFrame)) * STILL_SAMPLE);
 		const m = shotAction(scene, { shot, row }, { at: [third] });
 		return m?.contact && m.at[0].reach > m.nearest + CONTACT_SLACK ? m.contact.frame : null;
 	} catch { return null; }

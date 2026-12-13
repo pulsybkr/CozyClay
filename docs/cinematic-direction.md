@@ -44,3 +44,11 @@ Exemple de plan à intégrer à la liste de l’épisode
 Synchroniser le décor et recompiler les prises concernées pour voir le résultat. La compilation par plan applique le placement avant la génération du mouvement et recadre après installation si la caméra est libre. En direct, le modèle qui écrit le mouvement du décor reçoit les intentions dans sa consigne. Le placement automatique par plan ne s’exécute pas dans ce parcours.
 
 Lire les notes de compilation en cas de personnage ambigu, de passage encombré ou de pose déjà animée. Contrôler le contact et le retrait sur le VRM final. La proximité des paumes ne garantit pas que tous les doigts épousent la main du partenaire.
+
+## Rythme, réactions et raccords
+
+Chaque plan reçoit un repère `direction.edit.frame` en images locales, numérotées à partir de zéro. Une consigne de contact explicite prime. Sinon le montage peut utiliser un mot commun à la voix et à l’action ou une fraction de la durée adaptée au rôle du plan. La capture de contrôle vise ce repère par défaut. Un contact mesuré plus lisible peut le remplacer. Les images du montage et les temps de voix restent inchangés.
+
+Le champ facultatif `direction.acting` propose un regard ou un léger recul du buste avec un décalage après le repère. La compilation par plan ne l’ajoute que si le personnage est disponible et sans geste écrit. Une orientation initiale seule est conservée. Les partenaires qui suivent son visage peuvent ajuster leur propre regard. Utiliser `blocking: false` pour garder la prise sans placement ni réaction automatique.
+
+Les suggestions de raccords sont consultables dans `timeline.directionNotes` et dans la liste des plans. Le résumé de planification en renvoie au plus douze avec leur nombre total. Elles signalent des points à vérifier, sans modifier la continuité de la scène ni refuser le rendu.

@@ -264,7 +264,7 @@ export function planEpisode({ slug, rootDir, cinematic } = {}) {
 		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, acts, fx: fxPlan.fx, transitions: fxPlan.transitions, grades: fxPlan.grades, finish: fxPlan.finish, particles: fxPlan.particles, overlays,
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
 	};
-	directTimeline(timeline, cinematic === undefined ? episode : { ...episode, cinematic });
+	directTimeline(timeline, cinematic === undefined ? episode : { ...episode, cinematic }, words);
 	timeline.pace = auditPace(segments, { fps, profile, acts });
 	timeline.pace.warnings.push(...fxPlan.warnings);
 	Object.assign(timeline, planStaging({ episode, segments, fx: fxPlan.fx, fps, paths }));

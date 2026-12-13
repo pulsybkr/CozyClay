@@ -1,3 +1,5 @@
+import { actShot } from "./acting-direction.mjs";
+import { blockShot } from "./blocking.mjs";
 import { frameEpisodeShots } from "./frame-shots.mjs";
 
 // A motion uses Lowvis ids, the plan uses cast names and the Studio stores
@@ -18,4 +20,10 @@ export function frameInstalledShot(shot, slug, rootDir) {
 	} catch (error) {
 		return { framing: { status: "skipped", why: error.message } };
 	}
+}
+
+export function stageShot(shot, scene, spec, ids) {
+	const staged = blockShot(shot, scene, spec, ids);
+	const reaction = actShot(shot, staged.scene, staged.spec, ids);
+	return { ...staged, spec: reaction.spec, notes: [...(staged.notes ?? []), ...reaction.notes] };
 }

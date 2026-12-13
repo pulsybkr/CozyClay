@@ -6,6 +6,7 @@ import { createVideoStudioAgentTools } from "../../bin/agent/video-studio-tools.
 import { planEpisode } from "../../bin/video-studio/plan.mjs";
 import { directionMarkdown, validateDirection } from "../../bin/video-studio/cinematic.mjs";
 import { runVideoCli } from "../../bin/video-studio/cli.mjs";
+import { stillTarget } from "../../bin/video-studio/stills.mjs";
 import { cutReleases } from "../../bin/video-studio/cut-releases.mjs";
 
 const rootDir = mkdtempSync(join(tmpdir(), "cinematic-"));
@@ -23,6 +24,12 @@ try {
 	const result = await tool.handler({ slug, cinematic: true });
 	assert.equal(result.sequenceCount, 1);
 	const directed = plan();
+	assert.equal(directed.shots[0].direction.edit.frame, 5);
+	assert.equal(result.directionNoteCount, directed.directionNotes.length);
+	const capture = { scene: {}, shotRow: { startFrame: 40, endFrame: 80 }, shot: directed.shots[0] };
+	assert.equal(stillTarget(capture).frame, 45);
+	assert.equal(stillTarget({ ...capture, sample: 0.75 }).frame, 70);
+	assert.equal(stillTarget({ ...capture, shot: original.shots[0] }).frame, 54);
 	assert.equal(directed.shots[0].direction.focus, "hands");
 	assert.equal(directed.shots[0].direction.partner, "Eva");
 	assert.match(directionMarkdown(directed).join("\n"), /Sceller un accord/);

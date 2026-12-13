@@ -22,7 +22,11 @@ const before = compile(spec), after = compile(result.spec);
 assert(after.every(c => c.quat.every(Number.isFinite)));
 assert.deepEqual(after[0].quat, before[0].quat);
 assert.notDeepEqual(after[1].quat, before[1].quat);
-for (const action of [[0, "pose", { look: "fwd" }], [0, "idle", { still: true }], [1, "walk", { to: [0, 1] }]]) {
+const facing = { char_2: [[0, "idle", { heading: 45 }]] };
+const listener = actShot(shot, scene, facing, ids).spec.char_2;
+assert.deepEqual(listener[0], facing.char_2[0]);
+assert.equal(listener[1][2].look, "char_eva");
+for (const action of [[0, "idle", { heading: 180 }], [0, "pose", { look: "fwd" }], [0, "idle", { still: true }], [1, "walk", { to: [0, 1] }]]) {
 	const custom = { char_2: [action] };
 	assert.equal(actShot(shot, scene, custom, ids).spec, custom);
 }

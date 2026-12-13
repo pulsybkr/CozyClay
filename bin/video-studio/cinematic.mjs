@@ -1,4 +1,7 @@
 // One contract for the director, the file compiler and the two video_plan tools.
+import { directEdit } from "./edit-direction.mjs";
+import { directActing } from "./acting-direction.mjs";
+import { directContinuity } from "./continuity-direction.mjs";
 import { directScenes } from "./scene-direction.mjs";
 import { directCameras } from "./camera-direction.mjs";
 
@@ -32,7 +35,7 @@ export function validateDirection(episode) {
 	}
 }
 
-export function directTimeline(timeline, episode) {
+export function directTimeline(timeline, episode, words = []) {
 	validateDirection(episode);
 	if (!episode.cinematic) return;
 	timeline.cinematic = true;
@@ -46,13 +49,17 @@ export function directTimeline(timeline, episode) {
 	}
 	directScenes(timeline, episode);
 	directCameras(timeline, episode);
+	const rhythm = directEdit(timeline, episode, words);
+	directActing(timeline, episode);
+	timeline.directionNotes = [...rhythm, ...directContinuity(timeline, episode)];
 }
 
 export function directionSummary(timeline) {
 	if (!timeline.cinematic) return {};
 	const sequences = timeline.sequences.map(({ id, goal, shotIds, emotionIn, emotionOut, reveal }) =>
 		({ id, goal, shotIds, emotionIn, emotionOut, reveal }));
-	return { cinematic: true, sequenceCount: sequences.length, sequences: sequences.slice(0, 20) };
+	const notes = timeline.directionNotes ?? [];
+	return { cinematic: true, directionNoteCount: notes.length, directionNotes: notes.slice(0, 12), sequenceCount: sequences.length, sequences: sequences.slice(0, 20) };
 }
 
 export function directionLine(shot) {
@@ -60,7 +67,8 @@ export function directionLine(shot) {
 	if (!d) return "";
 	const b = shot.blocking;
 	return " [" + [d.sequence, d.beat, d.focus, d.goal, d.reveal, d.cut, d.camera?.reason,
-		b?.kind, b?.partner ?? d.partner, b?.prop, b?.frame == null ? "" : `image locale ${b.frame}`].filter(Boolean).join(" · ") + "]";
+		b?.kind, b?.partner ?? d.partner, b?.prop, d.edit?.cue, d.acting?.cue,
+		(b?.frame ?? d.edit?.frame) == null ? "" : `image locale ${b?.frame ?? d.edit.frame}`].filter(Boolean).join(" · ") + "]";
 }
 
 export function directionMarkdown(timeline) {
@@ -70,7 +78,13 @@ export function directionMarkdown(timeline) {
 		"", `### ${seq.id} — ${seq.goal}`,
 		[seq.emotionIn, seq.emotionOut].filter(Boolean).join(" → "),
 		...seq.shotIds.map(id => `- ${id}${directionLine(byId.get(id))}`),
-	])];
+	]), ...notesMarkdown(timeline)];
+}
+
+function notesMarkdown(timeline) {
+	const notes = timeline.directionNotes ?? [];
+	if (!notes.length) return [];
+	return ["", "## Rythme et raccords à vérifier", ...notes.map(n => `- ${n.shot} — ${n.message}`)];
 }
 
 export function cinematicFlag(flags) {

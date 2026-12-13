@@ -54,8 +54,11 @@ export function stillOutput(aspect, scale = 0.5) {
 export function stillTarget({ scene, shotRow, shot = null, output, sample = STILL_SAMPLE, mock = false, occlusion = false, line = "color" }) {
 	const startF = shotRow?.startFrame ?? 0;
 	const endF = shotRow?.endFrame ?? Math.max(0, (shot?.neededFrames || 24) - 1);
-	const moment = sample === STILL_SAMPLE && shot && shotRow ? actionMoment(scene, shot, shotRow) : null;
-	const frame = moment ?? Math.round(startF + (endF - startF) * sample);
+	const key = shot?.blocking?.frame ?? shot?.direction?.edit?.frame;
+	const planned = sample === STILL_SAMPLE && shot?.direction && Number.isInteger(key)
+		? Math.min(endF, startF + Math.max(0, key)) : null;
+	const moment = sample === STILL_SAMPLE && shot && shotRow ? actionMoment(scene, shot, shotRow, planned) : null;
+	const frame = moment ?? planned ?? Math.round(startF + (endF - startF) * sample);
 	return { frame, hash: shotHash(scene, shotRow, output, frame, mock, occlusion, line) };
 }
 

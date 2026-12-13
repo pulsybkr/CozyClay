@@ -24,8 +24,7 @@ import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./mot
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
 import { applyKept, carryRides, keptFromBefore } from "./motion-keep.mjs";
-import { blockShot } from "./blocking.mjs";
-import { frameInstalledShot, withCast } from "./directed-motion.mjs";
+import { frameInstalledShot, stageShot, withCast } from "./directed-motion.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 import { staleShotIssues } from "./stale-shots.mjs";
 import { characterVisTrack, presenceSummary } from "./presence.mjs";
@@ -223,7 +222,7 @@ export async function animateEpisodeShot({
 
 	const baseScene = sceneOverride && typeof sceneOverride === "object" ? sceneOverride : info.scene;
 	const base = { frames: info.frameCount, ...applyKept(baseScene, info.keptFromBefore) }; // a scene of the caller's keeps the props it moved itself
-	const directed = shotMeta.direction ? blockShot(shotMeta, base, spec, { ...ids, heldFromBefore: info.heldFromBefore, body: lookBody(figureOf()) }) : { scene: base, spec };
+	const directed = shotMeta.direction ? stageShot(shotMeta, base, spec, { ...ids, heldFromBefore: info.heldFromBefore, body: lookBody(figureOf()) }) : { scene: base, spec };
 	const lowvisScene = directed.scene;
 	// what each listed character already has (a scene that leaves its scale out keeps it), as the Studio's motion tool
 	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));

@@ -66,12 +66,14 @@ export function actShot(shot, scene, spec, ids = {}) {
 	if (frame + over >= scene.frames || shot.present && [actor, target].filter(Boolean).some(n => !shot.present.some(p => same(n, p)))) return skip();
 	const c = resolve(scene, actor, ids), other = target && resolve(scene, target, ids);
 	if (!c || c.still || target && (!other || other === c) || ids.heldFromBefore?.some(h => h.who === c.id)) return skip();
-	if (other && c.at && other.at && Number.isFinite(c.heading)) {
+	const keys = spec?.[c.id] ?? [];
+	if (!Array.isArray(keys) || keys.some(k => !Array.isArray(k) || k[1] !== "idle" ||
+		k[2] && Object.keys(k[2]).some(prop => prop !== "heading" || k[0] !== 0))) return skip();
+	const heading = keys[0]?.[2]?.heading ?? c.heading;
+	if (other && c.at && other.at && Number.isFinite(heading)) {
 		const angle = Math.atan2(other.at[0] - c.at[0], other.at[1] - c.at[1]);
-		if (Math.cos(angle - c.heading * Math.PI / 180) < 0) return skip();
+		if (Math.cos(angle - heading * Math.PI / 180) < 0) return skip();
 	}
-	const keys = spec[c.id] ?? [];
-	if (!Array.isArray(keys) || keys.some(k => !Array.isArray(k) || k[1] !== "idle" || k[2] && Object.keys(k[2]).length)) return skip();
 	const pose = { over, ...(other && { look: other.id }), ...(lean && { lean }) };
 	const actions = [...keys, [frame, "pose", pose]];
 	if (lean && frame + 3 * over < scene.frames) actions.push([frame + 2 * over, "pose", { lean: 0, over }]);
