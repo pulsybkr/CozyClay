@@ -29,7 +29,7 @@ const IMPORTED = "imported:"; // the rig root's name before its model id (import
  * its own rest as the same bone turns from its rest in `from` (R_to = R_from x T(rest_from) x rest_to). The hips keep
  * their path on the ground and drop or rise from their rest height in proportion to the two rests' hip heights.
  */
-function carryState(from, to, quats, hips, opts = null) {
+export function carryState(from, to, quats, hips, opts = null) {
 	let carry = carries.get(to);
 	if (carry?.from !== from) {
 		const hf = from.index.Hips, ht = to.index.Hips;
