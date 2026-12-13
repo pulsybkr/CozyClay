@@ -19,6 +19,7 @@ import { actionViewIssues } from "../bin/video-studio/action-view.mjs";
 import { propIssues } from "../bin/video-studio/action-props.mjs";
 import { axisIssues } from "../bin/video-studio/axis-check.mjs";
 import { presenceIssues } from "../bin/video-studio/presence-check.mjs";
+import { primitiveFocusIssues } from "../bin/video-studio/primitive-focus.mjs";
 import { feetIssues } from "../bin/video-studio/feet-check.mjs";
 import { staleShotIssues } from "../bin/video-studio/stale-shots.mjs";
 import { roomIssues } from "../bin/video-studio/room-bounds.mjs";
@@ -65,7 +66,7 @@ async function checkSet({ entry, paths, manifest, slug, decor, timeline, assets 
 	const presence = decor ? { fix: [], notes: [] } : presenceIssues(timeline, [entry.scene], { set: entry.setId });
 	const feet = decor ? { notes: [] } : feetIssues(entry.scene, shotItems);
 	const stale = decor ? { notes: [] } : staleShotIssues(entry.scene, shotItems);
-	const fix = [...verdict.fix, ...face.fix, ...action.fix, ...presence.fix, ...propIssues(timeline, [entry.scene], { set: entry.setId }), ...room, ...stills];
+	const fix = [...verdict.fix, ...face.fix, ...action.fix, ...presence.fix, ...(decor ? [] : primitiveFocusIssues(timeline, [entry.scene], { set: entry.setId }).fix), ...propIssues(timeline, [entry.scene], { set: entry.setId }), ...room, ...stills];
 	const notes = [...verdict.notes, ...face.notes, ...action.notes, ...axis.notes, ...presence.notes, ...feet.notes, ...stale.notes];
 	const file = checksFile(paths, decor ? `${entry.scene.id}.decor` : entry.scene.id);
 	const record = { at: new Date().toISOString(), sceneId: entry.scene.id, shots: frames.map((f) => f.id), judged: verdict.judged, unjudged: verdict.unjudged, ...(decor ? {} : { model: verdict.model }), verdicts: verdict.verdicts, fix, notes };

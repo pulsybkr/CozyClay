@@ -21,6 +21,7 @@ import { actionViewIssues } from "../video-studio/action-view.mjs";
 import { propIssues } from "../video-studio/action-props.mjs";
 import { axisIssues } from "../video-studio/axis-check.mjs";
 import { presenceIssues } from "../video-studio/presence-check.mjs";
+import { primitiveFocusIssues } from "../video-studio/primitive-focus.mjs";
 import { feetIssues } from "../video-studio/feet-check.mjs";
 import { staleShotIssues } from "../video-studio/stale-shots.mjs";
 import { withDrawnParts } from "../video-studio/motion-shapes.mjs";
@@ -126,7 +127,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 		const action = actionViewIssues(shaped, shotItems);
 		const setId = String(scene.id).replace(/^set-/, "");
 		const presence = presenceIssues(timeline, [scene], { set: setId });
-		fix.push(...face.fix, ...action.fix, ...presence.fix, ...props, ...room);
+		fix.push(...face.fix, ...action.fix, ...presence.fix, ...primitiveFocusIssues(timeline, [scene], { set: setId }).fix, ...props, ...room);
 		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs), presence (presence-check.mjs), foot contact (feet-check.mjs) and stale compiled shots (stale-shots.mjs): notes
 		notes.push(
 			...face.notes,
