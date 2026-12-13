@@ -34,9 +34,11 @@ function shotLooks(shot, timeline) {
 /** A frame for the checks: the capture, its normalised size (the decor judge takes the wide ones only), a focus for a broll or insert shot. */
 export function frameOf(shot, png, timeline = null) {
 	const looks = shotLooks(shot, timeline);
+	const target = shot.direction?.focus;
+	const detail = target === "hands" ? "the acting hands" : target === "object" ? "the object in use" : null;
 	return {
 		id: shot.id, png, size: normalizeSizeKey(shot.size),
-		...(!isFocusShot(shot) ? {} : { focus: shot.focus || "the place" }),
+		...(isFocusShot(shot) ? { focus: shot.focus || "the place" } : detail ? { focus: [detail, shot.action].filter(Boolean).join(" — ") } : {}),
 		...(looks.length ? { looks } : {}),
 	};
 }

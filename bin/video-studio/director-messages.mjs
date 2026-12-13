@@ -1,3 +1,4 @@
+import { directionLine } from "./cinematic.mjs";
 // The director's messages: one focused request per Studio agent turn, written the way the user's own reference sessions
 // were (build one set, then animate and frame it, then review), with the episode's facts filled in. director.mjs
 // decides which one goes next; these only write the words. Each message stands alone: a set's steps start a new
@@ -33,12 +34,13 @@ function movesGuide(shots) {
 	return `${PLANNED_MOVES}${lively ? `\n   Les mouvements vifs voulus :\n${lively}` : ""}`;
 }
 
+
 function shotLine(shot, { frames = false } = {}) {
 	const range = frames ? `images ${shot.start}–${shot.end} (${sec(shot.start)}–${sec(shot.end + 1)} s), ` : `${sec(shot.end - shot.start + 1)} s, `;
 	const framing = [shot.size, shot.view, shot.move].filter(Boolean).join(", ");
 	const props = shot.props?.length ? ` [accessoires : ${shot.props.join(", ")}]` : "";
 	const present = Array.isArray(shot.present) ? ` [présents : ${shot.present.length ? shot.present.join(", ") : "aucun"}]` : "";
-	return `- ${shot.id} (${range}${framing}) — ${shotWhat(shot)}${present}${props}${quote(shot.words)}`;
+	return `- ${shot.id} (${range}${framing}) — ${shotWhat(shot)}${present}${props}${directionLine(shot)}${quote(shot.words)}`;
 }
 
 export function setupMessage({ slug, videoId, idea, aspect, voice, format = "short", targetSec = null }) {
@@ -50,6 +52,8 @@ export function setupMessage({ slug, videoId, idea, aspect, voice, format = "sho
 1. ${create}
 2. video_voice { slug: "${slug}" }.
 3. video_plan { slug, sets, shots }, en réalisateur :
+   - Pour une nouvelle production, active cinematic: true. Pour chaque séquence, écris dans shots[].direction son identifiant sequence, goal (ce que le public doit comprendre), emotionIn, emotionOut et reveal. Chaque plan mérite une raison de couper (cut) et une étape (beat parmi setup, action, reveal, reaction, pause, transition). Choisis focus parmi face, hands, object, pair, pov, space, shoulder. Donne partner pour une interaction et motivation uniquement pour verrouiller une caméra voulue.
+   - Décris les interactions dans shots[].blocking avec kind parmi handshake, hug, handoff, enter, exit, approach, partner, frame locale, prop ou to [x,z] selon le geste. Préserve les silences et les temps de réaction.
    - Un décor par lieu que l'histoire visite vraiment. Un nouveau décor seulement quand on change de lieu : la même pièce vue sous un autre angle ou dans un autre coin reste le même décor, avec d'autres caméras. Pour chaque décor, sets.<id> = { name, environment, cast, light } :
      environment : 2 à 4 phrases concrètes : type de lieu, dimensions en mètres calculées sur la zone jouée + ce que voit le plan le plus large + 1,5 à 2,5 m de fond (avec ~1,1 m de marge derrière les caméras ; repères : couloir 8 à 10 m de long, salon 4 × 5 m, classe 7 × 7 m ; les plans larges et plans de coupe restent permis, taille calculée sur le plan le plus large et jamais sur les personnages seuls), ce qu'il y a contre chaque mur ou au fond, au moins ${MIN_SET_OBJECTS} meubles et accessoires (densité ~${MIN_SET_DENSITY.toFixed(1).replace(".", ",")} objet/m² vu), matières et couleurs, heure du jour, intérieur ou extérieur.
 ${EXTERIOR_PLAN}
@@ -99,6 +103,7 @@ ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${
 ${PROPS_FIRST}
    Écris des gestes physiques précis et variés (qui fait quoi, avec quelle main, vers quel objet ou quelle personne), en accord avec la narration ; sers-toi des meubles et objets (s'asseoir sur la chaise, prendre la tasse, poser la main sur le comptoir). Pas le même hochement de tête d'un plan à l'autre. ${GESTURES}
    Pour chaque action, place d'abord le personnage ${REACH}. ${KEY_MOMENT}
+   Si la mise en scène précise un instant de contact ou une révélation, sa chronologie prime. En animation continue, ajoute le début du plan à la frame locale. Pour deux acteurs, vise un même point de contact et vérifie les deux mains ensemble. Pour un plan hands ou object, privilégie la preuve visible, même si le visage sort du cadre.
    Montre l'objet qui change dès qu'un objet ou un verbe du moteur le peut (hold, place, launch, tip, ride, hide / show). Seule une action qu'aucun d'eux ne peut montrer se signale avant de tourner, pas après : écris d'abord « Remplacé : <action du plan> → <action voisine> » (« montre de la main ouverte » ou « pointe du doigt » au lieu d'un geste fin des doigts comme taper ou pincer), puis anime l'action voisine. Les plans de coupe (sans personnage) ne demandent aucun geste : le moteur les laisse. Quand motion_result a répondu : un seul verify_result { visual: "contact_sheet", frames: "beats" }. « Non réalisé : … » dans ta réponse finale ne sert qu'à un geste qui a échoué malgré tout.${particles ? `\n${particles}` : ""}` : `${NO_MOTION}
 ${shots.map((shot) => shotLine(shot, { frames: true })).join("\n")}${actsNote}${particles ? `\n${particles}` : ""}`;
 	const camera = acting ? `2. Cadre ensuite chaque plan de scène (${withCast.map((shot) => shot.id).join(", ")}) sur l'action animée avec frame_shot (shotId, subjectIds = les personnages du plan) : le sujet à la taille demandée, son visage visible dans les plans serrés, aucun corps, mur ou meuble entre la caméra et lui, et deux plans qui se suivent changent vraiment d'angle, de focale ou de sujet. Si un mur gêne, change de côté plutôt que de reculer dans le mur. Puis video_motion_grid { slug: "${slug}", shots: [${withCast.map((shot) => `"${shot.id}"`).join(", ")}] } : regarde la planche de chaque plan avant de le valider ; si l'action ne se lit pas ou si le personnage sort du cadre, corrige le mouvement ou le cadrage, puis regarde à nouveau.\n${moves}` : `2. Contrôle les caméras des plans de ce décor, une par une.\n${moves}`;

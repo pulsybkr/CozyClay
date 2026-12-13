@@ -41,7 +41,7 @@ export function composeShot(ctx, shot, settings, marksAt, objects, objectMark) {
 	const focus = d.focus;
 	const close = shot.size === "CU";
 	const narrow = aspect < 1;
-	let azRad = forward, height, size, range, priority, contact;
+	let azRad = forward, height, size, range, priority, contact, withdrawal = false;
 	if (focus === "pair" && paired) {
 		azRad += axis * (narrow ? 1.05 : 1.48);
 		size = shot.size === "MWS" ? 2.45 : 1.85;
@@ -58,6 +58,12 @@ export function composeShot(ctx, shot, settings, marksAt, objects, objectMark) {
 		azRad += match ? axis * Math.PI / 2 : -0.38;
 		height = 0.38;
 		size = close ? 0.66 : 0.95;
+		// Leave room for the actor withdrawing after a sustained close-up.
+		if (contact && narrow && !contact.at(-1) && samples.at(-1).frame - samples[0].frame >= 48) {
+			withdrawal = true;
+			azRad -= axis * 0.52;
+			size = Math.max(size, 1.35);
+		}
 	} else if (focus === "object" && objects.length) {
 		priority = samples.map(s => objects.map(o => objectMark(o, s.frame, ctx.cast)));
 		azRad += paired ? axis * Math.PI / 2 : -0.38;
@@ -89,7 +95,7 @@ export function composeShot(ctx, shot, settings, marksAt, objects, objectMark) {
 		const room = contact ? 0.095 : 0.16;
 		size = Math.max(size, (Math.abs(right(p)) + room) * 2.35 / aspect, (Math.abs(p[1] - y) + 0.14) * 2.6);
 	}
-	const aim = { x, y: y - (focus === "pair" ? 0.15 : 0.1) * size, z };
+	const aim = { x, y: y + (withdrawal ? 0.05 : focus === "pair" ? -0.15 : -0.1) * size, z };
 	const baseDist = range ?? size / (2 * Math.tan(Math.PI / 9));
 	const fovDeg = Math.min(80, Math.max(19, 360 / Math.PI * Math.atan(size / (2 * baseDist))));
 	const obstacles = wallBoxes(scene);

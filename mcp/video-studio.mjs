@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/episode.mjs";
+import { CINEMATIC_HELP, directionSummary } from "../bin/video-studio/cinematic.mjs";
 import { applyPlanFields, hasPlanFields } from "../bin/video-studio/plan-merge.mjs";
 import { HOOK_TYPES } from "../bin/video-studio/hook-catalogue.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../bin/video-studio/nouveau-voice.mjs";
@@ -119,6 +120,7 @@ export function videoStudioTools({ tool, text }) {
 					fx: z.array(z.record(z.string(), z.unknown())).optional(),
 					acts: z.array(z.record(z.string(), z.unknown())).optional().describe("Long form: [{ id, title, beat?, fromShot }], fromShot = the shot id the act opens on"),
 					merge: z.boolean().optional().describe("Add to what the episode holds instead of replacing it (plan a long episode act by act)"),
+					cinematic: z.boolean().optional().describe(CINEMATIC_HELP),
 					hook: z.union([z.enum(HOOK_TYPES), z.object({ type: z.enum(HOOK_TYPES), note: z.string().optional() })]).optional().describe(`The opening hook chosen for this story (video_manual lists what each shows): ${HOOK_TYPES.join(" | ")}; or { type, note }. Recorded in timeline.json; the answer's advice notes a hook type the folder's last episodes already opened on`),
 					overlays: z.array(z.record(z.string(), z.unknown())).optional().describe("On-screen elements cued like edit cues: { type: title|chip|dial|gauge|tag|float|marquee|toast|rings|schematic|screen|paper, at, until?, dur?, position?, ...props } (dial: a suffix such as \" jours\" makes it a count, \"41 jours\", not a clock; screen: phone|laptop|monitor|tv|tablet, style?: messaging|video-feed|profile|game-page|search|email, on?: the name or id of a screen object of the set (a tv, a laptop, a held phone) to show it on that object in the 3D shot instead of flat over the picture, lit by its level, an unknown name is an error once the set is built; paper: note|letter|card|sign|grade|poster; real brands allowed; min reading duration max(1.5, words/3)s)"),
 					transitions: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -141,7 +143,7 @@ export function videoStudioTools({ tool, text }) {
 					return text(JSON.stringify({
 						ok: true, slug: timeline.slug, timelineFile: paths.timelineFile, shotlistFile: paths.shotlistFile,
 						aspect: timeline.aspect, fps: timeline.fps, durationSec: timeline.durationSec, totalFrames: timeline.totalFrames,
-						shotCount: timeline.shots.length, segmentCount: timeline.segments.length, fxCount: timeline.fx.length, overlayCount: timeline.overlays.length, pace: timeline.pace, hook: timeline.hook, advice: timeline.advice,
+						shotCount: timeline.shots.length, segmentCount: timeline.segments.length, fxCount: timeline.fx.length, overlayCount: timeline.overlays.length, ...directionSummary(timeline), pace: timeline.pace, hook: timeline.hook, advice: timeline.advice,
 						acts: timeline.acts.map(({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets }) => ({ id, title, startSec, endSec, segmentCount, cutsPerMin, sets: actSets })),
 						// a long episode has hundreds of segments: the list stays in shotlist.md past 60
 						segments: timeline.segments.length > 60 ? undefined : timeline.segments.map((s) => ({ id: s.id, shot: s.shot, set: s.set, startSec: s.startSec, endSec: s.endSec, durationSec: s.durationSec, size: s.size, view: s.view, move: s.move, reverse: s.reverse, cue: s.cue })),

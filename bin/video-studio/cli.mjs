@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createEpisode, episodePaths, listEpisodes, readEpisode } from "./episode.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "./nouveau-voice.mjs";
+import { cinematicFlag, directionSummary } from "./cinematic.mjs";
 import { planEpisode } from "./plan.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { renderEpisodeStills } from "./stills.mjs";
@@ -112,16 +113,15 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 
 	if (cmd === "plan") {
 		const slug = positional[1] || flags.slug;
-		const { timeline, paths } = planEpisode({ slug, rootDir });
+		const cinematic = cinematicFlag(flags);
+		const { timeline, paths } = planEpisode({ slug, rootDir, cinematic });
 		return {
 			ok: true,
-			slug: timeline.slug,
-			timelineFile: paths.timelineFile,
-			shotlistFile: paths.shotlistFile,
+			slug: timeline.slug, timelineFile: paths.timelineFile, shotlistFile: paths.shotlistFile,
 			durationSec: timeline.durationSec,
 			segmentCount: timeline.segments.length,
 			shotCount: timeline.shots.length,
-			pace: timeline.pace,
+			pace: timeline.pace, ...directionSummary(timeline),
 		};
 	}
 
@@ -246,7 +246,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 		usage: [
 			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--target-sec N|--format long] [--video-id <id>] [--script ...|--script-file ...] [--overwrite]",
 			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea] [--tempo 1.3] [--mock] [--force]",
-			"node bin/video-studio/cli.mjs plan <slug>",
+			"node bin/video-studio/cli.mjs plan <slug> [--cinematic | --no-cinematic]",
 			"node bin/video-studio/cli.mjs sync <slug> [--reset-cameras] [--no-cast]",
 			"node bin/video-studio/cli.mjs stills <slug> [--shots S1,S2] [--scale 0.5] [--mock] [--force] [--studio-url ...]",
 			"node bin/video-studio/cli.mjs board <slug> [--mode segments|shots] [--cols 5]",

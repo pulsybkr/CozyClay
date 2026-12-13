@@ -24,6 +24,8 @@ import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./mot
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
 import { applyKept, carryRides, keptFromBefore } from "./motion-keep.mjs";
+import { blockShot } from "./blocking.mjs";
+import { frameInstalledShot, withCast } from "./directed-motion.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 import { staleShotIssues } from "./stale-shots.mjs";
 import { characterVisTrack, presenceSummary } from "./presence.mjs";
@@ -65,7 +67,8 @@ async function shotScene({ slug, shotId, rootDir } = {}) {
 	}, { turn: true, tops: true, body: true, kinds: true });
 	const frameCount = Math.max(1, (shotRow.endFrame ?? 0) - (shotRow.startFrame ?? 0) + 1);
 	// the parts are told on the props; the ids keep the rest
-	const told = { ...studio.ids };
+	const ids = shotMeta.direction ? withCast(studio.ids, scene.stage?.characters) : studio.ids;
+	const told = { ...ids };
 	delete told.shapes;
 	delete told.unmeasured;
 	const motionsDir = join(paths.dir, "motions"), kept = keptFromBefore({ timeline, shotId, motionsDir, scene: studio.scene }); // what the shot before put down or put on a body (motion-keep.mjs)
@@ -79,11 +82,12 @@ async function shotScene({ slug, shotId, rootDir } = {}) {
 		frameCount,
 		durationSec: Number((frameCount / 24).toFixed(3)),
 		action: shotMeta.action ?? null,
+		...(shotMeta.direction ? { direction: shotMeta.direction, blocking: shotMeta.blocking, subject: shotMeta.subject } : {}),
 		scene: { frames: frameCount, ...kept.scene },
 		ids: told, ...presenceSummary(timeline, shotId, scene.stage?.characters ?? []), ...heldFromBefore({ timeline, shotId, motionsDir, characters: studio.scene.characters ?? [] }), // what a hand still holds from the shot before
 		...(kept.keptFromBefore ? { keptFromBefore: kept.keptFromBefore, keptText: kept.keptText } : {}),
 	};
-	return { info, ids: studio.ids, shotRow, aspect: shotAspectRatio(scene.stage?.shotAspect) };
+	return { info, ids, shotMeta, shotRow, aspect: shotAspectRatio(scene.stage?.shotAspect) };
 }
 
 const boxedText = ids => `${ids.join(", ")}: your scene gives ${ids.length === 1 ? "it" : "them"} another turn or footprint than the set's, so ${ids.length === 1 ? "it is" : "they are"} measured as a box, not as drawn; keep the turn and size video_shot_scene gives.`;
@@ -126,7 +130,7 @@ export function stitchSceneMotions({ slug, sceneId, rootDir } = {}) {
 		return { ok: true, sceneId, stitchedCharacters: [] };
 	}
 
-	const stitchedCharacters = [], objectTracks = applyObjectPresenceTracks(timeline, scene, sceneObjectTracks(scene, shotRecords, totalFrames, REST_SKEL), totalFrames), look = figureOf();
+	const stitchedCharacters = [], objectTracks = applyObjectPresenceTracks(timeline, scene, sceneObjectTracks(scene, shotRecords, totalFrames, REST_SKEL, timeline.cinematic), totalFrames), look = figureOf();
 	for (const character of scene.stage?.characters ?? []) {
 		const hits = shotRecords.filter((r) => Boolean(r.data.tracks?.[character.id]));
 		const vis = characterVisTrack(timeline, scene, character, totalFrames);
@@ -210,7 +214,7 @@ export async function animateEpisodeShot({
 	if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
 		throw new Error("animateEpisodeShot requires a lowvis spec object: { <charId>: [[frame, action, args], ...] }.");
 	}
-	const { info, ids, shotRow, aspect } = await shotScene({ slug, shotId, rootDir });
+	const { info, ids, shotMeta, shotRow, aspect } = await shotScene({ slug, shotId, rootDir });
 	const { paths } = readEpisode(slug, { rootDir });
 	const mDir = motionsDirOf(paths);
 	const runDir = join(mDir, shotId);
@@ -218,12 +222,14 @@ export async function animateEpisodeShot({
 	const clipFile = join(runDir, "clip.json");
 
 	const baseScene = sceneOverride && typeof sceneOverride === "object" ? sceneOverride : info.scene;
-	const lowvisScene = { frames: info.frameCount, ...applyKept(baseScene, info.keptFromBefore) }; // a scene of the caller's keeps the props it moved itself
+	const base = { frames: info.frameCount, ...applyKept(baseScene, info.keptFromBefore) }; // a scene of the caller's keeps the props it moved itself
+	const directed = shotMeta.direction ? blockShot(shotMeta, base, spec, { ...ids, heldFromBefore: info.heldFromBefore, body: lookBody(figureOf()) }) : { scene: base, spec };
+	const lowvisScene = directed.scene;
 	// what each listed character already has (a scene that leaves its scale out keeps it), as the Studio's motion tool
 	const bodies = Object.fromEntries(info.scene.characters.filter((c) => c.scale !== undefined || c.tint !== undefined).map((c) => [c.id, { scale: c.scale, tint: c.tint }]));
 	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes), camera = shotCameraFor(shotRow, sampleFraming, aspect);
-	const held = carryHolds(spec, info.heldFromBefore, lowvisScene), worn = carryRides(held.spec, info.keptFromBefore), compiled = worn.spec; // motion-carry.mjs, motion-keep.mjs
-	const kept = { ...(held.carried ? { carried: held.carried, carriedText: held.carriedText } : {}), ...(worn.worn ? { worn: worn.worn } : {}) };
+	const held = carryHolds(directed.spec, info.heldFromBefore, lowvisScene), worn = carryRides(held.spec, info.keptFromBefore), compiled = worn.spec; // motion-carry.mjs, motion-keep.mjs
+	const kept = { ...(directed.notes?.length ? { blockingNotes: directed.notes } : {}), ...(held.carried ? { carried: held.carried, carriedText: held.carriedText } : {}), ...(worn.worn ? { worn: worn.worn } : {}) };
 	const useRemote = remote !== null ? Boolean(remote) : remoteRender(env); // Modal CPU by default, like stills / clips / master; COZYCLAY_RENDER=local keeps it here
 	let result, modalMeta = null;
 	if (useRemote) {
@@ -251,6 +257,7 @@ export async function animateEpisodeShot({
 	const record = {
 		schema: "cozyclay.shot-motion.v1", shotId, set: info.set, sceneId: info.sceneId,
 		frameCount: clip.frameCount, targetFrames: info.frameCount, scene: result.scene, spec: result.spec,
+		...(shotMeta.direction ? { actorIds: ids.characters, propIds: Object.fromEntries(Object.entries(ids.props ?? {}).map(([k, p]) => [k, p.id])) } : {}),
 		tracks, checksText: result.text ?? "", ...(refused.length ? { accepted: refused } : {}), compiledAt: new Date().toISOString(),
 	};
 	const stitched = await withEpisodeLock(paths, () => {
@@ -263,7 +270,7 @@ export async function animateEpisodeShot({
 		characters: Object.keys(tracks), ...kept, ...(modalMeta ?? {}), ...(moved.length ? { objects: moved } : {}), ...(refused.length ? { accepted: refused } : {}),
 		motionFile: recordPath, ...(shotSheetFile ? { shotSheetFile } : {}),
 		...(camera?.unframed ? { shotCameraNote: `shot camera sheet not drawn (${camera.unframed} camera depends on the motion being compiled)` } : {}),
-		installed: install, stitched: stitched?.stitchedCharacters ?? [], checksText: result.text ?? "",
+		installed: install, ...(install ? frameInstalledShot(shotMeta, slug, rootDir) : {}), stitched: stitched?.stitchedCharacters ?? [], checksText: result.text ?? "",
 		...(stitched?.staleShots ? { staleShots: stitched.staleShots } : {}),
 		...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}), ...(install ? reframeHint({ slug, shotId, rootDir }) : {}),
 	};

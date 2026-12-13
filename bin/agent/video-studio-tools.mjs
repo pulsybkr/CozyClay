@@ -1,6 +1,7 @@
 // Studio WebUI Agent tools for the full CozyClay 3D Video Studio workflow (videoId -> voice -> plan -> 3D sets -> animate -> SFX -> MP4).
 import { existsSync, readFileSync } from "node:fs";
 import { createEpisode, readEpisode, writeEpisode } from "../video-studio/episode.mjs";
+import { CINEMATIC_HELP, directionSummary } from "../video-studio/cinematic.mjs";
 import { applyPlanFields, hasPlanFields } from "../video-studio/plan-merge.mjs";
 import { HOOK_TYPES } from "../video-studio/hook-catalogue.mjs";
 import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../video-studio/nouveau-voice.mjs";
@@ -114,8 +115,8 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				transitions: { type: "array", items: { type: "object" } },
 				grades: { type: "array", items: { type: "object" } },
 				finish: { description: "the film grain: false for none, or { grain: 0..1 }" },
-				lead: { type: "integer" },
-				tail: { type: "number" },
+				lead: { type: "integer" }, tail: { type: "number" },
+				cinematic: { type: "boolean", description: CINEMATIC_HELP },
 				hook: { type: "string", enum: [...HOOK_TYPES], description: "The opening hook chosen for this story (video_manual lists what each shows); recorded in timeline.json, the answer's advice notes a type the last episodes already opened on" },
 			},
 			["slug"],
@@ -127,7 +128,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				const { episode: planned } = readEpisode(slug, { rootDir });
 				if (merge === true && !planned.edit?.length && !planned.shots?.length) return { ok: true, slug, saved: true, note: "Plan saved: add shots and edit cues to compile the timeline." };
 				const { timeline } = planEpisode({ slug, rootDir });
-				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, overlayCount: timeline.overlays.length, segmentCount: timeline.segments.length, pace: timeline.pace, hook: timeline.hook, advice: timeline.advice };
+				return { ok: true, slug, aspect: timeline.aspect, durationSec: timeline.durationSec, shotCount: timeline.shots.length, overlayCount: timeline.overlays.length, segmentCount: timeline.segments.length, ...directionSummary(timeline), pace: timeline.pace, hook: timeline.hook, advice: timeline.advice };
 			},
 		),
 

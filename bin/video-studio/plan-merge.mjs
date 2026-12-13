@@ -1,6 +1,8 @@
 // video_plan { merge: true }: a long episode is planned act by act, one call per act, instead of one call carrying 150+ shots.
 // What a call sends is added to what episode.json already holds: sets by id, shots and acts by id, edit cues, fx,
 // overlays, transitions and grades appended (a cue already there, same shot at the same moment, is not doubled). Without merge, video_plan replaces as before.
+import { validateDirection } from "./cinematic.mjs";
+
 const byId = (current, incoming) => {
 	const out = [...(current ?? [])];
 	for (const item of incoming) {
@@ -32,7 +34,7 @@ export function mergePlanFields(episode, { sets, shots, edit, fx, overlays, tran
 }
 
 const LISTS = ["acts", "sets", "shots", "edit", "fx", "overlays", "transitions", "grades"];
-const VALUES = ["finish", "lead", "tail", "hook"];
+const VALUES = ["finish", "lead", "tail", "hook", "cinematic"];
 
 /** True when a video_plan call carries something to store (a list or a value), false for a plain recompile. */
 export const hasPlanFields = (fields) => LISTS.some((key) => fields[key]) || VALUES.some((key) => fields[key] !== undefined);
@@ -42,5 +44,6 @@ export function applyPlanFields(episode, fields, merge) {
 	const merged = mergePlanFields(episode, fields, merge);
 	for (const key of LISTS) if (merged[key]) episode[key] = merged[key];
 	for (const key of VALUES) if (fields[key] !== undefined) episode[key] = fields[key];
+	validateDirection(episode);
 	return episode;
 }

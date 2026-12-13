@@ -13,6 +13,7 @@ import { planProps } from "./action-props.mjs";
 import { planChanges, resolveChanges } from "./shot-changes.mjs";
 import { resolveScreenOn } from "./screen-on.mjs";
 import { planPresence } from "./presence.mjs";
+import { directTimeline, directionMarkdown } from "./cinematic.mjs";
 import { planStaging } from "./plan-staging.mjs";
 
 /** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
@@ -128,14 +129,14 @@ function renderShotlistMarkdown(timeline) {
 			return `| ${seg.id} | ${seg.shot} | ${seg.set} | ${seg.startSec.toFixed(2)}–${seg.endSec.toFixed(2)}s | ${seg.durationSec.toFixed(2)}s | ${framing} | \`${seg.cue}\` | ${spoken} |`;
 		}),
 	];
-	lines.push(...fxShotlistLines(timeline));
+	lines.push(...directionMarkdown(timeline), ...fxShotlistLines(timeline));
 	if (timeline.pace.warnings.length) {
 		lines.push("", "## Pace & Framing Warnings", "", ...timeline.pace.warnings.map((w) => `- ⚠ ${w}`));
 	}
 	return `${lines.join("\n")}\n`;
 }
 
-export function planEpisode({ slug, rootDir } = {}) {
+export function planEpisode({ slug, rootDir, cinematic } = {}) {
 	const { paths } = readEpisode(slug, { rootDir });
 	return withEpisodeLockSync(paths, () => {
 		const { episode } = readEpisode(slug, { rootDir });
@@ -227,19 +228,18 @@ export function planEpisode({ slug, rootDir } = {}) {
 		const def = shotMap.get(seg.shot) ?? {};
 		const neededFrames = Math.max(seg.durationFrames, Math.ceil(seg.toSec * fps));
 		const existing = shotsById.get(seg.shot);
-		if (!existing) {
-			shotsById.set(seg.shot, {
-				id: seg.shot, set: seg.set, size: seg.size, view: seg.view, move: seg.move,
-				subject: def.subject ?? null, action: def.action ?? null,
-				...(def.faces && typeof def.faces === "object" ? { faces: def.faces } : {}), // { <name>: "nervous > shy" }: the cast's expressions (cast-skins.mjs)
-				...(def.says && typeof def.says === "object" && !Array.isArray(def.says) ? { says: def.says } : {}), // { <name>: "a quoted line" | [lines] }: who mouths which words of this shot (cast-skins.mjs)
-				...planProps(def), // ["téléphone"]: the props the action takes or carries, which the built set must hold (action-props.mjs)
-				...planPresence(def), // present / appears / gone per shot (presence.mjs)
-				...planChanges(def), // [{ object, becomes, at? }]: a thing of the set that becomes another (shot-changes.mjs)
-				...kindFields(def), // kind "broll" | "insert" + focus: shots with no character as their subject (shot-kind.mjs)
-				neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
-			});
-		} else {
+		if (!existing) shotsById.set(seg.shot, {
+			id: seg.shot, set: seg.set, size: seg.size, view: seg.view, move: seg.move,
+			subject: def.subject ?? null, action: def.action ?? null,
+			...(def.faces && typeof def.faces === "object" ? { faces: def.faces } : {}), // { <name>: "nervous > shy" }: the cast's expressions (cast-skins.mjs)
+			...(def.says && typeof def.says === "object" && !Array.isArray(def.says) ? { says: def.says } : {}), // { <name>: "a quoted line" | [lines] }: who mouths which words of this shot (cast-skins.mjs)
+			...planProps(def), // ["téléphone"]: the props the action takes or carries, which the built set must hold (action-props.mjs)
+			...planPresence(def), // present / appears / gone per shot (presence.mjs)
+			...planChanges(def), // [{ object, becomes, at? }]: a thing of the set that becomes another (shot-changes.mjs)
+			...kindFields(def), // kind "broll" | "insert" + focus: shots with no character as their subject (shot-kind.mjs)
+			neededFrames, neededSec: Number((neededFrames / fps).toFixed(3)), segmentIds: [seg.id],
+		});
+		else {
 			existing.neededFrames = Math.max(existing.neededFrames, neededFrames);
 			existing.neededSec = Number((existing.neededFrames / fps).toFixed(3));
 			existing.segmentIds.push(seg.id);
@@ -257,18 +257,19 @@ export function planEpisode({ slug, rootDir } = {}) {
 
 	const overlays = resolveOverlays(episode.overlays, words, { fps, shotStarts, totalFrames, segments, lang: episode.lang || "fr" });
 	resolveScreenOn({ overlays, segments, sets: episode.sets ?? {}, projectFile: paths.projectFile }); // overlays[].on: the object of the set (screen-on.mjs)
-	const profile = lengthProfile(episode);
-	const acts = compileActs(episode.acts, segments, { fps });
-	const pace = auditPace(segments, { fps, profile, acts });
-	pace.warnings.push(...fxPlan.warnings);
+	const profile = lengthProfile(episode), acts = compileActs(episode.acts, segments, { fps });
 	const timeline = {
 		schema: "cozyclay.timeline.v1", slug: paths.slug, title: episode.title || paths.slug,
 		lang: episode.lang || "fr", format: profile.format, targetSec: profile.targetSec, aspect: episode.aspect || "9:16", width, height, fps, totalFrames, durationSec,
 		sets: episode.sets ?? {}, shots: [...shotsById.values()], segments, acts, fx: fxPlan.fx, transitions: fxPlan.transitions, grades: fxPlan.grades, finish: fxPlan.finish, particles: fxPlan.particles, overlays,
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
-		pace, ...planStaging({ episode, segments, fx: fxPlan.fx, fps, paths }), // hook + staging advice (plan-staging.mjs): advice only, never a refusal
 	};
+	directTimeline(timeline, cinematic === undefined ? episode : { ...episode, cinematic });
+	timeline.pace = auditPace(segments, { fps, profile, acts });
+	timeline.pace.warnings.push(...fxPlan.warnings);
+	Object.assign(timeline, planStaging({ episode, segments, fx: fxPlan.fx, fps, paths }));
 
+	if (cinematic !== undefined) writeJsonAtomic(paths.episodeFile, { ...episode, cinematic });
 	writeJsonAtomic(paths.timelineFile, timeline);
 	writeTextAtomic(paths.shotlistFile, renderShotlistMarkdown(timeline));
 	return { timeline, paths };

@@ -11,6 +11,7 @@
 // of the holder (an insert, a shot without that character) and for an object nobody holds, it keeps its last place.
 // No attach to a bone is made (the Studio's attach would hold for every shot of the set): it is all in the track.
 import { encodeRawTrack, decodeRawTrack } from "../../src/motion-v4/track/codec.js";
+import { cutReleases } from "./cut-releases.mjs";
 import { sceneGrasps } from "./motion-grasps.mjs";
 import { installClip } from "../../src/lowvis/studio/install.js";
 import { clipTrack } from "../../src/lowvis/studio/take.js";
@@ -117,7 +118,8 @@ function handFrames(records, totalFrames, skeleton) {
  * place elsewhere; it goes in the take of the character that moves it on the most frames (the Studio plays one track per
  * object). records: [{ shotRow, data }] as motion-shots.mjs stitches them.
  */
-export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
+export function sceneObjectTracks(scene, records, totalFrames, skeleton, cinematic = false) {
+	const releases = cinematic ? cutReleases(records) : new Map();
 	const rows = new Map((scene.objects ?? []).map(row => [row.id, row])), order = (scene.stage?.characters ?? []).map(c => c.id), per = new Map();
 	for (const { shotRow, data } of records) for (const [characterId, encoded] of Object.entries(data.tracks ?? {})) {
 		if (!order.includes(characterId) || !Object.keys(encoded?.objects ?? {}).length) continue;
@@ -161,6 +163,17 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 		// after a shot that moved or hid it, the object stays where that shot left it (visibility included): held there, in
 		// the holder's hand wherever the holder has a take (its pose relative to that hand as at the last held frame), else at
 		// its last place; before, the set's
+		// At a cut, an untracked release returns to the prop's authored set
+		// placement. Carry visibility and light state across that cut.
+		for (const [f, actor] of releases.get(id) ?? []) {
+			if (!hand || f >= totalFrames || covered[f]) continue;
+			let prev = f - 1;
+			while (prev >= 0 && !covered[prev]) prev--;
+			if (prev < 0 || !hand[prev] || holders[holder[prev] - 1] !== actor) continue;
+			covered[f] = 1;
+			if (vis) vis[f] = vis[prev];
+			if (lvl) lvl[f] = lvl[prev];
+		}
 		let grip = null;
 		holdGaps(covered, (to, from) => {
 			if (vis) vis[to] = vis[from];

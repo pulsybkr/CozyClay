@@ -1,3 +1,4 @@
+import { CINEMATIC_HELP } from "./cinematic.mjs";
 // The Video Studio manual: how to make a video with the video_* tools. The video_manual tool serves it on demand (agent:
 // bin/agent/video-manual-tool.mjs; MCP: mcp/video-studio.mjs) instead of riding in every Studio turn's system prompt, and
 // an MCP client, which never sees that prompt, reads it there. One text, two surfaces: each names only the tools its
@@ -59,7 +60,7 @@ const AGENT = [
 	`2. ${LENGTH}`,
 	"3. Steps, in order.",
 	"a) video_create_episode { slug, videoId | script, aspect: \"9:16\" | \"16:9\", targetSec | format }, then video_voice { slug } (it returns indexedWords for the cues).",
-	`b) ${PLAN}`,
+	`b) ${PLAN} Optional video_plan field cinematic. ${CINEMATIC_HELP}`,
 	"c) video_cast { slug } once after the plan: anime figures for the cast (browse, then one recipe per character, checked on its portrait); skip it when VRoid is unavailable.",
 	"d) video_sync_scene { slug } builds episodes/<slug>/project.cclayproject (one scene set-<id> per set) and opens it live in the Studio. Then work live, set by set (run_action { action: \"scene.switch\", args: { sceneId: \"set-<id>\" } }), in this order: decor, characters, motion, cameras. While you work live, never call video_dress_set, video_sync_scene or video_animate_shot: they reopen the project under you (every later command answers STALE_SCENE). Without a live Studio (openedInStudio: false), video_dress_set, video_shot_scene, video_animate_shot and video_motion_grid work on the file instead.",
 	`e) ${DECOR} ${SET_SIZE} ${FLOOR} Tools: arrange_objects, patch_elements (colour, material, character.tint, character.subject = the cast name). End the set's build with verify_result { visual: "plan" } and video_check_shots { slug, decor: true }, and furnish or light what it flags.`,
@@ -78,7 +79,7 @@ const MCP = [
 	`2. ${LENGTH}`,
 	"3. Steps, in order.",
 	"a) video_create_episode { slug, videoId | script, aspect: \"9:16\" | \"16:9\", targetSec | format }, then video_voice { slug } (it returns indexedWords for the cues).",
-	`b) ${PLAN}`,
+	`b) ${PLAN} Optional video_plan field cinematic. ${CINEMATIC_HELP}`,
 	"c) video_cast { slug } once after the plan: anime figures for the cast (browse, then one recipe per character, checked on its portrait); once the characters carry their cast name (video_dress_set characters with subject), video_cast { slug, apply: true } puts the figures on them. Skip it when VRoid is unavailable.",
 	"d) video_sync_scene { slug } builds episodes/<slug>/project.cclayproject (one scene set-<id> per set) from the timeline, keeping what is already there. Work on that file set by set, in this order: decor, characters, motion, cameras. Two ways, never both on the same set at once: the file tools (video_dress_set, video_animate_shot), which edit the file; or a connected editor (open_project on that file, switch_scene, the scene tools, then save_project back to the same path with overwrite: true before any video_* call reads the file).",
 	`e) ${DECOR} ${SET_SIZE} ${FLOOR} Tools: video_dress_set { slug, set, lighting, lights, primitives (material, finish, color), libraryAssets, characters }, or in a connected editor place_object, update_object, asset_library_import and studio_run.`,
