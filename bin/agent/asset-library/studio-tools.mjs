@@ -54,6 +54,7 @@ export function createAssetLibraryStudioTools({ env = process.env, runAction, cl
 			"Use the library for recognizable props, furniture, vehicles, trees, buildings and themed sets (kits first: asset_library_kit, or includeKits: true with limit 6-10); keep CozyClay primitives for ground, roads, walls and room shells, and object.createKit for held props. " +
 			"Read each candidate's title and description: never a movie-set facade when the building is seen from the side. When nothing fits, search again with source \"polypizza\" or broader English keywords before sculpting. " +
 			"After importing, look at the model on a capture: adjust it, or remove it and import a better one, when it looks wrong. " +
+			"When no Polyfork result names the query's main noun (small props: phone, scale, keys, box), Poly Pizza results are added to the same answer (source: \"polypizza\"). With slug, a model this episode already uses says \"déjà utilisé N fois dans cet épisode\" (used.note) and comes after the unused ones of equal relevance. " +
 			"The answer marks models already used (used; pass slug and set) and ranks them after unused ones, flags parametric models (variants: import with params or want) and adds substitutes when few match exactly (alternatives): read its advice.",
 		parameters: {
 			type: "object",

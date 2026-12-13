@@ -4,12 +4,9 @@ import { withEpisodeLock, writeJsonAtomic } from "./episode-io.mjs";
 import { MATERIAL_FINISHES, MATERIAL_PRESETS } from "../../src/material-presets.js";
 import { normalizeObjectLight } from "../../src/object-look.js";
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
-import { meshIdForBytes, normalizeAsset } from "../../src/scene-assets.js";
-import { createMeshObject, createSceneObject, OBJECT_LIBRARY } from "../../src/scene-objects.js";
+import { createSceneObject, OBJECT_LIBRARY } from "../../src/scene-objects.js";
 import { createCharacterEntry, createSceneStage, NEW_CHARACTER_MODEL } from "../../src/scenes.js";
 import { applyLightingRecipe, createKeyLight, LIGHTING_PRESETS, normalizeLighting } from "../../src/stage-lighting.js";
-import { createAssetLibraryClient } from "../agent/asset-library/client.mjs";
-import { MAX_INLINE_GLB_BYTES } from "../agent/asset-library/studio-tools.mjs";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
 import { assessSet } from "./set-quality.mjs";
@@ -23,6 +20,7 @@ import { addMarks } from "./set-marks.mjs";
 import { addBreaks } from "./set-breaks.mjs";
 import { addAfters } from "./set-afters.mjs";
 import { toProtocolId } from "./protocol-id.mjs";
+import { addLibraryAssets } from "./library-assets.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -137,45 +135,6 @@ function addPracticalLights(scene, lights) {
 	return { added, warnings };
 }
 
-async function addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) {
-	if (!libraryAssets.length) return [];
-	const lib = client ?? createAssetLibraryClient({ env, maxBytes: MAX_INLINE_GLB_BYTES });
-	const byAssetId = new Map(projectAssets.map((a) => [a.id, a]));
-	const added = [];
-
-	for (const spec of libraryAssets) {
-		if (!spec?.source || !spec?.id) continue;
-		const downloaded = await lib.downloadGlb({
-			source: spec.source, id: spec.id, glbUrl: spec.glbUrl ?? null, params: spec.params ?? null, want: spec.want ?? null,
-		});
-		const buf = Buffer.from(downloaded.dataUrl.slice(downloaded.dataUrl.indexOf(",") + 1), "base64");
-		const bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-		const assetId = await meshIdForBytes(bytes);
-		if (!byAssetId.has(assetId)) {
-			const record = normalizeAsset({ id: assetId, type: "model/gltf-binary", bytes, name: downloaded.fileName || `${spec.id}.glb` });
-			if (record) { projectAssets.push(record); byAssetId.set(assetId, record); }
-		}
-		const sizeM = downloaded.meta?.sizeM;
-		const height = spec.height != null && Number.isFinite(Number(spec.height)) && Number(spec.height) > 0
-			? Number(spec.height) : (Number.isFinite(sizeM?.y) && sizeM.y > 0 ? sizeM.y : 1.2);
-		const footprint = Number.isFinite(sizeM?.x) && Number.isFinite(sizeM?.z) && sizeM.x > 0 && sizeM.z > 0
-			? { width: sizeM.x, depth: sizeM.z } : { width: height, depth: height };
-
-		const obj = createMeshObject({
-			assetId, height, footprint, name: spec.name || downloaded.meta?.title || spec.id, clay: spec.clay === true,
-		}, scene.objects, { x: Number(spec.x) || 0, z: Number(spec.z) || 0, rot: Number(spec.rot ?? spec.facing) || 0 });
-		if (!obj) continue;
-		if (spec.y != null && Number.isFinite(Number(spec.y))) obj.y = Number(spec.y);
-		if (spec.scale != null && Number.isFinite(Number(spec.scale))) {
-			const s = Math.max(0.05, Number(spec.scale));
-			obj.scaleX = s; obj.scaleY = s; obj.scaleZ = s;
-		}
-		scene.objects.push(obj);
-		added.push({ id: obj.id, name: obj.name, assetId, source: downloaded.source, sourceId: downloaded.id, height });
-	}
-	return added;
-}
-
 export async function dressEpisodeSet({
 	slug, set, lighting = null, characters = null, primitives = null, lights = null,
 	libraryAssets = null, removeIds = null, clearObjects = false, refitCameras = true, baseboards = null, rugs = null, marks = null, updates = null, breaks = null, afters = null,
@@ -210,14 +169,14 @@ export async function dressEpisodeSet({
 	const addedPrimitives = Array.isArray(primitives) ? addPrimitives(scene, primitives, idNotes) : [];
 	const restyled = restyleObjects(scene, updates);
 	const { added: addedLights, warnings: lightWarnings } = Array.isArray(lights) ? addPracticalLights(scene, lights) : { added: [], warnings: [] };
-	const addedLibrary = Array.isArray(libraryAssets) ? await addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) : [];
+	const { added: addedLibrary, warnings: libraryWarnings } = Array.isArray(libraryAssets) ? await addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) : { added: [], warnings: [] };
 	// the "after" states (broken, torn, tipped, open, full, empty) copy objects as they stand now, once the set is dressed
 	const stateAfters = [addBreaks(scene, breaks, projectAssets), addAfters(scene, afters)];
 	const addedAfters = stateAfters.flatMap((r) => r.added);
 	const recalibratedFloors = recalibrateFloorSlabs(scene);
 	const addedTrim = [...addBaseboards(scene, baseboards), ...addRugs(scene, rugs)]; // after the floor's height is final
 	const { added: addedMarks, warnings: markWarnings } = addMarks(scene, marks); // flat marks last: a mark sits on the floor at its final height
-	lightWarnings.push(...idNotes, ...markWarnings, ...stateAfters.flatMap((r) => r.warnings));
+	lightWarnings.push(...idNotes, ...libraryWarnings, ...markWarnings, ...stateAfters.flatMap((r) => r.warnings));
 
 	const nextDoc = createProjectDocument({
 		scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout,

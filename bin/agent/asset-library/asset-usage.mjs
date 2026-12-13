@@ -138,7 +138,7 @@ export async function collectAssetUsage({ slug = null, set = null, rootDir = nul
 	return out;
 }
 
-/** usageFor(usage, item) -> { inSet, inEpisode, recentPlacements, recentEpisodes } or null when the model is unused. */
+/** usageFor(usage, item) -> { inSet, inEpisode, episodeUses, note?, recentPlacements, recentEpisodes } or null when the model is unused. */
 export function usageFor(usage, item) {
 	if (!usage) return null;
 	let inSet = 0, inEpisode = 0, recentPlacements = 0;
@@ -150,5 +150,6 @@ export function usageFor(usage, item) {
 		if (r) { recentPlacements = Math.max(recentPlacements, r.placements); r.episodes.forEach((e) => episodes.add(e)); }
 	}
 	if (!inSet && !inEpisode && !episodes.size) return null;
-	return { inSet, inEpisode, recentPlacements, recentEpisodes: [...episodes] };
+	const episodeUses = inSet + inEpisode;
+	return { inSet, inEpisode, episodeUses, ...(episodeUses ? { note: `déjà utilisé ${episodeUses} fois dans cet épisode` } : {}), recentPlacements, recentEpisodes: [...episodes] };
 }

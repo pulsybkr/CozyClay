@@ -118,7 +118,7 @@ try {
 	const buffet = await searchWithAdvice({ client: fakeClient, args: { query: "buffet" }, context: { rootDir: root } });
 	assert.equal(buffet.alternatives.reason, "none");
 	assert.deepEqual(buffet.alternatives.items.map((i) => [i.id, i.substitute.via]), [["sideboard-5", "sideboard"], ["chest-of-drawers-7", "dresser"]]);
-	assert.deepEqual(searches, ["buffet", "sideboard", "dresser", "cabinet"], "three neighbour searches at most");
+	assert.deepEqual(searches, ["buffet", "buffet", "sideboard", "dresser", "cabinet"], "the weak Polyfork answer adds one Poly Pizza search (same query), then three neighbour searches at most");
 	assert.equal(buffet.alternatives.items[0].variants.colorway.length, 2, "a parametric substitute gets its colorways too");
 	assert.match(buffet.advice.join(" "), /closest model rather than a primitive/);
 	const empty = await searchWithAdvice({ client: fakeClient, args: { query: "fontaine de gala" }, context: { rootDir: root } });

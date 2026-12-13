@@ -5,9 +5,11 @@
 // substitutes. Everything here is advice: nothing is hidden or refused.
 import { collectAssetUsage, usageFor } from "./asset-usage.mjs";
 import { neighbourQueries } from "./substitutes.mjs";
+import { isWeakPolyfork, polyPizzaSupplement } from "./weak-fallback.mjs";
 
 const PENALTY_IN_SET = 6;
 const PENALTY_USED = 4;
+const PENALTY_THIS_EPISODE = 100; // used in this episode: after every unused model of the same relevance
 const MIN_STRONG = 3;
 const NEIGHBOUR_SEARCHES = 3;
 const MAX_SUBSTITUTES = 6;
@@ -41,7 +43,7 @@ function rankRows(items, flags, usage) {
 	const rows = items.map((item, i) => {
 		const used = usageFor(usage, item);
 		const marked = { ...item, ...(used ? { used } : {}), ...(flags[i] ? {} : { partial: true }) };
-		return { item: marked, strong: flags[i], i, used: Boolean(used), score: i + (used ? (used.inSet ? PENALTY_IN_SET : PENALTY_USED) : 0) };
+		return { item: marked, strong: flags[i], i, used: Boolean(used), score: i + (used ? (used.episodeUses ? PENALTY_THIS_EPISODE : used.inSet ? PENALTY_IN_SET : PENALTY_USED) : 0) };
 	});
 	// Strong rows stay before partial ones; inside each, a used model moves after the unused ones of close rank.
 	rows.sort((a, b) => (a.strong !== b.strong ? (a.strong ? -1 : 1) : a.score - b.score || Number(a.used) - Number(b.used) || a.i - b.i));
@@ -103,11 +105,17 @@ function adviceLines({ query, items, alternatives, context }) {
  * items marked (used, partial, parametric, variants) and reordered, plus alternatives, advice and usage.
  */
 export async function searchWithAdvice({ client, args, context = {}, usage = null }) {
-	const res = await client.search(args);
+	const first = await client.search(args);
 	const query = String(args?.query ?? "");
+	// Weak Polyfork answer (no result names the query's head noun): Poly Pizza's results join it, marked by source.
+	const weak = String(args?.source ?? "auto") === "auto" && !args?.kit && !first.usedFallback && query.trim() && isWeakPolyfork(first.items ?? [], query);
+	const supplement = weak ? await polyPizzaSupplement(client, args) : null;
+	const res = supplement?.items.length ? { ...first, items: [...first.items, ...supplement.items], strongMatches: null, polypizzaSupplement: { added: supplement.items.length, reason: "weak-polyfork" } } : first;
 	const usageInfo = usage ?? await collectAssetUsage({ slug: context.slug ?? null, set: context.set ?? null, rootDir: context.rootDir ?? null, env: context.env ?? process.env });
 	const rawItems = Array.isArray(res.items) ? res.items : [];
-	const rows = rankRows(rawItems, strongFlags(res, query), usageInfo);
+	// strongMatches counts Polyfork's leading rows only: with Poly Pizza rows added every row is judged by its own title
+	const flags = supplement?.items.length ? [...strongFlags(first, query), ...supplement.items.map((item) => coversQuery(item, query))] : strongFlags(res, query);
+	const rows = rankRows(rawItems, flags, usageInfo);
 	const strong = rows.filter((r) => r.strong);
 	const reason = !query.trim() || context.alternatives === false ? null
 		: strong.length === 0 ? "none" : strong.length < MIN_STRONG ? "few" : strong.every((r) => r.used) ? "allUsed" : null;
@@ -123,7 +131,7 @@ export async function searchWithAdvice({ client, args, context = {}, usage = nul
 		...res,
 		items,
 		...(alternatives ? { alternatives } : {}),
-		advice: adviceLines({ query, items, alternatives, context }),
+		advice: [...(weak ? [supplement.items.length ? `Polyfork has no model naming "${query}": ${supplement.items.length} Poly Pizza result(s) (source: "polypizza") were added; import them with source "polypizza" and the id.` : `Polyfork has no model naming "${query}" and Poly Pizza gave none (${supplement.note}).`] : []), ...adviceLines({ query, items, alternatives, context })],
 		usage: { set: usageInfo.sceneId ?? null, episodesCompared: usageInfo.episodes, ...(usageInfo.errors?.length ? { errors: usageInfo.errors } : {}) },
 	};
 }

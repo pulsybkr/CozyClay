@@ -48,6 +48,7 @@ export function assetLibraryTools({ tool, text, hub, runStudioCommand, runAction
 				description:
 					"Search low-poly 3D GLB assets and themed kits online: queries Polyfork first (free, real-world metres) and automatically falls back to Poly Pizza if Polyfork has no results (requires POLYPIZZA_API_KEY in .env). " +
 					"Pass preview: true to attach up to 6 thumbnail images so you can visually inspect candidates before importing. " +
+					"When no Polyfork result names the query's main noun (small props: phone, scale, keys, box), Poly Pizza results are added to the same answer (source: \"polypizza\"). With slug, a model this episode already uses says \"déjà utilisé N fois dans cet épisode\" (used.note) and comes after the unused ones of equal relevance. " +
 					"The answer marks models already used (used: in this set, this episode, the folder's recent episodes; pass slug and set) and ranks them after unused ones of close relevance; " +
 					"flags parametric Polyfork models (parametric, variants.colorway: import with params or want); and, when few models match exactly, adds substitutes from neighbour queries (alternatives). Read its advice.",
 				inputSchema: {
