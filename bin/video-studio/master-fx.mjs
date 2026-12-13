@@ -91,7 +91,8 @@ export const finishOf = (timeline) => (timeline.finish === undefined ? FINISH_DE
 export function joinPass(timeline, { width, height, fps, durationSec, subtitlesFile = null, overlays = null }) {
 	const finish = finishOf(timeline);
 	if (!(finish?.grain > 0) && !subtitlesFile && !overlays) return { input: [], output: ["-c:v", "copy"] };
-	const encode = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS];
+	// a constant frame rate: the master has the timeline's frames, one per 1/fps, whatever the graph does
+	const encode = ["-fps_mode", "cfr", "-r", String(fps), "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", ...BT709_ENCODE_ARGS];
 	const tail = subtitlesFile ? `${assFilter(subtitlesFile)},${BT709_VF}` : BT709_VF;
 	if (!(finish?.grain > 0) && !overlays) return { input: [], output: ["-vf", tail, ...encode] };
 	// the 3D picture takes the grain, the on-screen layer lies over it untouched, the captions last

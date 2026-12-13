@@ -65,11 +65,11 @@ try {
 	const missing = targets.flatMap(findUntimedExecFileSync);
 	assert.deepEqual(missing, [], `found execFileSync calls without timeout: ${JSON.stringify(missing, null, 2)}`);
 
-	// Specifically verify all 9 execFileSync calls in master.mjs are accounted for and timed
-	const masterSrc = readFileSync(join(vsDir, "master.mjs"), "utf8");
+	// Specifically verify all 9 execFileSync calls of the master (master.mjs and its sound, master-audio.mjs) are accounted for and timed
+	const masterSrc = ["master.mjs", "master-audio.mjs"].map((f) => readFileSync(join(vsDir, f), "utf8")).join("\n");
 	const masterCount = [...masterSrc.matchAll(/\bexecFileSync\(/g)].length;
-	assert.equal(masterCount, 9, `expected 9 execFileSync calls in master.mjs, found ${masterCount}`);
-	assert.deepEqual(findUntimedExecFileSync(join(vsDir, "master.mjs")), []);
+	assert.equal(masterCount, 9, `expected 9 execFileSync calls in master.mjs and master-audio.mjs, found ${masterCount}`);
+	for (const f of ["master.mjs", "master-audio.mjs"]) assert.deepEqual(findUntimedExecFileSync(join(vsDir, f)), []);
 
 	// 2. execTimeoutMs default & env override
 	assert.equal(execTimeoutMs(30_000, {}), 30_000);

@@ -8,63 +8,15 @@ import { fingerprintsMatch, stemFingerprints } from "./mix-fingerprint.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { buildSegmentFilters, concatListText, finishOf, joinPass, segmentFile } from "./master-fx.mjs";
 import { BT709_ENCODE_ARGS } from "./bt709.mjs";
-import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames } from "./overlay-composite.mjs";
+import { graphicSegmentInput, isGraphicSegment, loadOverlayFrames, steadyOverlayRuns } from "./overlay-composite.mjs";
 import { shotLifts } from "./exposure-lift.mjs";
 import { finalLight } from "./master-luma.mjs";
 import { writeEpisodeTiming } from "./timing.mjs";
-import { requireFfmpegFilters, requirePython } from "./preflight.mjs";
+import { requireFfmpegFilters } from "./preflight.mjs";
+import { masterAudioMix } from "./master-audio.mjs";
+import { unfinishedWork } from "./master-unfinished.mjs";
 import { execTimeoutMs } from "./process-guard.mjs";
 import { phaseJournal } from "../agent/video-journal.mjs";
-
-function parseLoudnormJson(stderrText) {
-	const matches = stderrText.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/g);
-	if (!matches?.length) return null;
-	try { return JSON.parse(matches[matches.length - 1]); } catch { return null; }
-}
-
-function masterAudioMix(stems, durationSec, outWav, { targetI = -14, targetTp = -1.5, targetLra = 11 } = {}) {
-	const inputs = [];
-	const chains = [];
-	stems.forEach((st, idx) => {
-		inputs.push("-i", st.path);
-		chains.push(`[${idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${st.vol.toFixed(4)},apad=whole_dur=${durationSec.toFixed(3)}[a${idx}]`);
-	});
-	const mixLabels = stems.map((_, i) => `[a${i}]`).join("");
-	const filterMix = `${chains.join(";")};${mixLabels}amix=inputs=${stems.length}:duration=first:normalize=0,atrim=0:${durationSec.toFixed(3)}[pre]`;
-
-	const preWav = `${outWav}.pre.wav`;
-	execFileSync("ffmpeg", ["-y", "-v", "error", ...inputs, "-filter_complex", filterMix, "-map", "[pre]", "-c:a", "pcm_s16le", preWav], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
-
-	// Pass 1: EBU R128 loudness analysis (capture ffmpeg stderr cleanly)
-	requirePython([], { step: "master (loudness)" });
-	const probe = execFileSync("python3", ["-c", `
-import subprocess, sys
-p = subprocess.run(["ffmpeg", "-y", "-i", sys.argv[1], "-af", sys.argv[2], "-f", "null", "-"], capture_output=True, text=True)
-sys.stdout.write(p.stderr)
-`, preWav, `loudnorm=I=${targetI}:TP=${targetTp}:LRA=${targetLra}:print_format=json`], { encoding: "utf8", timeout: execTimeoutMs(300_000) });
-	const measured = parseLoudnormJson(probe);
-
-	const inputI = Number(measured?.input_i);
-	const isSilent = !measured || !Number.isFinite(inputI) || inputI <= -65;
-	if (isSilent) {
-		execFileSync("ffmpeg", ["-y", "-v", "error", "-i", preWav, "-c:a", "pcm_s16le", outWav], { stdio: "pipe", timeout: execTimeoutMs(180_000) });
-		return { integratedLufs: Number.isFinite(inputI) ? inputI : -70, truePeakDbtp: Number(measured?.input_tp) || -70, normalized: false };
-	}
-
-	const afPass2 = `loudnorm=I=${targetI}:TP=${targetTp}:LRA=${targetLra}:measured_I=${measured.input_i}:measured_TP=${measured.input_tp}:measured_LRA=${measured.input_lra}:measured_thresh=${measured.input_thresh}:offset=${measured.target_offset}:linear=true:print_format=json`;
-	const pass2Stderr = execFileSync("python3", ["-c", `
-import subprocess, sys
-p = subprocess.run(["ffmpeg", "-y", "-i", sys.argv[1], "-af", sys.argv[2], "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", sys.argv[3]], capture_output=True, text=True, check=True)
-sys.stdout.write(p.stderr)
-`, preWav, afPass2, outWav], { encoding: "utf8", timeout: execTimeoutMs(300_000) });
-	const finalStats = parseLoudnormJson(pass2Stderr);
-	return {
-		integratedLufs: Number(finalStats?.output_i ?? targetI),
-		truePeakDbtp: Number(finalStats?.output_tp ?? targetTp),
-		lra: Number(finalStats?.output_lra ?? targetLra),
-		normalized: true,
-	};
-}
 
 function probeMp4(filePath) {
 	const raw = execFileSync("ffprobe", [
@@ -79,6 +31,8 @@ function probeMp4(filePath) {
 		videoCodec: v.codec_name || null,
 		audioCodec: a.codec_name || null,
 		durationSec: Number(Number(parsed.format?.duration || 0).toFixed(3)),
+		frames: Number(v.nb_frames) || null,
+		frameRate: v.avg_frame_rate || null,
 		fileBytes: statSync(filePath).size,
 	};
 }
@@ -182,7 +136,8 @@ export function masterEpisode({
 		const concatList = join(scratch, "concat.txt");
 		writeFileSync(concatList, concatListText(segFiles), "utf8");
 		const videoEdit = join(scratch, "video_edit.mp4");
-		const pass = joinPass(timeline, { width, height, fps, durationSec: timeline.durationSec, subtitlesFile: subtitlesBurned ? paths.subtitlesFile : null, overlays: overlayFrames });
+		const overlays = overlayFrames && steadyOverlayRuns(overlayFrames, scratch, { width, height, fps }); // one pixel format per run
+		const pass = joinPass(timeline, { width, height, fps, durationSec: timeline.durationSec, subtitlesFile: subtitlesBurned ? paths.subtitlesFile : null, overlays });
 		execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", concatList, ...pass.input, ...pass.output, videoEdit], { stdio: "pipe", timeout: execTimeoutMs(600_000) });
 		phase("assemblage (raccords, transitions, sous-titres et calques incrustés)", lap());
 
@@ -196,14 +151,17 @@ export function masterEpisode({
 		let loudness = { integratedLufs: null, truePeakDbtp: null, normalized: false };
 		const masterWav = join(scratch, "master.wav");
 		if (stems.length) {
-			loudness = masterAudioMix(stems, timeline.durationSec, masterWav, { targetI: targetLufs, targetTp: truePeak });
+			// the sound lasts the picture (durationSec is rounded to the ms, down at times) and the MP4 is cut at the picture's
+			// end: -shortest cut the last frame where the rounding made the sound 0,3 ms shorter (4750 frames of 4751)
+			const pictureSec = Number(timeline.totalFrames) > 0 ? Number(timeline.totalFrames) / fps : Number(timeline.durationSec);
+			loudness = masterAudioMix(stems, Math.max(Number(timeline.durationSec) || 0, pictureSec) + 0.1, masterWav, { targetI: targetLufs, targetTp: truePeak });
 			phase("mixage et normalisation du son", lap());
 			execFileSync("ffmpeg", [
 				"-y", "-v", "error",
 				"-i", videoEdit, "-i", masterWav,
 				"-map", "0:v:0", "-map", "1:a:0",
 				"-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
-				"-movflags", "+faststart", "-shortest",
+				"-movflags", "+faststart", "-t", pictureSec.toFixed(6),
 				paths.finalMp4,
 			], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
 		} else {
@@ -215,6 +173,7 @@ export function masterEpisode({
 		phase("luminosité de la vidéo finale", lap());
 		const probe = probeMp4(paths.finalMp4);
 		const warning = mixWarning(paths, stems);
+		const frameWarning = probe.frames && Number(timeline.totalFrames) && probe.frames !== Number(timeline.totalFrames) ? `Attention : la vidéo finale a ${probe.frames} images au lieu des ${timeline.totalFrames} du découpage (${probe.frameRate} i/s) : la voix et les calques ne tombent plus sur leurs images. Refais video_master ; si l'écart reste, signale-le.` : null;
 		const report = {
 			schema: "cozyclay.render-report.v1",
 			slug: paths.slug,
@@ -234,7 +193,9 @@ export function masterEpisode({
 			finish: finishOf(timeline),
 			paceWarnings: timeline.pace?.warnings ?? [],
 			...(warning ? { mixWarning: warning } : {}),
+			...(frameWarning ? { frameWarning } : {}),
 			...light,
+			...unfinishedWork(paths, timeline), // never refuses the master: says what is left to do
 			builtAt: new Date().toISOString(),
 		};
 		writeJsonAtomic(paths.reportFile, report);

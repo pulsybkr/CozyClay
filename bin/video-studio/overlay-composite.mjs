@@ -1,10 +1,12 @@
 // The master's side of the on-screen layer: the dark base of a pure-graphics shot, and the ffmpeg inputs and filter that
 // lay the rendered overlay frames over the concatenated edit (before the ASS subtitles). Node builtins only.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
+import { basename, join } from "node:path";
 import { isGraphicKind } from "./overlay-cues.mjs";
 import { PAL } from "./overlay-svg.mjs";
+import { execTimeoutMs } from "./process-guard.mjs";
 
 const OVERLAY_FRAMES_VERSION = 2; // 2: readable readouts in 9:16 (lot V4), so cached frames are drawn again
 export const overlayManifestPath = (paths) => join(paths.outDir, "overlays", "manifest.json");
@@ -31,20 +33,56 @@ export function loadOverlayFrames(paths, timeline) {
 	if (!existsSync(file)) throw new Error(`Overlay frames missing for "${paths.slug}" (${overlays.length} overlays planned). Run video_render_clips first.`);
 	const manifest = JSON.parse(readFileSync(file, "utf8"));
 	if (manifest.hash !== overlayHash(overlays, manifest)) throw new Error(`Overlay frames are out of date for "${paths.slug}": the overlays changed after they were drawn. Run video_render_clips again.`);
+	// the runs are read next to the manifest (an episode copied or moved keeps its absolute dirs of before)
+	for (const run of manifest.runs ?? []) {
+		const here = join(paths.outDir, "overlays", basename(String(run.dir ?? "")));
+		if (existsSync(join(here, "00001.png"))) run.dir = here;
+	}
 	return manifest;
 }
 
+/** The PNG colour type of each frame of a run (IHDR byte 25: 2 RGB, 6 RGBA...), read from the first 26 bytes. */
+function pngKinds(run) {
+	const kinds = new Set(), head = Buffer.alloc(26);
+	for (let k = 1; k <= run.frames; k += 1) {
+		const file = join(run.dir, `${String(k).padStart(5, "0")}.png`);
+		if (!existsSync(file)) continue;
+		const fd = openSync(file, "r");
+		try { kinds.add(readSync(fd, head, 0, 26, 0) === 26 ? `${head[24]}:${head[25]}` : "?"); } finally { closeSync(fd); }
+	}
+	return kinds;
+}
+
 /**
- * The ffmpeg inputs (numbered from `first`) and filter chains that lay each overlay run over the stream `from` at its start
- * time; `last` is the label of the result. Frames drawn at another size than the master's are scaled to it.
+ * A run whose PNGs are not all of one kind (a frame with no transparent pixel is written RGB, the others RGBA) is made one
+ * steady stream with alpha (FFV1 BGRA in NUT, in `dir`, at the master's size): a PNG sequence that changes kind makes ffmpeg rebuild
+ * the master's whole filter graph mid-stream, and each rebuild loses the frames the overlays and the edit held
+ * (ep-koiazzgg80m: 4706 frames of 4751 at a variable rate, its graphics shots dark for most of their length). A run of one
+ * kind is read as it is. Returns the manifest with runs[].file where one was written.
+ */
+export function steadyOverlayRuns(manifest, dir, { width, height, fps }) {
+	const resized = manifest.width !== width || manifest.height !== height;
+	const runs = manifest.runs.map((run, i) => {
+		if (pngKinds(run).size <= 1) return run;
+		const file = join(dir, `overlay-run${String(i + 1).padStart(2, "0")}.nut`);
+		execFileSync("ffmpeg", ["-y", "-v", "error", "-framerate", String(fps), "-start_number", "1", "-i", join(run.dir, "%05d.png"), "-vf", `format=bgra${resized ? `,scale=${width}:${height}:flags=bicubic` : ""}`, "-c:v", "ffv1", "-pix_fmt", "bgra", "-f", "nut", file], { stdio: "pipe", timeout: execTimeoutMs(300_000) });
+		return { ...run, file, steady: true };
+	});
+	return { ...manifest, runs };
+}
+
+/**
+ * The ffmpeg inputs (numbered from `first`) and filter chains that lay each overlay run over the stream `from`, its k-th
+ * frame on the edit's frame start + k; `last` is the label of the result. A run made steady (runs[].file, at the master's
+ * size) is read as is, else its PNGs, scaled to the master's size when drawn at another.
  */
 export function overlayChains(manifest, { width, height, fps, first = 1, from = "0:v" }) {
 	const inputs = [], chains = [];
 	let last = from;
 	manifest.runs.forEach((run, i) => {
-		inputs.push("-framerate", String(fps), "-start_number", "1", "-i", join(run.dir, "%05d.png"));
-		const scale = manifest.width !== width || manifest.height !== height ? `scale=${width}:${height}:flags=bicubic,` : "";
-		chains.push(`[${first + i}:v]format=rgba,${scale}setpts=PTS+${(run.start / fps).toFixed(5)}/TB[o${i}]`);
+		inputs.push(...(run.file ? ["-i", run.file] : ["-framerate", String(fps), "-start_number", "1", "-i", join(run.dir, "%05d.png")]));
+		const scale = !run.file && (manifest.width !== width || manifest.height !== height) ? `scale=${width}:${height}:flags=bicubic,` : "";
+		chains.push(`[${first + i}:v]format=rgba,${scale}setpts=(N+${Math.round(run.start)})/(${fps}*TB)[o${i}]`);
 		chains.push(`[${last}][o${i}]overlay=format=auto:eof_action=pass:repeatlast=0[ov${i}]`);
 		last = `ov${i}`;
 	});

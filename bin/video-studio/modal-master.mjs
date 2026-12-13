@@ -6,6 +6,7 @@ import { join, relative } from "node:path";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { writeJsonAtomic } from "./episode-io.mjs";
 import { masterEpisode } from "./master.mjs";
+import { unfinishedWork } from "./master-unfinished.mjs";
 import { callModalBridge, modalResourceOptions, spawnModalBridge } from "./modal-client.mjs";
 import { computeModalVersion, isModalDeployIssue, modalDeployMessage } from "./modal-version.mjs";
 import { modalErrorText } from "./modal-error-text.mjs";
@@ -89,9 +90,13 @@ export async function masterEpisodeOnModal({
 	}, { slug: paths.slug, env, signal, run });
 	if (res.aborted) throw createAbortError(signal, res.error || "Modal master aborted");
 	if (!res.ok) throw makeModalError(res);
-	if (res.report) writeJsonAtomic(paths.reportFile, res.report);
+	// what is unfinished is read here: Modal has neither motions/ nor out/checks/
+	const { unfinished, unfinishedWarning } = unfinishedWork(paths, JSON.parse(readFileSync(paths.timelineFile, "utf8")));
+	const local = { unfinished, unfinishedWarning };
+	if (res.report) writeJsonAtomic(paths.reportFile, { ...res.report, ...local });
 	return {
 		...(res.result ?? {}),
+		...local,
 		ok: true,
 		slug: paths.slug,
 		finalMp4: paths.finalMp4,
