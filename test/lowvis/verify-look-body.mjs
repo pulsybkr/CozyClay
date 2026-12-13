@@ -82,7 +82,7 @@ console.log("ok compile tool and runScene: the cube's scale 1 is built as the ri
 // --- 3: the drawn looks at scale 1, standing with the arms down (the engine's stand pose) and in the T-pose ---
 {
 	const top = (look, pos, quat) => { const f = look({}); f.setPose(pos, quat, 0); f.object3D.updateMatrixWorld(true); return new THREE.Box3().setFromObject(f.object3D).max.y; };
-	const c = buildClip({ demo: "stand", a: [] }, { frames: 2, characters: [{ id: "a", at: [0, 0], heading: 0 }], props: [] }).clip.characters[0];
+	const c = buildClip({ demo: "stand", a: [] }, { frames: 2, characters: [{ id: "a", at: [0, 0], heading: 0, still: true }], props: [] }).clip.characters[0]; // still: the stand pose itself, without the alive layer's breath (engine-simple/alive.js)
 	const stand = top(cube, c.pos, c.quat) * B, tpose = top(cube, new Float32Array(REST.flat()), new Float32Array(REST.flatMap(() => [0, 0, 0, 1]))) * B;
 	assert.ok(Math.abs(stand - 1.653) < 0.002, `the cube look stands ${stand.toFixed(4)} m tall with the arms down at scale 1`);
 	assert.ok(Math.abs(tpose - 1.658) < 0.002, `and ${tpose.toFixed(4)} m in the T-pose`);

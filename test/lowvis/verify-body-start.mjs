@@ -9,6 +9,11 @@
 //     top and how many feet stand inside the seat are in aux.seats, at the body's own size
 // --sheet <file.png> also writes a contact sheet of a figure that starts seated and stands up in 18 frames.
 import assert from "node:assert/strict";
+// The alive layer (lot V1, engine-simple/alive.js: breath, weight shift and drift while a body holds) came later and
+// moves every held pose by up to a centimetre: this test pins the body layer's postures and their holds (the demos'
+// digests, "and it holds"), so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before, byte for byte);
+// verify-alive-holds.mjs pins what the layer does.
+process.env.LOWVIS_ALIVE = "0";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { NOTES, buildClip } from "../../src/lowvis/engine-simple/engine.js";

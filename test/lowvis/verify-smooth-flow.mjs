@@ -8,6 +8,11 @@
 import assert from "node:assert/strict";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { INDEX as J, JOINT_COUNT } from "../../src/lowvis/rig17.js";
+// The alive layer (lot V1, engine-simple/alive.js: breath, weight shift and drift while a body holds) came later and
+// moves a held pose a little (a free wrist on its key's end frame, the pelvis of a body that stands); this test measures
+// the flow of the keys and the body layer alone, so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before).
+// verify-alive-holds.mjs pins what the layer does (a walk's frames as before, no layer while the body moves).
+process.env.LOWVIS_ALIVE = "0";
 
 const one = (frames, props = []) => ({ frames, characters: [{ id: "a", at: [0, 0], heading: 0 }], props });
 const build = (scene, a) => buildClip({ demo: "t", a }, scene).clip.characters[0];

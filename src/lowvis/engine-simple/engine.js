@@ -127,6 +127,11 @@
 //     Hands blend along an arc about the shoulder and move at most 0.12 m per frame in the body frame unless fast
 //     (a wrist an elbow key turns: unless that key or its hand's key says fast).
 //     look: a character id, a prop id (its top), a world point or "fwd"; with no target the gaze stays level.
+//     A body whose feet and pelvis hold still and that plays no fast key (over under 9 frames, fast, shake, nod) is alive:
+//     it breathes, standing it shifts its weight a little over its planted feet, a free hand (nothing in it, no elbow
+//     target, target "rest" or a body-frame point on nothing) and a head with no look target drift by about a centimetre
+//     or a degree; held, touching and looking hands and heads keep their targets. still: true on any action of a
+//     character (still: false: alive again) = none of it from that frame on (over 12 frames; at once on frame 0).
 //     place {prop, at:[x,y,z] world, over}   the hands take the prop there and let go
 //   Prop layer: <propId>: [[frame, verb, options], ...] moves a free prop by keys:
 //     tip {pivot:[x,y,z], axis:[x,y,z], deg, over, ease} | move {to:[x,y,z], axis?, deg?, over, ease}   a key starts
@@ -207,7 +212,7 @@ import { NOTES } from "./notes.js"; import { resolveFloor } from "./floor-place.
 import { aimOf, elbowsOf, ownPoint, ownReach } from "./own-body.js";
 import { carriersOf, moveRiders, propKey, ridesOf } from "./ride.js";
 import { afterFirstPass, afterSecondPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
-import { reachEntry } from "./reach.js";
+import { reachEntry } from "./reach.js"; import { alive } from "./alive.js"; // the alive layer: breath, weight shift, drift of free hands and head in a hold
 import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js"; import { withAutoSteps } from "./auto-step.js"; import { noteFirst, regrip } from "./first-grip.js";
 import { placeTarget, placeWhy } from "./place.js"; import { balance, carryNear, liftKey, liftOff, liftU, massNotes, massOf } from "./load.js";
 import { flowAdd, handsMoved, heldSwing, startHand, startScalar, swungBefore, travelSpans } from "./flow.js";
@@ -433,7 +438,7 @@ function buildOnce(written, def, carrier) {
 			c.tilt = tiltOf(c, f);
 			const U = c.U = upper(c, f, pass === 0); if (pass === 1 && c.solvedF === f && c.solved.asked) U.asked = c.solved.asked; holdPalms(c, U, props, shapes, f, () => c.world ?? solveSized(c.body[f], {}, c.s), c.tilt); // a holding hand's palm toward the face it holds (hand-hold.js)
 			if (pass === 1) onPlaces(props, c, U, f, p => toBody(c.tilt, p));
-			c.bodyNow = U.feet.some(Boolean) ? { ...c.body[f], feet: c.body[f].feet.map((ft, i) => U.feet[i] ?? ft) } : c.body[f]; if (U.roll) c.bodyNow = { ...c.bodyNow, rollChest: (c.bodyNow.rollChest ?? 0) + U.roll }; // load.js balance
+			alive(c, f, U, { props, still: def.characters.find(d => d.id === c.id)?.still === true, acts: spec[c.id] }); c.bodyNow = U.feet.some(Boolean) ? { ...c.body[f], feet: c.body[f].feet.map((ft, i) => U.feet[i] ?? ft) } : c.body[f]; if (U.roll) c.bodyNow = { ...c.bodyNow, rollChest: (c.bodyNow.rollChest ?? 0) + U.roll }; // load.js balance
 			c.solved = balanceSolve(c, f, U, { spec, props, F, pass }); c.solvedF = f; meetPoints(c, U); // balance.js: solveSized, and with the switch on the pelvis over the feet
 			c.poseNow = tilted(c.tilt, c.solved);
 			for (const p of Object.values(props)) if (p.holder === c.id) follow(p, c, f);

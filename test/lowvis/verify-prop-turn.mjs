@@ -6,6 +6,10 @@
 import assert from "node:assert/strict";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { DEMO_IDS } from "../../src/lowvis/demos.js";
+// The alive layer (lot V1, engine-simple/alive.js: breath, weight shift and drift while a body holds) came later and
+// moves every held pose a little; this test pins the demos and scenes as they compiled before, so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before,
+// byte for byte). verify-alive-holds.mjs pins what the layer does.
+process.env.LOWVIS_ALIVE = "0";
 
 const scene = (prop, character) => ({ frames: 96, characters: [{ id: "a", ...character }], props: [{ id: "box", ...prop }] });
 const TURNED = { size: [1, 0.5, 0.4], turn: 90 }, SQUARE = { size: [0.4, 0.5, 1] };

@@ -7,6 +7,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { serializeClip } from "../../src/lowvis/clip.js";
+// The alive layer (lot V1, engine-simple/alive.js: breath, weight shift and drift while a body holds) came later and
+// moves every held pose a little; this test pins the clips and aux as they compiled before, so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before,
+// byte for byte). verify-alive-holds.mjs pins what the layer does.
+process.env.LOWVIS_ALIVE = "0";
 
 const TABLE = { id: "desk", size: [1.0, 0.72, 0.5], at: [0, 0.36, 1.0] };
 const CASES = {

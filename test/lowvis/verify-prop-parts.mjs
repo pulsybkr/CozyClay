@@ -209,7 +209,7 @@ const cart = extra => ({ id: "cart", size: BOX, at: [0, 0.5, 0], parts: PARTS, .
 	// inside: a body standing in the box's air past the end of the deck is told against the box, not against the parts;
 	// one whose legs go through the deck is told against both
 	for (const [x, both] of [[0.93, false], [0.5, true]]) {
-		const still = { frames: 12, characters: [{ id: "b", at: [x, 0], heading: 0 }], props: [cart()] }, plain = { ...still, props: [cart({ parts: undefined })] }, c3 = build(still, {});
+		const still = { frames: 12, characters: [{ id: "b", at: [x, 0], heading: 0 }], props: [cart()] }, plain = { ...still, props: [cart({ parts: undefined })] }, c3 = build(still, { b: [[0, "idle", { still: true }]] }); // still: the legs through the 4 cm deck are 27 mm deep against the 25 mm limit, which the alive layer's sway (alive.js) takes under
 		const boxed = insideRows(c3.clip, c3.aux, { def: plain, spec: {}, look: null }), parted = insideRows(c3.clip, c3.aux, { def: still, spec: {}, look: null });
 		assert.ok(boxed.some(r => r.who === "b"), `b at x ${x} is inside the box`);
 		assert.equal(parted.some(r => r.who === "b"), both, `b at x ${x} ${both ? "is" : "is not"} inside the drawn parts: ${JSON.stringify(parted)}`);

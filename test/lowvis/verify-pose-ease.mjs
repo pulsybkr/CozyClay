@@ -6,6 +6,10 @@
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { lowerOf } from "../../src/lowvis/engine-simple/spec-layers.js";
 import { INDEX as J, JOINT_COUNT } from "../../src/lowvis/rig17.js";
+// The alive layer (lot V1, engine-simple/alive.js: breath, weight shift and drift while a body holds) came later and
+// moves every held pose a little; this test measures the blend curves of the keys alone (a wrist on its target on the key's end frame, the tilt's cubic), so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before,
+// byte for byte). verify-alive-holds.mjs pins what the layer does.
+process.env.LOWVIS_ALIVE = "0";
 
 const one = (frames, scale = 1) => ({ frames, characters: [{ id: "a", at: [0, 0], heading: 0, scale }], props: [] });
 const build = (scene, a) => buildClip({ demo: "t", a }, scene).clip.characters[0];

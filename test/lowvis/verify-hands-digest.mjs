@@ -14,6 +14,10 @@ import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { serializeClip } from "../../src/lowvis/clip.js";
 import { DEMO_IDS } from "../../src/lowvis/demos.js";
 import { NOTES } from "../../src/lowvis/engine-simple/notes.js";
+// The alive layer (lot V1, engine-simple/alive.js: breath, weight shift and drift while a body holds) came later and
+// moves every held pose a little; this test pins the clips and aux of the demos as they compiled before, so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before,
+// byte for byte). verify-alive-holds.mjs pins what the layer does.
+process.env.LOWVIS_ALIVE = "0";
 
 const OLD_NOTE = "elbow and knee directions come from one fixed pole hint; there is no hands-on-hips or crossed-arms pose";
 // (the knee half of it was said again when a knee's side came from knee.js: was "knee directions come from one fixed pole hint; ...")
