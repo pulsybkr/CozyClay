@@ -59,7 +59,7 @@ export function wristOffsets(sk, pose, entries, radius) {
 
 // Average in the rest frame, then rotate the result with this frame's wrist.
 // The symmetric window eases into and out of a hold even when seeking backwards.
-export function fitWrists(sk, pose, frames, f, sample) {
+export function fitWrists(sk, pose, frames, f, sample, rest = false) {
 	let out = pose;
 	for (const [i, side] of ["Left", "Right"].entries()) {
 		const hand = sk.index[side + "Hand"];
@@ -86,6 +86,11 @@ export function fitWrists(sk, pose, frames, f, sample) {
 		if (len(turn)) rotateSubtree(sk, rotated, hand, wrist, axisRot(norm(turn), len(turn) * 180 / Math.PI));
 		// The source and destination both carry the new rotation so the two
 		// palm offsets cancel. The existing IK clamps unreachable targets.
+		if (rest) {
+			for (const j of sk.subtree[hand]) rotated.P[j] = add(rotated.P[j], shift);
+			out = rotated;
+			continue;
+		}
 		const target = { P: rotated.P.slice(), R: rotated.R };
 		target.P[hand] = add(wrist, shift);
 		out = applyArmIk(sk, sk, target, rotated, { [side]: 1 });

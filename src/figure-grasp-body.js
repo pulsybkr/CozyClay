@@ -1,7 +1,7 @@
 // Additive acting for a stationary pickup. Express cues in the source hip
 // frame so placing the take at another yaw rotates the response with it.
 import { INDEX as J, JOINT_COUNT, qConj, qRotate } from "./lowvis/rig17.js";
-import { add, apply, clamp, dist, mul, rx, ry, rz, scale, sub, T } from "./motion3/compiler/math.js";
+import { add, apply, axisRot, clamp, dist, mul, norm, rx, ry, rz, scale, sub, T } from "./motion3/compiler/math.js";
 import { rotateSubtree } from "./motion3/compiler/skeleton.js";
 
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -52,7 +52,8 @@ export function bodyCues(clip, index, spec, scene, grasps) {
 				}
 				if (gaze) {
 					const [dx, dy, dz] = local(sub(v3(p.pos, clamp(f + 4, start, end)), at(J.Head, f)));
-					const focus = smooth((f - start + 16) / 12) * fade;
+					const sip = grasps.frames[f]?.find(g => g.sip)?.sip.weight ?? 0;
+					const focus = smooth((f - start + 16) / 12) * fade * (1 - sip);
 					row[5] += clamp(degrees(Math.atan2(dx, Math.max(0.08, dz))), -30, 30) * focus;
 					row[6] -= clamp(degrees(Math.atan2(dy, Math.hypot(dx, dz))), -27, 18) * focus;
 				}
@@ -60,6 +61,9 @@ export function bodyCues(clip, index, spec, scene, grasps) {
 			start = end;
 		}
 	}
+	// Only redistribute automatic forward bends. The source ankle test above
+	// excludes steps and the authored pose check leaves keyed bows alone.
+	if (torso) grasps.bend = true;
 	const limits = [0.025, 0.025, 0.025, 3, 3, 30, 27];
 	return body.map((_, f) => limits.map((bound, j) => {
 		let sum = 0;
@@ -68,21 +72,31 @@ export function bodyCues(clip, index, spec, scene, grasps) {
 	}));
 }
 
-export function poseBody(sk, state, cue, weights) {
+export function poseBody(sk, state, cue, weights, bend = false) {
 	const { Hips, Spine, Head } = sk.index;
 	const basis = mul(state.R[Hips], T(sk.restWorldRot[Hips]));
-	const shift = apply(basis, cue.slice(0, 3));
+	const right = norm([basis[0][0], 0, basis[2][0]]);
+	const chest = sk.index.Spine2 ?? Spine;
+	const up = apply(mul(state.R[chest], T(sk.restWorldRot[chest])), [0, 1, 0]);
+	const pitch = degrees(Math.atan2(up[2] * right[0] - up[0] * right[2], up[1]));
+	const flex = bend ? smooth((pitch - 16) / 57) : 0;
+	const shift = add(apply(basis, cue.slice(0, 3)), [0.024 * right[2] * flex, -0.112 * flex, -0.024 * right[0] * flex]);
 	const out = { P: state.P.map(p => add(p, shift)), R: state.R.slice() };
 	const turn = (j, rot) => {
 		if (j !== undefined) rotateSubtree(sk, out, j, out.P[j], mul(basis, mul(rot, T(basis))));
 	};
+	if (flex) rotateSubtree(sk, out, Spine, out.P[Spine], axisRot(right, -26 * flex));
 	turn(Spine, mul(rz(cue[4]), rx(cue[3])));
 	// Keep the head and contacting hands independent of the chest tilt.
 	// Arm IK then solves to the same palm point and orientation as before.
 	turn(Head, mul(rx(-cue[3]), rz(-cue[4])));
 	for (const side of ["Left", "Right"]) {
 		const w = weights?.[side] ?? 0;
-		if (w > 0) turn(sk.index[side + "Hand"], mul(rx(-w * cue[3]), rz(-w * cue[4])));
+		const hand = sk.index[side + "Hand"];
+		if (w > 0 && hand !== undefined) {
+			turn(hand, mul(rx(-w * cue[3]), rz(-w * cue[4])));
+			if (flex) rotateSubtree(sk, out, hand, out.P[hand], axisRot(right, 26 * flex * w));
+		}
 	}
 	turn(Head, mul(ry(cue[5]), rx(cue[6])));
 	return out;

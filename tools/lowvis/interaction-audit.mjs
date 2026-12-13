@@ -58,6 +58,11 @@ function measure({ clip, spec, prop, item }, cast) {
 		const pos = Array.from(prop.pos.slice(f * 3, f * 3 + 3));
 		const quat = Array.from(prop.quat.slice(f * 4, f * 4 + 4));
 		const object = applyRigidDelta(delta, pos, quat), corrected = object.pos;
+		const sip = tracks[0].grasps?.frames[f]?.[0].sip;
+		if (sip?.weight === 1) {
+			const { sk, out } = poses[0], j = sk.index.Head;
+			peak("rim", dist(add(corrected, apply(matFromQuat(object.quat), sip.rim)), add(out.P[j], apply(out.R[j], sk.landmarks.mouth))), f);
+		}
 		const now = [pos, corrected];
 		if (prev) {
 			const v = now.map((p, i) => sub(p, prev[i]));

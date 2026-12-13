@@ -1,3 +1,4 @@
+import { palms } from "../../tools/lowvis/interaction-scenes.mjs";
 import assert from "node:assert/strict";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { clipTrack, TRACK_RIG } from "../../src/lowvis/studio/take.js";
@@ -7,7 +8,7 @@ import { placedTake } from "../../src/motion-v4/track/literal.js";
 import { handCurlsAt } from "../../src/figure-hands.js";
 import { carryState } from "../../src/character-playback.js";
 import { capsuleDepth } from "../../src/motion3/shapes.js";
-import { dist, matFromQuat, sub, apply } from "../../src/motion3/compiler/math.js";
+import { mul, T, dist, matFromQuat, sub, apply } from "../../src/motion3/compiler/math.js";
 import { createTakeEdit, setSegmentSpeed, renderTakeEdit } from "../../src/motion3/take-edit.js";
 
 const sk = skeletonFor(TRACK_RIG);
@@ -58,9 +59,23 @@ for (const name of ["RightArm", "LeftHandIndex3", "Hips"]) assert.deepEqual(fitt
 const explicit = structuredClone(spec);
 explicit.a.push([40, "pose", { hand: { R: "fist" } }]);
 assert.equal(clipTrack(clip, 0, { spec: explicit }).grasps.frames[f], null);
+assert.equal(clipTrack(clip, 0, { spec: explicit }).grasps.manual[40], 2);
 const fast = renderTakeEdit({ ...t, edit: setSegmentSpeed(createTakeEdit(t.frameCount), "motion-0", 2) });
 assert.equal(fast.grasps.frames.length, 32);
 assert.deepEqual(fast.grasps.frames[20], t.grasps.frames[41]);
 encoded.grasps.frames[f][0].shape = 100;
 assert.throws(() => decodeRawTrack(encoded, sk), /RAW_TRACK_INVALID/);
 console.log("PASS adaptive grasp", worst(old), worst(fitted));
+
+// Seek backwards through release to check that no playback history is needed.
+let previous;
+for (let frame = 62; frame >= 50; frame--) {
+	const { out } = palms(raw, TRACK_RIG, frame);
+	const local = (state, j) => mul(T(state.R[sk.parent[j]]), state.R[j]);
+	if (previous) for (const finger of ["Thumb", "Index", "Middle", "Ring", "Pinky"]) {
+		const j = sk.index["RightHand" + finger + 2];
+		const r = mul(T(local(previous, j)), local(out, j));
+		assert((r[0][0] + r[1][1] + r[2][2] - 1) / 2 > Math.cos(15 * Math.PI / 180), finger + " at " + frame);
+	}
+	previous = out;
+}

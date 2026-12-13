@@ -1,3 +1,4 @@
+import { poseDrink } from "./figure-drink.js";
 // Play a take v3 on a character's own bones. A take compiled for a built-in body (X Bot, Y Bot) goes straight onto the
 // Mixamo bones (motion3/playback.js applyTakeFrame). A take compiled for an imported rig (character-rig.js) drives the
 // rig's canonical bones, which the file does not have: each frame is posed on the canonical skeleton (fk), turned into
@@ -47,11 +48,12 @@ export function carryState(from, to, quats, hips, opts = null) {
 	});
 	const dst = fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
 	const cue = from !== to && opts?.legIk !== false && opts?.grasps?.body?.[opts.graspFrame];
-	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, cue ? poseBody(to, dst, cue, opts.ikWeights) : dst, opts);
+	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, cue ? poseBody(to, dst, cue, opts.ikWeights, opts.grasps.bend) : dst, opts);
 	if (opts?.ikWeights) out = applyArmIk(from, to, src, out, opts.ikWeights);
 	if (opts?.handCurls) out = applyHandPoses(to, out, opts.handCurls);
 	let anchors;
 	if (opts?.handCurls && opts.grasps && Number.isInteger(opts.graspFrame)) {
+		out = poseDrink(from, to, src, out, opts.grasps.frames[opts.graspFrame]);
 		anchors = canonicalPalmFrames(from, to, carry.rest, src, out);
 		if (!opts.anchorsOnly) out = fitGrasp(to, out, opts, from, src, anchors);
 	}

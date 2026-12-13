@@ -77,7 +77,7 @@ async function render() {
 				group.position.fromArray(located.pos);
 				group.quaternion.fromArray(located.quat);
 				for (const d of [0, 1]) {
-					if (d) view(pos, i === 0 ? [3, 0.45, 1.3] : i >= 4 ? [0.25, 0.8, 2] : [-1.6, 1.1, 2], [0.53, 0.48, 0.36, 0.68, 0.62, 0.62][i], 0);
+					if (d) view(i === 0 ? [pos[0], pos[1] - 0.075 * (tracks[0].grasps.frames[f]?.[0].sip?.weight ?? 0), pos[2]] : pos, i === 0 ? [3, 0.45, 1.3] : i >= 4 ? [0.25, 0.8, 2] : [-1.6, 1.1, 2], [0.61, 0.48, 0.36, 0.68, 0.62, 0.62][i], 0);
 					else view([0, 0.91, 0.12], i === 0 ? [3, 0.7, 1.5] : i >= 4 ? [0, 0.55, 4] : [-1.4, 0.8, 3], 2.08, 0);
 					output[d].getContext("2d").drawImage(canvas, 0, 78, 640, 642, after * 640, 78, 640, 642);
 				}

@@ -57,10 +57,11 @@ export function clipTrack(clip, index, { spec = null, scene = null, existing = n
 		}
 		for (let k = 0; k < 3; k++) hips[f * 3 + k] = character.pos[f * JOINT_COUNT * 3 + k] / s; // joint 0 is the Hips
 	}
-	const automatic = new Uint8Array(F);
-	const contacts = extractHandContacts(clip, index, spec), handPoses = extractHandPoses(clip, index, spec, automatic);
+	const automatic = new Uint8Array(F), manual = Array(F).fill(0);
+	const contacts = extractHandContacts(clip, index, spec), handPoses = extractHandPoses(clip, index, spec, automatic, manual);
 	const grasps = graspTrack(clip, index, scene, automatic, existing);
 	const body = grasps && bodyCues(clip, index, spec, scene, grasps);
+	if (grasps && manual.some(Boolean)) grasps.manual = manual;
 	if (body) grasps.body = body;
 	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(grasps ? { grasps } : {}), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

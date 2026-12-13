@@ -1,8 +1,9 @@
+import { applyRigidDelta, heldObjectDelta } from "../../src/figure-hand-frames.js";
 import assert from "node:assert/strict";
 import { scene, palms } from "../../tools/lowvis/interaction-scenes.mjs";
 import { clipTrack } from "../../src/lowvis/studio/take.js";
 import { footSolePoints } from "../../src/figure-leg-ik.js";
-import { dist } from "../../src/motion3/compiler/math.js";
+import { add, angle, apply, dist, matFromQuat, sub } from "../../src/motion3/compiler/math.js";
 import { createTakeEdit, renderTakeEdit, setSegmentSpeed } from "../../src/motion3/take-edit.js";
 import { encodeRawTrack, decodeRawTrack } from "../../src/motion-v4/track/codec.js";
 import { skeletonFor } from "../../src/motion3/rigs/index.js";
@@ -54,4 +55,23 @@ assert(drift < 0.001 && drift < initial);
 assert.deepEqual(palms(t, model, 30).out, palms(structuredClone(t), model, 30).out);
 raw.grasps.body[10][1] = 4;
 assert.throws(() => decodeRawTrack(raw, skeletonFor(track.rig)), /RAW_TRACK_INVALID/);
+
+function knee({ sk, out }) {
+	const p = name => out.P[sk.index["Right" + name]];
+	return angle(sub(p("Leg"), p("UpLeg")), sub(p("Foot"), p("Leg")));
+}
+const straight = { ...t, grasps: { ...t.grasps, bend: false } };
+assert(knee(palms(t, model, contact)) > knee(palms(straight, model, contact)) + 20);
+assert(!t.grasps.frames.some(row => row?.some(p => p.sip)));
+
+const mug = scene("mug", [0.12, 0.1, 0.08]);
+const drink = clipTrack(mug.clip, 0, { spec: mug.spec, scene: { props: [mug.item] } });
+const f = 48, grip = drink.grasps.frames[f][0];
+assert.equal(grip.sip.weight, 1);
+const { anchors, sk, out } = palms(drink, model, f);
+const delta = heldObjectDelta(anchors, grip.bits, grip.weight);
+const cup = applyRigidDelta(delta, mug.prop.pos.slice(3 * f, 3 * f + 3), mug.prop.quat.slice(4 * f, 4 * f + 4));
+const rim = add(cup.pos, apply(matFromQuat(cup.quat), grip.sip.rim));
+const lips = add(out.P[sk.index.Head], apply(out.R[sk.index.Head], sk.landmarks.mouth));
+assert(dist(lips, rim) < 0.001);
 console.log("PASS grasp body");
