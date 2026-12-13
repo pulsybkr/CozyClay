@@ -12,7 +12,7 @@ import { lineHold } from "./line.js";
 import { terrainOf } from "./terrain.js";
 import { FOOTED, levelAt, levelNow, seatAhead, standOnTops } from "./step-up.js";
 import { LINES } from "./line-point.js";
-import { joinKeys } from "./flow.js"; import { POINTS } from "./touch.js"; import { restAfterLetGo } from "./arm-rest.js";
+import { checkAction } from "./action-shapes.js"; import { joinKeys } from "./flow.js"; import { POINTS } from "./touch.js"; import { restAfterLetGo } from "./arm-rest.js";
 
 export { partBoxes, resolveParts } from "./parts.js";
 export { lowerOf, shiftOf } from "./air.js";
@@ -181,6 +181,7 @@ export function buildUpper(id, acts, props, s = 1) {
 		if (BODY.has(verb)) continue;
 		const k = { f, over: o.over ?? (verb === "hold" && o.at === undefined ? 0 : 12), ease: o.ease ?? "inout", fast: o.fast, ...(o.ease != null ? { eased: true } : {}) }; // a hold with no at: at once; eased: an ease written (flow.js joinKeys leaves it)
 		const line = props[LINES]?.get(o.prop);
+		if (!line) checkAction(id, f, verb, o, props); // action-shapes.js: a field of the wrong form is told, not thrown from the solve
 		if (line && (verb === "hold" || verb === "release")) lineHold(id, verb, o, k, keys, lineEvents, line); // line.js
 		else if (line) throw new Error(`engine-simple: ${id} ${verb} at frame ${f}: ${o.prop} is a line; a hand takes it with hold and lets go with release`);
 		else if (verb === "carry") {

@@ -1,0 +1,45 @@
+// The shape of an upper-layer action's fields, checked before the layers read them (spec-layers.js buildUpper): a field of
+// the wrong form is named with the form to write, instead of a TypeError from deep in the solve.
+const FORMS = ["prop", "on", "meet", "chest", "world", "joint"];
+const TARGET = `"rest", [x, y, z] (body frame), {prop: id}, {on: id, at?}, {world: [x, y, z]}, {joint: name}, {meet: id} or {chest: id}`;
+const point = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+const show = v => JSON.stringify(v);
+
+/** The prop ids a message offers: those that share a piece of the bad name, else the first few. */
+function near(props, bad) {
+	const ids = Object.keys(props), words = String(bad ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2);
+	const like = ids.filter(id => words.some(w => id.toLowerCase().includes(w) || w.includes(id.toLowerCase())));
+	return `props in the scene: ${(like.length ? like : ids).slice(0, 12).join(", ") || "none"}`;
+}
+const atOf = (props, id) => { const p = props[id]; return p ? ` (${id} stands at [${p.c.map(v => +v.toFixed(2))}], size [${p.size.map(v => +v.toFixed(2))}], its top at y ${+(p.c[1] + p.size[1] / 2).toFixed(2)})` : ""; };
+
+/** One hand or elbow target (field: "L", "R", "hands", "elbowL"...) of a pose; throws with the form to write. */
+function checkTarget(at, field, t, props) {
+	if (t === "rest" || t === "keep" || point(t)) return;
+	const bad = why => { throw new Error(`${at}: ${field} ${why}; ${field} wants ${TARGET}, got ${show(t)}`); };
+	if (typeof t === "string") return bad(props[t] ? `names the prop ${t}; write {prop: ${show(t)}}` : "is a word the engine does not know");
+	if (t === null || typeof t !== "object" || Array.isArray(t)) return bad("is not a target");
+	const form = FORMS.find(k => t[k] !== undefined);
+	if (!form) return bad(`has none of ${FORMS.join(", ")}${typeof t.to === "string" ? `; "to" is not a key (write ${props[t.to] ? `{prop: ${show(t.to)}}` : "the form that names the place"})` : ""}`);
+	if (form === "prop" && !props[t.prop]) bad(`names ${show(t.prop)}, no such prop (${near(props, t.prop)})`);
+	if (form === "world" && !point(t.world)) bad("has a world that is not [x, y, z]");
+}
+
+/** Checks the action [verb, o] of character id at frame f against the scene's props (those drawn; lines are handled apart). */
+export function checkAction(id, f, verb, o, props) {
+	const at = `engine-simple: ${id} ${verb} at frame ${f}`;
+	if (verb === "pose") {
+		for (const field of ["L", "R", "hands", "elbowL", "elbowR"]) if (o[field] !== undefined && !(field === "hands" && point(o[field]))) checkTarget(at, field, o[field], props);
+		return;
+	}
+	if (verb !== "hold" && verb !== "place" && verb !== "carry" && verb !== "release") return;
+	if (typeof o.prop !== "string" || !props[o.prop]) {
+		const other = ["object", "item", "thing", "id", "name"].find(k => typeof o[k] === "string");
+		if (o.prop !== undefined) throw new Error(`${at}: no prop "${o.prop}" in the scene (${near(props, o.prop)})`);
+		throw new Error(`${at}: ${verb} wants prop: <the prop's id>, none given${other ? `; "${other}" is not a key, write prop: ${show(o[other])}` : ""} (${near(props, o[other])})`);
+	}
+	if (verb === "place" && !point(o.at)) {
+		const on = typeof o.on === "string" ? `; "on" is not a place key${props[o.on] ? `: to set it on ${o.on}, write at: [x, y, z] of the prop's centre over its top${atOf(props, o.on)}` : ""}` : "";
+		throw new Error(`${at}: place wants at: [x, y, z] (world, where the prop's centre ends up), got ${show(o.at)}${on}`);
+	}
+}
