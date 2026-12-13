@@ -22,6 +22,7 @@ import { addBaseboards, addRugs, restyleObjects } from "./set-trim.mjs";
 import { addMarks } from "./set-marks.mjs";
 import { addBreaks } from "./set-breaks.mjs";
 import { addAfters } from "./set-afters.mjs";
+import { toProtocolId } from "./protocol-id.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -60,22 +61,30 @@ function applyLightingConfig(stage, lighting) {
 	}
 }
 
-function applyCharacterUpdates(scene, chars) {
+function applyCharacterUpdates(scene, chars, notes = []) {
 	const list = Array.isArray(scene.stage?.characters) ? [...scene.stage.characters] : [];
-	for (const spec of chars) {
-		if (!spec || typeof spec !== "object") continue;
-		const id = spec.id ? String(spec.id) : `char-${list.length + 1}`;
+	const chars2 = chars.map((c) => c?.id && toProtocolId(c.id).id);
+	for (const raw of chars) {
+		if (!raw || typeof raw !== "object") continue;
+		let spec = raw, id = raw.id ? String(raw.id) : `char-${list.length + 1}`;
+		const fixed = raw.id ? toProtocolId(id, { fallback: "char", taken: new Set(list.filter((c) => (c.subject || c.id) !== (raw.subject || id)).map((c) => c.id)) }) : null;
+		if (fixed?.changed) {
+			// the id is ASCII from here on, the name stays in subject (shots bind to it by subject / present / faces / says)
+			spec = { ...raw, subject: raw.subject || id };
+			notes.push(`characters[].id "${id}" is not a valid id (letters, digits, . _ : -): used "${fixed.id}" and kept "${spec.subject}" as the subject; refer to the character by that name in shots`);
+			id = fixed.id;
+		}
 		let idx = list.findIndex((c) => c.id === id);
 		// A named cast member takes over the stand-in video_sync_scene seeded (char-a at the origin, no subject) rather
 		// than leaving it in the set as a second body
-		if (idx < 0 && spec.subject) idx = list.findIndex((c) => !c.subject && /^char-[a-z]$/.test(c.id) && !chars.some((s) => s?.id === c.id));
+		if (idx < 0 && spec.subject) idx = list.findIndex((c) => !c.subject && /^char-[a-z]$/.test(c.id) && !chars2.includes(c.id));
 		if (idx >= 0) list[idx] = createCharacterEntry({ ...list[idx], ...spec, id }, idx);
 		else list.push(createCharacterEntry({ model: NEW_CHARACTER_MODEL, ...spec, id }, list.length));
 	}
 	scene.stage.characters = list;
 }
 
-function addPrimitives(scene, primitives) {
+function addPrimitives(scene, primitives, notes = []) {
 	const added = [];
 	for (const spec of primitives) {
 		if (!spec || typeof spec !== "object") continue;
@@ -83,7 +92,12 @@ function addPrimitives(scene, primitives) {
 		const kind = PRIMITIVE_KINDS.has(rawKind) ? rawKind : "cube";
 		const obj = createSceneObject(kind, scene.objects, { x: Number(spec.x) || 0, z: Number(spec.z) || 0, rot: Number(spec.rot) || 0 });
 		if (!obj) continue;
-		if (spec.id) obj.id = String(spec.id);
+		if (spec.id) {
+			const fixed = toProtocolId(spec.id, { fallback: kind, taken: new Set(scene.objects.map((o) => o.id)) });
+			obj.id = fixed.id;
+			if (fixed.changed) notes.push(`primitives[].id "${spec.id}" is not a valid id (letters, digits, . _ : -): used "${fixed.id}"${spec.name ? "" : `, and "${spec.id}" as its name`}`);
+			if (fixed.changed && !spec.name) obj.name = String(spec.id);
+		}
 		if (spec.name) obj.name = String(spec.name);
 		if (spec.y != null && Number.isFinite(Number(spec.y))) obj.y = Number(spec.y);
 		if (spec.rotX != null && Number.isFinite(Number(spec.rotX))) obj.rotX = Number(spec.rotX);
@@ -183,16 +197,17 @@ export async function dressEpisodeSet({
 	scene.stage = createSceneStage(scene.stage);
 	const projectAssets = Array.isArray(project.assets) ? [...project.assets] : [];
 
+	const idNotes = []; // ids turned into valid ones (protocol-id.mjs), told in warnings
 	if (clearObjects) scene.objects = [];
 	if (Array.isArray(removeIds) && removeIds.length) {
 		const rm = new Set(removeIds.map(String));
 		scene.objects = scene.objects.filter((o) => !rm.has(o.id) && !rm.has(o.name));
 		// a character is removed by its id too (the placement advice names it so: "char-a")
-		if (Array.isArray(scene.stage?.characters)) scene.stage.characters = scene.stage.characters.filter((c) => !rm.has(c.id));
+		if (Array.isArray(scene.stage?.characters)) scene.stage.characters = scene.stage.characters.filter((c) => !rm.has(c.id) && !rm.has(c.subject));
 	}
 	applyLightingConfig(scene.stage, lighting);
-	if (Array.isArray(characters) && characters.length) applyCharacterUpdates(scene, characters);
-	const addedPrimitives = Array.isArray(primitives) ? addPrimitives(scene, primitives) : [];
+	if (Array.isArray(characters) && characters.length) applyCharacterUpdates(scene, characters, idNotes);
+	const addedPrimitives = Array.isArray(primitives) ? addPrimitives(scene, primitives, idNotes) : [];
 	const restyled = restyleObjects(scene, updates);
 	const { added: addedLights, warnings: lightWarnings } = Array.isArray(lights) ? addPracticalLights(scene, lights) : { added: [], warnings: [] };
 	const addedLibrary = Array.isArray(libraryAssets) ? await addLibraryAssets(scene, projectAssets, libraryAssets, { env, client }) : [];
@@ -202,7 +217,7 @@ export async function dressEpisodeSet({
 	const recalibratedFloors = recalibrateFloorSlabs(scene);
 	const addedTrim = [...addBaseboards(scene, baseboards), ...addRugs(scene, rugs)]; // after the floor's height is final
 	const { added: addedMarks, warnings: markWarnings } = addMarks(scene, marks); // flat marks last: a mark sits on the floor at its final height
-	lightWarnings.push(...markWarnings, ...stateAfters.flatMap((r) => r.warnings));
+	lightWarnings.push(...idNotes, ...markWarnings, ...stateAfters.flatMap((r) => r.warnings));
 
 	const nextDoc = createProjectDocument({
 		scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout,

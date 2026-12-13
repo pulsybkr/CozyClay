@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeSlugTmpDir } from "./episode-io.mjs";
 import { computeModalVersion, isModalDeployIssue, modalDeployMessage, MODAL_FUNCTION_TARGETS } from "./modal-version.mjs";
+import { modalErrorText } from "./modal-error-text.mjs";
 import { createAbortError, killChildTree, trackChildProcess } from "./process-guard.mjs";
 
 const BRIDGE_SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "modal_bridge.py");
@@ -71,8 +72,8 @@ export function modalEnv(env = process.env) {
 }
 
 export function diagnosticDetail(out, err) {
-	const errTail = String(err || "").trim().slice(-900);
-	const outLines = String(out || "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("RESULT ") && !l.startsWith("SHARE "));
+	const errTail = modalErrorText(err, 900);
+	const outLines = modalErrorText(out, 4000).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("RESULT ") && !l.startsWith("SHARE "));
 	const outTail = outLines.slice(-8).join(" | ").slice(-900);
 	if (errTail && outTail && !errTail.includes(outTail)) return `${errTail} | stdout: ${outTail}`.slice(-1200);
 	return (errTail || outTail || "no output").slice(-1200);
@@ -83,7 +84,7 @@ function createModalError(res, context = "Modal") {
 	if (isModalDeployIssue(res)) {
 		return Object.assign(new Error(modalDeployMessage(res)), { code: res.code, remote: res });
 	}
-	const detail = res?.error || "erreur inconnue";
+	const detail = modalErrorText(res?.error) || "erreur inconnue";
 	return Object.assign(new Error(`${context} sur Modal a échoué (aucun repli local silencieux ; COZYCLAY_RENDER=local pour rester en local) : ${detail}`), {
 		code: res?.code || "MODAL_CALL_FAILED",
 		remote: res,

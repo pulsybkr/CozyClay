@@ -8,6 +8,7 @@ import { writeJsonAtomic } from "./episode-io.mjs";
 import { masterEpisode } from "./master.mjs";
 import { callModalBridge, modalResourceOptions, spawnModalBridge } from "./modal-client.mjs";
 import { computeModalVersion, isModalDeployIssue, modalDeployMessage } from "./modal-version.mjs";
+import { modalErrorText } from "./modal-error-text.mjs";
 import { createAbortError } from "./process-guard.mjs";
 import { remoteRender } from "./render-remote.mjs";
 
@@ -57,7 +58,7 @@ function makeModalError(res) {
 	if (isModalDeployIssue(res)) {
 		return Object.assign(new Error(modalDeployMessage(res)), { code: res.code, remote: res });
 	}
-	return Object.assign(new Error(`video_master sur Modal a échoué (aucun repli local silencieux ; COZYCLAY_RENDER=local pour rester en local) : ${res?.error || "erreur inconnue"}`), {
+	return Object.assign(new Error(`video_master sur Modal a échoué (aucun repli local silencieux ; COZYCLAY_RENDER=local pour rester en local) : ${modalErrorText(res?.error) || "erreur inconnue"}`), {
 		code: res?.code || "MODAL_CALL_FAILED",
 		remote: res,
 	});
