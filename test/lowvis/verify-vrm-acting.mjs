@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import assert from "node:assert/strict";
-import { createVrmActing } from "../src/vrm-acting.js";
-import { applyFace, bindFace, blinkAt, faceWeights, readVrmFace } from "../src/vrm-face.js";
-import { skeletonFor } from "../src/motion3/rigs/index.js";
-import { fk } from "../src/motion3/compiler/skeleton.js";
-import { quatFromMat, ry } from "../src/motion3/compiler/math.js";
+import { createVrmActing } from "../../src/vrm-acting.js";
+import { applyFace, bindFace, blinkAt, faceWeights, readVrmFace } from "../../src/vrm-face.js";
+import { skeletonFor } from "../../src/motion3/rigs/index.js";
+import { fk } from "../../src/motion3/compiler/skeleton.js";
+import { quatFromMat, ry } from "../../src/motion3/compiler/math.js";
 
 const sk = skeletonFor("x-bot-tpose"), seed = "char-a";
 const still = sk.restLocalRot.map(quatFromMat);
