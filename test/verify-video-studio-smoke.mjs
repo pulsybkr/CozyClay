@@ -126,7 +126,7 @@ try {
 		slug, rootDir, shotId: "S1",
 		spec: { [actorId]: [[0, "idle", { over: 0 }], [Math.max(1, Math.floor((shotScene.frameCount ?? 12) / 2)), "pose", { nod: 1 }]] },
 	});
-	await callJob("video_render_clips", { slug, rootDir, mock: true, scale: 0.25 });
+	await callJob("video_render_clips", { slug, rootDir, mock: true, skipChecks: true, reason: "smoke : rien n'est contrôlé", scale: 0.25 });
 	const mastered = await callJob("video_master", { slug, rootDir, subtitles: false });
 
 	const epDir = join(rootDir, "episodes", slug);

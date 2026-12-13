@@ -167,8 +167,8 @@ try {
 	// the Studio agent's video_render_clips carries occlusion to the render, which answers it back only when asked
 	const agentRender = createVideoStudioFinishTools({ fn: (name, _description, _schema, _required, handler) => ({ name, handler }), rootDir: tmpRoot, syncFromStudio: async () => {} })
 		.find((tool) => tool.name === "video_render_clips");
-	assert.equal((await agentRender.handler({ slug: "p52-occ", mock: true, scale: 0.25, force: true, occlusion: true })).occlusion, true, "agent occlusion: true reaches the render");
-	assert.equal((await agentRender.handler({ slug: "p52-occ", mock: true, scale: 0.25, force: true })).occlusion, undefined, "agent without occlusion renders without it");
+	assert.equal((await agentRender.handler({ slug: "p52-occ", mock: true, scale: 0.25, force: true, skipChecks: true, reason: "test", occlusion: true })).occlusion, true, "agent occlusion: true reaches the render");
+	assert.equal((await agentRender.handler({ slug: "p52-occ", mock: true, scale: 0.25, force: true, skipChecks: true, reason: "test" })).occlusion, undefined, "agent without occlusion renders without it");
 
 	const prevRender = process.env.COZYCLAY_RENDER;
 	process.env.COZYCLAY_RENDER = "local";

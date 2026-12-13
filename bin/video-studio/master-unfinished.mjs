@@ -14,7 +14,7 @@ function readJson(file) {
 }
 
 /** The open fixes of the last check of each set: [{ set, at, count, first }] (sets with none left out). */
-function openFixes(paths) {
+export function openFixes(paths) {
 	const dir = join(paths.outDir, "checks");
 	if (!existsSync(dir)) return [];
 	return readdirSync(dir).filter((f) => /^.+\.json$/.test(f) && !f.endsWith(".decor.json")).sort().flatMap((f) => {
@@ -22,6 +22,26 @@ function openFixes(paths) {
 		if (!fix.length) return [];
 		return [{ set: check.sceneId ?? f.replace(/\.json$/, ""), ...(check.at ? { at: check.at } : {}), count: fix.length, first: fix.slice(0, FIRST) }];
 	});
+}
+
+/**
+ * Sets with scene shots in the timeline that no video_check_shots ever wrote a check for (out/checks/<set-id>.json or
+ * <id>.json, the decor checks excluded): [{ set, shots }]. The render gate (render-gate.mjs) asks for them.
+ */
+export function uncheckedSets(paths, timeline) {
+	const bySet = new Map();
+	for (const shot of (timeline?.shots ?? []).filter((s) => isCharacterShot(s))) {
+		const set = String(shot.set ?? ""), ids = bySet.get(set) ?? [];
+		bySet.set(set, [...ids, shot.id]);
+	}
+	const has = (set) => [`set-${set}`, set].some((id) => existsSync(join(paths.outDir, "checks", `${id}.json`)));
+	return [...bySet].filter(([set]) => set && !has(set)).map(([set, shots]) => ({ set, shots }));
+}
+
+/** The scene shots with no motion installed: { shots, of }. */
+export function unanimatedShots(paths, timeline) {
+	const scene = (timeline?.shots ?? []).filter((shot) => isCharacterShot(shot));
+	return { of: scene.length, shots: scene.filter((shot) => !existsSync(join(paths.dir, "motions", `${shot.id}.json`))).map((shot) => shot.id) };
 }
 
 /**

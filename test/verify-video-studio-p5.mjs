@@ -106,7 +106,7 @@ try {
 	// 6. CLI + MCP tools
 	const cliSub = await runVideoCli(["subtitles", "p5-master"], { rootDir: tmpRoot });
 	assert.equal(cliSub.ok, true);
-	const cliRen = await runVideoCli(["render", "p5-master", "--scale", "0.5", "--mock"], { rootDir: tmpRoot });
+	const cliRen = await runVideoCli(["render", "p5-master", "--scale", "0.5", "--mock", "--skip-checks", "--reason", "test"], { rootDir: tmpRoot });
 	assert.equal(cliRen.ok, true);
 	const cliMas = await runVideoCli(["master", "p5-master"], { rootDir: tmpRoot });
 	assert.equal(cliMas.ok, true);

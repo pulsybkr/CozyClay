@@ -3,6 +3,8 @@ import { z } from "zod";
 import { renderEpisodeClips } from "../bin/video-studio/render-clips.mjs";
 import { buildEpisodeSubtitles } from "../bin/video-studio/subtitles.mjs";
 import { masterEpisodeAuto } from "../bin/video-studio/modal-master.mjs";
+import { renderGate } from "../bin/video-studio/render-gate.mjs";
+import { mcpJournal } from "./journal-hook.mjs";
 import { JOB_NEXT, JOB_SETTLED, jobStatus, startJob } from "../bin/video-studio/jobs.mjs";
 
 export const VIDEO_RENDER_TOOL_ANNOTATIONS = Object.freeze({
@@ -59,9 +61,12 @@ export function videoRenderTools({ tool, text, render = renderEpisodeClips, mast
 				description:
 					"Render every unique shot in timeline.json from episodes/<slug>/project.cclayproject into out/clips/<shotId>.mp4 using headless CozyClay 3D Toon (or mock: true offline). Skips unchanged shots via manifest hash caching. " +
 					"Render all the shots in ONE call (Modal spreads them over several GPUs in parallel), never in small batches of shots. " +
+					"Refuses at once (ok:false, code CHECKS_OPEN, no job) while a set with scene shots was never checked, the last video_check_shots of a set still has fixes, or scene shots have no motion installed: fix, run video_check_shots again until no fix is left, or pass skipChecks: true with a reason when a fix is kept on purpose. " +
 					"By default it runs in the background and answers at once with a job: then call video_job_status { slug } about every 30 s until done (job.result is this tool's full answer) or failed (job.error).",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
+					skipChecks: z.boolean().optional().describe("true: render although checks are open or shots unanimated (needs reason, written in the episode journal). Not `force`, which re-renders every clip without the cache"),
+					reason: z.string().max(1000).optional().describe("With skipChecks: why the open fix or unanimated shot is kept (a deliberate back view...)"),
 					shots: z.array(z.string()).optional().describe("Optional subset of shot IDs to render"),
 					scale: z.number().min(0.25).max(1).optional().describe("Resolution scale vs full aspect (default 1.0)"),
 					force: z.boolean().optional(),
@@ -73,7 +78,9 @@ export function videoRenderTools({ tool, text, render = renderEpisodeClips, mast
 					wait: WAIT,
 				},
 			},
-			async ({ slug, shots, scale, force, mock, occlusion, line, renderMode, studioUrl, rootDir, wait }, extra) => {
+			async ({ slug, skipChecks, reason, shots, scale, force, mock, occlusion, line, renderMode, studioUrl, rootDir, wait }, extra) => {
+				const refused = renderGate({ slug, rootDir, skipChecks: skipChecks === true, reason, surface: "mcp", actor: mcpJournal.actor, now: mcpJournal.now });
+				if (refused) return json(text, refused);
 				const work = ({ signal, onProgress }) => render({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null, renderMode: renderMode ?? null, studioUrl: studioUrl ?? null, signal, onProgress });
 				if (wait !== true) return launchJob({ kind: "video_render_clips", slug, rootDir, text, run: work });
 				const bridge = progressBridge(extra);

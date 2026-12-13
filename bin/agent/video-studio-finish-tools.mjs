@@ -1,6 +1,8 @@
 import { readEpisode, writeEpisode } from "../video-studio/episode.mjs";
 import { buildEpisodeSfx, listSfxLibrary } from "../video-studio/sfx.mjs";
 import { runEpisodeMixcheck } from "../video-studio/mixcheck.mjs";
+import { scopedActor } from "./video-journal.mjs";
+import { renderGate } from "../video-studio/render-gate.mjs";
 import { renderEpisodeClips } from "../video-studio/render-clips.mjs";
 import { buildEpisodeSubtitles } from "../video-studio/subtitles.mjs";
 import { masterEpisodeAuto } from "../video-studio/modal-master.mjs";
@@ -43,10 +45,12 @@ export function createVideoStudioFinishTools({ fn, rootDir, syncFromStudio }) {
 
 		fn(
 			"video_render_clips",
-			"Auto-save the live Studio project and render per-shot 3D Toon MP4 clips (out/clips/<shotId>.mp4) with content-hash caching. resolution (final clips only): 1080p, 2k or 4k; left out, the user's choice (COZYCLAY_FINAL_RESOLUTION) or 1080p. The master keeps the clips' resolution.",
-			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, resolution: { type: "string", enum: ["1080p", "2k", "4k"] }, force: { type: "boolean" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" }, line: { type: "string", enum: ["color", "classic"], description: "Line style: color (default) or classic (black ink, two light steps); else episode.line" } },
+			"Auto-save the live Studio project and render per-shot 3D Toon MP4 clips (out/clips/<shotId>.mp4) with content-hash caching. resolution (final clips only): 1080p, 2k or 4k; left out, the user's choice (COZYCLAY_FINAL_RESOLUTION) or 1080p. The master keeps the clips' resolution. Refuses (ok:false, code CHECKS_OPEN) while a set was never checked, its last video_check_shots has fixes, or scene shots have no motion: fix and check again, or pass skipChecks: true with a reason when a fix is kept on purpose (journaled). force is only the cache bypass.",
+			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, resolution: { type: "string", enum: ["1080p", "2k", "4k"] }, force: { type: "boolean" }, skipChecks: { type: "boolean", description: "Render although checks are open or shots unanimated (needs reason)" }, reason: { type: "string", description: "With skipChecks: why the fix is kept" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" }, line: { type: "string", enum: ["color", "classic"], description: "Line style: color (default) or classic (black ink, two light steps); else episode.line" } },
 			["slug"],
-			async ({ slug, shots, scale, resolution, force, mock, occlusion, line }) => {
+			async ({ slug, shots, scale, resolution, force, skipChecks, reason, mock, occlusion, line }) => {
+				const refused = renderGate({ slug, rootDir, skipChecks: skipChecks === true, reason, surface: "studio", actor: scopedActor() });
+				if (refused) return refused;
 				await syncFromStudio(slug, mock === true);
 				return renderEpisodeClips({ slug, rootDir, shots: shots ?? null, scale: scale ?? 1.0, resolution: resolution ?? null, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null });
 			},

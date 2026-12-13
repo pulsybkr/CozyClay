@@ -12,6 +12,7 @@ import { remoteRender } from "./render-remote.mjs";
 import { renderMotionGrid } from "./motiongrid.mjs";
 import { buildEpisodeSfx, listSfxLibrary } from "./sfx.mjs";
 import { runEpisodeMixcheck } from "./mixcheck.mjs";
+import { renderGate } from "./render-gate.mjs";
 import { renderEpisodeClips } from "./render-clips.mjs";
 import { buildEpisodeSubtitles } from "./subtitles.mjs";
 import { masterEpisodeAuto } from "./modal-master.mjs";
@@ -199,7 +200,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 	if (cmd === "render") {
 		const slug = positional[1] || flags.slug;
 		const shots = flags.shots ? String(flags.shots).split(",").map((s) => s.trim()).filter(Boolean) : null;
-		return renderEpisodeClips({ slug, rootDir, shots, scale: flags.scale ? Number(flags.scale) : 1.0, resolution: flags.resolution || null, force: flags.force === true, mock: flags.mock === true, studioUrl: flags["studio-url"] || null, journal: CLI_JOURNAL });
+		return renderGate({ slug, rootDir, skipChecks: flags["skip-checks"] === true, reason: flags.reason, surface: "cli" }) ?? renderEpisodeClips({ slug, rootDir, shots, scale: flags.scale ? Number(flags.scale) : 1.0, resolution: flags.resolution || null, force: flags.force === true, mock: flags.mock === true, studioUrl: flags["studio-url"] || null, journal: CLI_JOURNAL });
 	}
 
 	if (cmd === "subtitles") {
@@ -255,7 +256,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 			"node bin/video-studio/cli.mjs sfx-lib [query]",
 			"node bin/video-studio/cli.mjs sfx <slug> [--dry] [--mock]",
 			"node bin/video-studio/cli.mjs mixcheck <slug> [--margin 3]",
-			"node bin/video-studio/cli.mjs render <slug> [--shots S1,S2] [--scale 1.0] [--resolution 1080p|2k|4k] [--mock] [--force]",
+			"node bin/video-studio/cli.mjs render <slug> [--shots S1,S2] [--scale 1.0] [--resolution 1080p|2k|4k] [--mock] [--force] [--skip-checks --reason <text>]",
 			"node bin/video-studio/cli.mjs subtitles <slug> [--max-words 3]",
 			"node bin/video-studio/cli.mjs master <slug> [--no-subtitles] [--lufs -14]",
 			"node bin/video-studio/cli.mjs status <slug>",
