@@ -118,7 +118,9 @@ ${KEEP_STUDIO}
 Termine par video_save_project { slug: "${slug}" }.`;
 }
 
-export function reviewMessage({ slug, sets = [] }) {
+export function reviewMessage({ slug, sets = [], timeline }) {
+	const targets = timeline?.cinematic && timeline.shots.filter(s => s.direction?.acting || s.direction?.focus === "hands" || s.blocking?.kind).map(s => s.id);
+	const visual = targets?.length ? `Après sauvegarde, contrôle aussi les gestes et réactions avec video_stills { slug: "${slug}", visualReview: true, shots: ${JSON.stringify(targets)} }. Vérifie les alertes dans la planche avant de corriger les prises.\n` : "";
 	const list = sets.map((set) => {
 		const open = set.fixes?.length ? ` ; encore signalé à son dernier contrôle : ${set.fixes.map((fix) => `« ${fix} »`).join(" ")}` : "";
 		return `- « ${set.name} » : run_action scene.switch { sceneId: "${set.sceneId}" } puis video_check_shots { slug: "${slug}" }${open}`;
@@ -126,7 +128,7 @@ export function reviewMessage({ slug, sets = [] }) {
 	return `${header("revue")} Contrôle final des plans, décor par décor :
 ${list || `video_check_shots { slug: "${slug}" } sur chaque décor`}
 Corrige d'abord ce qui était encore signalé, puis ce que video_check_shots signale maintenant : un corps ou un meuble au premier plan qui masque le sujet, un sujet vu de dos, un lieu nu (ajoute alors des objets là où le plan regarde). Recadre avec frame_shot, déplace l'objet gênant si recadrer ne suffit pas, et relance video_check_shots sur ce décor pour vérifier ; ne touche pas un plan qu'il n'a pas signalé. ${BROLL_REVIEW} Une seule passe de correction par décor.
-Ensuite seulement : video_save_project, video_stills { slug: "${slug}" } (les plans contrôlés sont déjà en cache) et video_storyboard { slug: "${slug}" }. Regarde le storyboard et dis ce qui reste imparfait, sans plus rien modifier.
+${visual}Ensuite seulement : video_save_project, video_stills { slug: "${slug}" } (les plans contrôlés sont déjà en cache) et video_storyboard { slug: "${slug}" }. Regarde le storyboard et dis ce qui reste imparfait, sans plus rien modifier.
 ${KEEP_STUDIO}`;
 }
 

@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createEpisode, readEpisode, writeEpisode } from "../../bin/video-studio/episode.mjs";
+import { planEpisode } from "../../bin/video-studio/plan.mjs";
+import { generateEpisodeVoice } from "../../bin/video-studio/nouveau-voice.mjs";
+import { syncEpisodeScene } from "../../bin/video-studio/sync-scene.mjs";
+import { execFileSync } from "node:child_process";
+import { renderEpisodeStills } from "../../bin/video-studio/stills.mjs";
+import { checkCuts } from "../../bin/video-studio/visual-check.mjs";
+import { runVideoCli } from "../../bin/video-studio/cli.mjs";
+
+const rootDir = mkdtempSync(join(tmpdir(), "visual-review-"));
+const slug = "visual-test";
+try {
+	createEpisode({ slug, rootDir, title: "Test", script: ["Une soirée étrange."] });
+	await generateEpisodeVoice({ slug, rootDir, mock: true });
+	const { episode, paths } = readEpisode(slug, { rootDir });
+	const shot = { id: "A", set: "room", subject: "Eva", action: "Se retourne", direction: { beat: "action", focus: "face" } };
+	writeEpisode(slug, { ...episode, cinematic: true, sets: { room: { name: "room" } }, shots: [shot], edit: [{ at: "start", shot: "A" }] }, { rootDir });
+	planEpisode({ slug, rootDir });
+	syncEpisodeScene({ slug, rootDir });
+	const before = readFileSync(paths.projectFile);
+	const png = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+	let closed = 0;
+	const studio = { openProject() {}, evaluate() {}, switchScene() {}, scrub() {}, captureFraming: () => png, close() { closed++; } };
+	const options = { slug, rootDir, visualReview: true, openStudio: () => studio };
+	const result = await renderEpisodeStills(options);
+	assert(result.frameCount >= 3);
+	assert(result.issues.some(i => i.code === "still"));
+	assert.match(readFileSync(result.html, "utf8"), /data:image\/png/);
+	assert(!readFileSync(result.json, "utf8").includes("png"));
+	assert.deepEqual(before, readFileSync(paths.projectFile));
+	await assert.rejects(runVideoCli(["stills", slug, "--visual-review", "--mock"], { rootDir }), /Studio/);
+	await assert.rejects(renderEpisodeStills({ ...options, shots: ["missing"] }), /inconnu/);
+	studio.captureFraming = () => { throw Error("capture error"); };
+	await assert.rejects(renderEpisodeStills(options), /capture error/);
+	assert.equal(closed, 2);
+	const shots = ["A", "B"].map(id => ({ id, frames: [{ local: 0, png }, { local: 11, png }], issues: [] }));
+	const segments = shots.map(s => ({ shot: s.id, durationFrames: 12 }));
+	checkCuts({ segments, fps: 24 }, shots);
+	assert.equal(shots[1].issues[0].code, "same-cut");
+	segments[1].fromSec = 0.2;
+	checkCuts({ segments, fps: 24 }, shots);
+	assert.equal(shots[1].issues.length, 1);
+} finally {
+	rmSync(rootDir, { recursive: true, force: true });
+}
+console.log("PASS visual review, motion, cut boundaries, cancellation cleanup and source preservation");

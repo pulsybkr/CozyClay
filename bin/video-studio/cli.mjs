@@ -138,7 +138,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 	if (cmd === "stills") {
 		const slug = positional[1] || flags.slug;
 		const shots = flags.shots ? String(flags.shots).split(",").map((s) => s.trim()).filter(Boolean) : null;
-		return renderEpisodeStills({
+		return renderEpisodeStills({ visualReview: flags["visual-review"] === true,
 			slug,
 			rootDir,
 			shots,
@@ -248,7 +248,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea] [--tempo 1.3] [--mock] [--force]",
 			"node bin/video-studio/cli.mjs plan <slug> [--cinematic | --no-cinematic]",
 			"node bin/video-studio/cli.mjs sync <slug> [--reset-cameras] [--no-cast]",
-			"node bin/video-studio/cli.mjs stills <slug> [--shots S1,S2] [--scale 0.5] [--mock] [--force] [--studio-url ...]",
+			"node bin/video-studio/cli.mjs stills <slug> [--visual-review] [--shots S1,S2] [--scale 0.5] [--mock] [--force] [--studio-url ...]",
 			"node bin/video-studio/cli.mjs board <slug> [--mode segments|shots] [--cols 5]",
 			"node bin/video-studio/cli.mjs motion-scene <slug> <shotId>",
 			"node bin/video-studio/cli.mjs animate <slug> <shotId> --spec-file <spec.json> [--no-install] [--accept]",

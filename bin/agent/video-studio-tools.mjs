@@ -202,11 +202,11 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		fn(
 			"video_stills",
 			"Render per-shot PNG keyframes (episodes/<slug>/out/stills/<shotId>.png) via headless CozyClay 3D Toon with hash caching.",
-			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, scale: { type: "number" }, force: { type: "boolean" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" }, line: { type: "string", enum: ["color", "classic"], description: "Line style: color (default) or classic (black ink, two light steps); else episode.line" } },
+			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, visualReview: { type: "boolean", description: "Instead of cached stills, inspect several frames per take locally and write an HTML contact sheet and JSON alerts. Requires built Studio and FFmpeg." }, scale: { type: "number" }, force: { type: "boolean" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" }, line: { type: "string", enum: ["color", "classic"], description: "Line style: color (default) or classic (black ink, two light steps); else episode.line" } },
 			["slug"],
-			async ({ slug, shots, scale, force, mock, occlusion, line }) => {
+			async ({ slug, shots, visualReview, scale, force, mock, occlusion, line }) => {
 				await syncFromStudio(slug, mock === true);
-				return renderEpisodeStills({ slug, rootDir, shots: shots ?? null, scale: scale ?? 0.5, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null });
+				return renderEpisodeStills({ slug, visualReview, rootDir, shots: shots ?? null, scale: scale ?? 0.5, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null });
 			},
 		),
 

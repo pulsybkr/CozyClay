@@ -36,7 +36,7 @@ const OTHER_SIDE = {
 };
 
 /** The picture's coordinates of a world point for a camera ({ x, y }, -1..1 inside; s: the picture's half height in metres there), or null behind it (as action-view.mjs). */
-function onPicture(cam, point, aspect) {
+export function onPicture(cam, point, aspect) {
 	const yaw = num(cam.yaw), pitch = num(cam.pitch), roll = num(cam.rollDeg) * DEG;
 	const f = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
 	const r0 = [Math.cos(yaw), 0, -Math.sin(yaw)], u0 = [Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), Math.cos(yaw) * Math.sin(pitch)];
@@ -59,7 +59,7 @@ function subjectOf(scene, shot, row) {
 const objectMark = (row, frame, cast) => { const at = objectAt(row, frame, cast); return [at.x, at.y + sidesOf(row)[1] / 2, at.z]; };
 
 /** What the camera keeps at a frame: the head's middle, the marks (the hands when the size shows them), the body's facing (radians). */
-function marksAt(ctx, frame) {
+export function marksAt(ctx, frame) {
 	const { character: c, body } = ctx;
 	if (!body) return { head: [num(c.x), num(c.y) + HEAD_UP * num(c.scale, 1), num(c.z)], marks: [], facing: num(c.rot) * DEG };
 	const { sk, size } = body, { P, R } = poseAt(body, frame), h = sk.index.Head, hips = sk.index.Hips;

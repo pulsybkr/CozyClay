@@ -98,7 +98,7 @@ function expandSteps(state, facts) {
 export function stepMessage(state, step, facts) {
 	const { slug } = state;
 	if (step.kind === "setup") return setupMessage({ slug, ...state.input });
-	if (step.kind === "review") return reviewMessage({ slug, sets: openFixes(facts) });
+	if (step.kind === "review") return reviewMessage({ slug, sets: openFixes(facts), timeline: facts.timeline });
 	if (step.kind === "finish") return finishMessage({ slug, long: state.input.format === "long", resolution: state.input.resolution, durationSec: facts.timeline?.durationSec });
 	const order = setOrder(facts.timeline);
 	const view = setView(facts, step.set);

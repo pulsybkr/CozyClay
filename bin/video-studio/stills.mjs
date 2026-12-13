@@ -11,6 +11,7 @@ import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs"
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { requirePython } from "./preflight.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
+import { reviewEpisode } from "./visual-review.mjs";
 import { shotFraming } from "./clip-frames.mjs";
 import { actionMoment } from "./action-view.mjs";
 import { remoteRender } from "./render-remote.mjs";
@@ -94,7 +95,7 @@ function renderMockStill({ outPath, width, height, shot }) {
 export async function renderEpisodeStills({
 	slug,
 	rootDir,
-	shots = null,
+	shots = null, visualReview = false,
 	scale = 0.5,
 	sample = STILL_SAMPLE,
 	force = false,
@@ -110,6 +111,7 @@ export async function renderEpisodeStills({
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
 	const useOcclusion = resolveOcclusion(occlusion, episode), useLine = resolveLine(line, episode, env);
+	if (visualReview) return reviewEpisode({ slug, rootDir, shots, studioUrl, signal, onProgress, mock, line: useLine, occlusion: useOcclusion, openStudio });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
 	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });

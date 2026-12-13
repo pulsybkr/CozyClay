@@ -52,3 +52,17 @@ Chaque plan reçoit un repère `direction.edit.frame` en images locales, numéro
 Le champ facultatif `direction.acting` propose un regard ou un léger recul du buste avec un décalage après le repère. La compilation par plan ne l’ajoute que si le personnage est disponible et sans geste écrit. Une orientation initiale seule est conservée. Les partenaires qui suivent son visage peuvent ajuster leur propre regard. Utiliser `blocking: false` pour garder la prise sans placement ni réaction automatique.
 
 Les suggestions de raccords sont consultables dans `timeline.directionNotes` et dans la liste des plans. Le résumé de planification en renvoie au plus douze avec leur nombre total. Elles signalent des points à vérifier, sans modifier la continuité de la scène ni refuser le rendu.
+
+## Revue visuelle
+
+Après sauvegarde, lancer `video_stills` avec `visualReview: true` et éventuellement `shots: ["S7", "S8"]`. Le directeur propose ce contrôle pendant la revue des gestes et des réactions en mode cinématique. En ligne de commande, utiliser par exemple
+
+```sh
+node bin/video-studio/cli.mjs stills mon-episode --visual-review --shots S7,S8
+```
+
+La revue utilise le Studio local compilé ou le serveur de développement et FFmpeg. Elle prend trois à cinq captures par prise, moins sur les prises très courtes, avec un grand côté de 480 pixels. Les options de cache, d’échelle et de position des images fixes ordinaires ne s’appliquent pas. La revue refuse les images simulées.
+
+Ouvrir `out/visual-selection.html` ou, pour une revue complète sans filtre, `out/visual-review.html`. Le fichier JSON du même nom contient les mesures et la liste complète des alertes. Chaque exécution remplace la revue précédente du même type.
+
+Les différences de pixels signalent une image uniforme, une action presque immobile ou une coupe presque invisible si les deux images de raccord figurent dans les captures. Les mouvements de caméra contribuent aux différences. Les contrôles de cadrage utilisent aussi les positions projetées du squelette, l’orientation du visage et une approximation du volume de la tête. Une main visible peut rester masquée par un objet. Quand la main active est inconnue, un seul poignet visible suffit. Les captures précèdent l’habillage final et le contrôle de sous-titres utilise la marge prévue. Vérifier les alertes dans la planche avant de corriger la prise.
