@@ -91,7 +91,7 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 			const mf = clip ? sampleAt({ frameCount: clip.frames ?? clip.frameCount, motion: clip }, null, frame).motionFrame : frame;
 			const ikWeights = clip?.contacts ? contactWeights(clip.contacts, mf) : null;
 			const handCurls = handCurlsAt(clip?.handPoses ?? null, mf, clip?.handPoses ? null : heldFromBones(quats));
-			return { quats, hp, opts: { ...(ikWeights ? { ikWeights } : {}), handCurls } };
+			return { quats, hp, opts: { grasps: clip?.grasps, graspFrame: Math.round(mf), ...(ikWeights ? { ikWeights } : {}), handCurls } };
 		};
 		const unregHands = registerFigureHands(seed, frame => {
 			const { quats, hp, opts } = readPose(frame);
@@ -108,8 +108,6 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 			holder.visible = shown;
 			if (!shown) return update.call(this, force);
 			const { quats, hp, opts } = readPose(frame);
-			opts.grasps = clip?.grasps;
-			opts.graspFrame = Math.round(mf);
 			carryPoseOnto(figure, skin.model, BODY, quats, hp, opts);
 			applyFace(face, faceWeights(faces, frame, { seed, face: source?.userData?.vrmFace, mouth }));
 			const done = update.call(this, force);

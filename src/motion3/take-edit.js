@@ -154,6 +154,6 @@ export function renderTakeEdit(take) {
 	}));
 	const sampled = {};
 	for (const key of ["contacts", "handPoses"]) if (take[key]) sampled[key] = Uint8Array.from(at, ({ near }) => take[key][near]);
-	if (take.grasps) sampled.grasps = { ...take.grasps, frames: at.map(({ near }) => take.grasps.frames[near]) };
+	if (take.grasps) sampled.grasps = { ...take.grasps, ...(take.grasps.body ? { body: at.map(({ near }) => take.grasps.body[near]) } : {}), frames: at.map(({ near }) => take.grasps.frames[near]) };
 	return { ...take, ...sampled, frameCount: D, frames: D, rot, hips, objects, edit, editRendered: true };
 }

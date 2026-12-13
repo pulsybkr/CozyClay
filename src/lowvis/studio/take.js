@@ -4,6 +4,7 @@
 // the track is exact: each of the 17 bones takes the clip joint's world rotation, every other bone (Spine1, the
 // shoulders, fingers, toes) keeps its bind rotation, and the 17 joints then stand where the clip has them.
 // Browser-safe and node-safe: no three.js, no node:* import.
+import { bodyCues } from "../../figure-grasp-body.js";
 import { graspTrack } from "../../figure-grasp.js";
 import xBot from "../../motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { INDEX, JOINT_COUNT, qConj, qMul } from "../rig17.js";
@@ -59,5 +60,7 @@ export function clipTrack(clip, index, { spec = null, scene = null, existing = n
 	const automatic = new Uint8Array(F);
 	const contacts = extractHandContacts(clip, index, spec), handPoses = extractHandPoses(clip, index, spec, automatic);
 	const grasps = graspTrack(clip, index, scene, automatic, existing);
+	const body = grasps && bodyCues(clip, index, spec, scene, grasps);
+	if (body) grasps.body = body;
 	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(grasps ? { grasps } : {}), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

@@ -123,7 +123,9 @@ export function applyLegIk(from, to, src, dst, opts = null) {
 
 		const curState = { P, R };
 		const dy = w.srcSoleY[side] - footSoleY(to, curState, side);
-		if (Math.abs(dy) < 1e-4) continue;
+		const pin = opts?.grasps?.body?.[opts.graspFrame] && kw === 0;
+		const anchor = pin ? src.P[from.index[side + "Foot"]] : P[foot];
+		if (!pin && Math.abs(dy) < 1e-4) continue;
 		ensureClone();
 
 		const rUpCur = R[up], rLegCur = R[leg], rFootCur = R[foot];
@@ -136,7 +138,7 @@ export function applyLegIk(from, to, src, dst, opts = null) {
 		let qUpT = qUpCur, qLegT = qLegCur, qFootT = qFootCur;
 		// Seated / standing 2-bone leg IK
 		if (kw < 1 - 1e-4) {
-			const hip = P[up], target = [P[foot][0], P[foot][1] + dy, P[foot][2]];
+			const hip = P[up], target = [anchor[0], P[foot][1] + dy, anchor[2]];
 			const pole = kneePoleFor(hip, P[leg], target, hipForward);
 			const { kneePos, anklePos } = reachLeg({ hip, thighLen, shinLen, target, pole, fallbackPole: add(hip, hipForward) });
 			const S1 = swingRot(apply(rUpCur, tRest), norm(sub(kneePos, hip)));

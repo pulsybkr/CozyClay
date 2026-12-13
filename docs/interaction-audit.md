@@ -75,3 +75,16 @@ Mesures sur les mêmes scènes, en mm. Les colonnes de profondeur indiquent le m
 Dans le rapport, `step` mesure cette variation et `gap` le plus grand écart entre les doigts et l’objet pendant la prise, en retenant le doigt le plus proche à chaque image. La tasse atteint encore 8,6 mm à l’image 21. Les champs `raw`, `residual` et `shared` incluent désormais le déplacement volontaire de la paume. Le pic d’accélération de l’objet reste identique dans les dix lectures. Les tests de lecture inversée, de longueur des os et de conservation des points d’attache sont dans `test/lowvis/verify-grasp-wrists.mjs` et `test/lowvis/verify-adaptive-grasp.mjs`.
 
 Le test utilise des volumes approchés. Il reste à examiner sur le rendu les doigts autour de l’anse au premier contact, le carton près de la repose et la rotation du poignet avec le téléphone. La synchronisation suit les périodes de prise prévues dans la scène. Un échange sans chevauchement explicite conserve son minutage.
+
+## Appuis et préparation du geste
+
+Les nouvelles pistes de prise automatique sur place conservent une série facultative `grasps.body`. Chaque image décrit le déplacement du bassin, le mouvement du torse et la direction de la tête dans le repère du bassin. Studio rééchantillonne ces valeurs lors des changements de vitesse. Réinstaller depuis la scène source pour en faire bénéficier une ancienne piste.
+
+- Le regard se prépare jusqu’à 16 images avant le contact et suit la position de l’objet avec une avance de quatre images. Une consigne de regard ou de mouvement de tête conserve la priorité. Seule la tête tourne, les yeux du VRM ne sont pas animés séparément.
+- Le bassin descend avant la prise. La hauteur de levage et les déplacements récents de l’objet guident le contrepoids et le léger retard du torse. Si une masse est donnée, Lowvis conserve la responsabilité du contrepoids. Les amplitudes ajoutées sont des choix d’animation. Une pose explicite du bassin ou du torse désactive ces ajouts pour la piste.
+- Après changement de squelette, les deux jambes suivent les coordonnées horizontales des chevilles source. Le solveur conserve la hauteur de semelle et les longueurs des segments. Le torse compense sa rotation au niveau des mains en contact avant la résolution des bras.
+- Cette passe est limitée aux prises sur place avec les pieds source fixes sur toute la piste. La marche, le saut et les changements de posture conservent le traitement antérieur.
+
+Sur les cinq scènes et les deux distributions, le déplacement horizontal maximal du talon, de l’avant-pied et de la pointe par rapport à la première image passe de 15,7 mm à moins de 0,1 mm pour chacun des trois points. Les pics de pénétration (3,7 mm), d’écart (8,6 mm sur la tasse) et d’accélération de l’objet restent inchangés à la précision du rapport. Les mesures portent sur les squelettes et les volumes simplifiés. Le rendu des chaussures et le naturel du regard restent à examiner en vidéo.
+
+Le test `node test/lowvis/verify-grasp-body.mjs` couvre les appuis sur Y Bot, les consignes explicites, la masse, les pistes avec déplacement des pieds, la sauvegarde, le changement de vitesse et la lecture hors séquence.

@@ -46,6 +46,8 @@ export function graspTrack(clip, index, scene, automatic, existing) {
 export function validGrasps(g, count) {
 	const vec = (v, n = 3) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
 	const pose = p => vec(p?.offset) && vec(p.q, 4) && Math.abs(Math.hypot(...p.q) - 1) < 0.001;
+	if (g?.body !== undefined && !(Array.isArray(g.body) && g.body.length === count &&
+		g.body.every(row => vec(row, 7) && row.every((x, i) => Math.abs(x) <= (i < 3 ? 0.025 : i < 5 ? 3 : 30))))) return false;
 	return Array.isArray(g?.shapes) && g.shapes.every(parts => Array.isArray(parts) && parts.length <= 16 &&
 		parts.every(p => pose(p) && vec(p.half) && p.half.every(x => x > 0) && ["sphere", "box", "cylinder"].includes(p.renderer))) &&
 		Array.isArray(g.frames) && g.frames.length === count && g.frames.every(row => row === null || (Array.isArray(row) &&

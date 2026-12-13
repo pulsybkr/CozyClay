@@ -1,5 +1,6 @@
 // Run with a Video Studio cast.json and two member names. No assets are written.
 import { scene, palms } from "./interaction-scenes.mjs";
+import { footSolePoints } from "../../src/figure-leg-ik.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { INDEX, JOINT_COUNT } from "../../src/lowvis/rig17.js";
@@ -72,6 +73,13 @@ function measure({ clip, spec, prop, item }, cast) {
 				const { sk, out, src, from } = poses[i];
 				const ankle = out.P[sk.index[side + "Foot"]];
 				if (!f) ankles.set(i + side, ankle);
+				for (const [part, point] of Object.entries(footSolePoints(sk, out, side))) {
+					const key = i + side + part;
+					if (!f) ankles.set(key, point);
+					const start = ankles.get(key);
+					peak(part, Math.hypot(point[0] - start[0], point[2] - start[2]), f);
+					peak("vertical", Math.abs(point[1] - start[1]), f);
+				}
 				peak("vrmFoot", dist(ankles.get(i + side), ankle), f);
 				const anchor = poses[i].anchors?.[side] ?? hands[i][side];
 				const shift = sub(hands[i][side].figPos, anchor.figPos);

@@ -14,6 +14,7 @@ import { fk } from "./motion3/compiler/skeleton.js";
 import { mul, T, quatFromMat } from "./motion3/compiler/math.js";
 import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
+import { poseBody } from "./figure-grasp-body.js";
 import { fitGrasp } from "./figure-grasp.js";
 import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
 import { applyLegIk } from "./figure-leg-ik.js";
@@ -45,13 +46,14 @@ export function carryState(from, to, quats, hips, opts = null) {
 		return quatFromMat(p < 0 || !world[p] ? world[j] : mul(T(world[p]), world[j]));
 	});
 	const dst = fk(to, local, [hips[0], carry.yTo + (hips[1] - carry.yFrom) * (carry.yTo / carry.yFrom), hips[2]]);
-	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, dst, opts);
+	const cue = from !== to && opts?.legIk !== false && opts?.grasps?.body?.[opts.graspFrame];
+	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, cue ? poseBody(to, dst, cue, opts.ikWeights) : dst, opts);
 	if (opts?.ikWeights) out = applyArmIk(from, to, src, out, opts.ikWeights);
 	if (opts?.handCurls) out = applyHandPoses(to, out, opts.handCurls);
 	let anchors;
 	if (opts?.handCurls && opts.grasps && Number.isInteger(opts.graspFrame)) {
 		anchors = canonicalPalmFrames(from, to, carry.rest, src, out);
-		out = fitGrasp(to, out, opts, from, src, anchors);
+		if (!opts.anchorsOnly) out = fitGrasp(to, out, opts, from, src, anchors);
 	}
 	return { carry, src, out, anchors };
 }
@@ -151,6 +153,6 @@ export function carryPoseOnto(rig, model, from, quats, hips, opts = null) {
 export function carryPoseHands(model, from, quats, hips, opts = null) {
 	const hit = planFor(model);
 	if (!hit) return null;
-	const srcSk = skeletonFor(from), { carry, src, out, anchors } = carryState(srcSk, hit.sk, quats, hips, opts);
+	const srcSk = skeletonFor(from), { carry, src, out, anchors } = carryState(srcSk, hit.sk, quats, hips, { ...opts, anchorsOnly: true });
 	return anchors ?? canonicalPalmFrames(srcSk, hit.sk, carry.rest, src, out);
 }
