@@ -1,5 +1,6 @@
 // The spec read into layers (moved unchanged from engine.js): the body layer's frames, the upper layer's keys and prop
 // events, and the repeats written out. engine.js builds the clip from them.
+import { travelResponse } from "./travel-response.js";
 import { clamp, rad } from "./math.js";
 import { hold, home, locomote, shuffle, standB } from "./gait.js";
 import { kneel, lie, sit, stand } from "./posture.js";
@@ -105,6 +106,7 @@ export function buildBody(c, acts, F, ctx) {
 	};
 	blur(B => B.p[1], (B, v) => { B.p[1] = v; });
 	blur(B => B.lean, (B, v) => { B.lean = v; });
+	if (c.travelResponse === true) travelResponse(out, acts);
 	const world = ctx.carrier ? carriedFrames(out, ctx.carrier) : out; // carry.js: each frame to where its prop is
 	if (!flights.length) return world;
 	// the hips fly from where they are in the world to where they stand in it: a pose's shift counted (air.js shiftOf),

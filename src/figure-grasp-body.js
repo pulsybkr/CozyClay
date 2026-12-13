@@ -14,7 +14,7 @@ export function bodyCues(clip, index, spec, scene, grasps) {
 	if (keys.some(([, verb]) => !["idle", "hold", "carry", "place", "release", "pose"].includes(verb))) return null;
 	const authored = fields => keys.some(([, , args]) => fields.some(field => args?.[field] != null));
 	const gaze = keys.length && !authored(["look", "nod", "shake", "aim"]);
-	const torso = keys.length && !authored(["hip", "bow", "lean", "twist", "hipTurn"]);
+	const torso = keys.length && !authored(["hip", "bow", "lean", "twist", "hipTurn", "tilt"]);
 	const at = (j, f) => v3(c.pos, f * JOINT_COUNT + j);
 	for (const j of [J.LeftFoot, J.RightFoot]) {
 		const start = at(j, 0);
@@ -42,8 +42,19 @@ export function bodyCues(clip, index, spec, scene, grasps) {
 				if (torso) {
 					// Lowvis load.js already counterbalances declared masses.
 					const counter = mass > 0 ? 0 : lift * (grasps.frames[k].some(g => g.bits === 3) ? 0.038 : 0.013);
-					const [vx, vy, vz] = local(sub(pos, v3(p.pos, Math.max(start, k - 4))));
+					// Only sample this hold. Anticipate a lift by bending the knees
+					// and follow the load through braking with a delayed chest tilt.
+					// After release the last velocity decays even if the prop rolls.
+					const sample = d => v3(p.pos, clamp(f + d, start, end));
+					const [vx, vy, vz] = local(sub(pos, sample(-4)));
+					const [dx, dy, dz] = local(sub(sample(-3), sample(-7)));
+					const rise = Math.max(0, (sample(6)[1] - pos[1]) / s);
 					const lag = fade * smooth((f - start) / 4);
+					const brace = smooth(rise / 0.18) * smooth((f - start + 5) / 5);
+					const inertia = lag * (grasps.frames[k].some(g => g.bits === 3) ? 1 : 0.65);
+					row[1] -= 0.007 * brace + clamp(dy * 0.018, -0.003, 0.004) * inertia;
+					row[3] += clamp((dz - vz) * 7, -1.2, 1.2) * inertia;
+					row[4] -= clamp((dx - vx) * 7, -1.2, 1.2) * inertia;
 					row[0] += x * (0.035 * prepare - counter) - vx * lag * 0.04;
 					row[1] -= (0.009 + Math.min(0.012, mass * 0.001)) * prepare + vy * lag * 0.025;
 					row[2] -= z * (0.022 * prepare + counter) + vz * lag * 0.04;
