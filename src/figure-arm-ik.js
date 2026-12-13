@@ -107,7 +107,8 @@ export function contactWeights(contacts, frame, fade = CONTACT_FADE) {
 }
 
 /** True when a lowvis hand target points at an object / surface (not a body-frame air offset or "rest"). */
-const isObjectTarget = target => Boolean(target && typeof target === "object" && !Array.isArray(target) && (target.on != null || target.prop != null || target.face != null));
+const isObjectTarget = t => Boolean(t && (t.on != null || t.prop != null || t.face != null ||
+	(t.with === "palm" && (t.world || (t.joint && t.of)))));
 
 /**
  * Extracts a per-frame hand contact bitmask (`Uint8Array(F)`, bit 1 = Left, bit 2 = Right) for clip character `index`
@@ -137,8 +138,13 @@ export function extractHandContacts(clip, index, spec = null) {
 			const over = Number.isFinite(o.over) ? Math.max(0, Math.round(o.over)) : (verb === "hold" && o.at === undefined ? 0 : 12);
 			if (verb === "pose") {
 				const L = o.L ?? o.hands, R = o.R ?? (Array.isArray(o.hands) ? [-o.hands[0], o.hands[1], o.hands[2]] : o.hands);
-				if (L !== undefined) keys[0].push({ f: Math.round(f), over, contact: isObjectTarget(L) });
-				if (R !== undefined) keys[1].push({ f: Math.round(f), over, contact: isObjectTarget(R) });
+				for (const [i, t] of [L, R].entries()) if (t !== undefined) {
+					const world = t?.with === "palm" && t.world;
+					const prior = keys[i].at(-1);
+					// A repeated world target starts its shake in contact.
+					const held = world && prior?.world && prior.f + prior.over <= f && world.every((x, j) => x === prior.world[j]);
+					keys[i].push({ f: Math.round(f), over: held ? 0 : over, contact: isObjectTarget(t), world });
+				}
 			} else if (verb === "hold" || verb === "carry" || verb === "place") {
 				const hands = verb === "hold" ? (o.hand === "both" ? [0, 1] : [o.hand === "L" ? 0 : 1]) : [0, 1];
 				for (const side of hands) keys[side].push({ f: Math.round(f), over, contact: true });
