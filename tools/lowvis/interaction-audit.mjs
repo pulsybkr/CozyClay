@@ -1,5 +1,5 @@
 // Run with a Video Studio cast.json and two member names. No assets are written.
-import { scene, palms } from "./interaction-scenes.mjs";
+import { fixtures, scene, palms } from "./interaction-scenes.mjs";
 import { footSolePoints } from "../../src/figure-leg-ik.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -106,8 +106,7 @@ function measure({ clip, spec, prop, item }, cast) {
 	return { sharedFrames: shared, ...Object.fromEntries(Object.entries(peaks).map(([k, v]) => [k, v.mm.toFixed(1) + "@" + v.f])) };
 }
 
-for (const [id, size] of Object.entries({ mug: [0.12, 0.1, 0.08], bottle: [0.07, 0.24, 0.07],
-	phone: [0.075, 0.15, 0.012], box: [0.3, 0.2, 0.25], handoff: [0.16, 0.1, 0.08] })) {
+for (const [id, size] of fixtures) {
 	const sample = scene(id, size);
 	for (const order of [0, 1]) console.log(id, names[order], JSON.stringify(measure(sample, [skins[order], skins[1 - order]])));
 }

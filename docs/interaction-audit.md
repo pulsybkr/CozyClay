@@ -88,3 +88,43 @@ Les nouvelles pistes de prise automatique sur place conservent une série facult
 Sur les cinq scènes et les deux distributions, le déplacement horizontal maximal du talon, de l’avant-pied et de la pointe par rapport à la première image passe de 15,7 mm à moins de 0,1 mm pour chacun des trois points. Les pics de pénétration (3,7 mm), d’écart (8,6 mm sur la tasse) et d’accélération de l’objet restent inchangés à la précision du rapport. Les mesures portent sur les squelettes et les volumes simplifiés. Le rendu des chaussures et le naturel du regard restent à examiner en vidéo.
 
 Le test `node test/lowvis/verify-grasp-body.mjs` couvre les appuis sur Y Bot, les consignes explicites, la masse, les pistes avec déplacement des pieds, la sauvegarde, le changement de vitesse et la lecture hors séquence.
+
+## Revue vidéo comparative
+
+Les deux vues comparent la même piste Lowvis et le même avatar. À gauche, la lecture conserve les poses de main prédéfinies et les corrections initiales des bras et des jambes, avec l’option `grasps` désactivée. À droite, les corrections de prise, de poignet et de posture fonctionnent ensemble. Cette méthode isole l’effet des changements à la lecture. Elle ne relance pas une ancienne version de Studio.
+
+Les deux MP4 utilisent les VRM texturés, les os importés et les fonctions de lecture de Studio dans une scène Three.js dédiée. Les objets sont des volumes de test simplifiés, le cadrage est fixe en plan large et suit le centre de l’objet en gros plan. Le plan large joue 600 images à 24 images/s. Le ralenti montre les mêmes images à 12 images/s. Le test ne couvre ni les expressions, ni la simulation des cheveux, ni les effets du rendu final de Studio.
+
+### Reproduire localement
+
+Depuis le worktree voisin du dépôt qui contient les épisodes, avec Node 24, Chrome et FFmpeg installés, choisir un dossier de sortie dédié. Les fichiers de même nom seront remplacés.
+
+```sh
+cast=../CozyClay/episodes/fbi-found-me/cast
+node tools/lowvis/interaction-reel.mjs "$cast" artifacts/prises Lina 'Agent Reyes'
+node tools/lowvis/interaction-motion.mjs "$cast/cast.json" Lina 'Agent Reyes'
+node tools/lowvis/interaction-audit.mjs "$cast/cast.json" Lina 'Agent Reyes'
+```
+
+Ouvrir `artifacts/prises/index.html` à côté de `wide.mp4` et `detail.mp4`. Pour une vérification des cadrages, préfixer la première commande Node par `PREVIEW=1`. La variable `CHROME` permet d’indiquer le chemin de l’exécutable. Les VRM sont lus localement et restent hors du dépôt.
+
+### Constats sur Lina et Agent Reyes
+
+Les numéros d’image repartent de 0 à chaque scène. Le script de mesure indique pour chaque personnage la plus grande rotation de tête en degrés, le plus grand déplacement du poignet en mm et la plus grande variation d’angle local d’une phalange en degrés entre deux images consécutives. Les valeurs sont calculées sur le squelette adapté avant l’application des rotations aux os du fichier. Pour les deux échanges, le tableau retient la plus grande variation des deux protagonistes.
+
+| Scène | Pic avant | Pic après | Image | Point à examiner |
+| --- | ---: | ---: | ---: | --- |
+| Tasse | 15,8° | 15,8° | 48 | La tasse monte au front dans les deux vues. La trajectoire vise un point fixe dans le repère du corps. Le bord ne vise pas la bouche du VRM. |
+| Bouteille | 15,8° | 83,8° | 82 | Les doigts restent visibles sur le cylindre pendant la prise, puis se referment brièvement au lâcher. |
+| Téléphone | 15,8° | 73,8° | 24 | L’index se replie brusquement sous le bord. La nouvelle position dégage l’écran, mais l’objet reste incliné à l’écart du regard. |
+| Carton | 15,8° | 83,3° | 82 | Les doigts s’étalent davantage sur la paroi. L’annulaire se replie à la repose. |
+| Échange sur table | 15,8° | 61,3° | 50 | Les deux prises se chevauchent sur les images 40 à 49. Le fond de la boîte reste à environ 1 mm de la table. À l’image 21, Lina se penche très bas, jambes presque tendues. |
+| Échange en l’air | 15,8° | 61,3° | 58 | Les deux prises se chevauchent sur les images 46 à 57. Le fond de la boîte est à environ 39,5 cm au-dessus de la table. |
+
+Pour les gros plans, je recommande de conserver la dernière courbure adaptée au passage vers la main libre et limiter les variations par phalange à la prise. La pose libre est aujourd’hui interpolée à partir du poing théorique, alors que le dernier contact peut avoir exigé des doigts presque ouverts. Contrôler à la fois la vitesse angulaire et la pénétration après modification. Pour la tasse, définir une cible relative aux lèvres sur le personnage final et tester la trajectoire du bord sur plusieurs morphologies.
+
+Pour reprendre un rendu interrompu, définir `FRAME_DIR` dès le premier lancement et réutiliser ce dossier avec les mêmes scènes, acteurs et paramètres. Le script réutilise les paires de JPEG déjà présentes. Changer de dossier après une modification du moteur, du casting ou des cadrages pour éviter de mélanger deux versions.
+
+Sur une machine Linux compatible Vulkan, `REEL_GPU=1` utilise le GPU pour le rendu de Chrome. Essayer d’abord `PREVIEW=1 REEL_GPU=1` pour vérifier la création du contexte WebGL et les cadrages. Sans ce paramètre, Chrome utilise SwiftShader.
+
+À l’image 52 de l’échange en l’air, les deux têtes sont orientées vers la boîte dans la vue corrigée. À l’image 46, le doigt visible au milieu de la face avant dans la vue initiale a disparu de cette face. La pose de Lina reste peu enveloppante. La pénétration maximale estimée de 0,1 mm pour cette distribution coexiste avec un écart de 6,8 mm au moment de la réception. Examiner les deux mesures ensemble.

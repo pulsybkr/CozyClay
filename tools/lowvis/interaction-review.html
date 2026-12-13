@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CozyClay · Revue des prises VRM</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:24px 4%;max-width:1300px;background:#101b25;color:#eff4f4;font:16px/1.45 system-ui,sans-serif}
+header,nav,footer,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:clamp(20px,3vw,28px);font-weight:550;margin:0 auto 0 0}
+nav{margin:20px 0 12px}
+button{color:inherit;background:#20313e;border:1px solid #405363;border-radius:6px;padding:8px 14px;cursor:pointer;font:inherit}
+button:hover,button:focus-visible{border-color:#96ebcd}
+button[aria-pressed=true]{color:#102a29;background:#96ebcd;border-color:#96ebcd}
+video{display:block;width:100%;aspect-ratio:16/9;max-height:68vh;background:#0a1219}
+.controls{margin:12px 0}
+input{accent-color:#96ebcd;flex:1;min-width:80px}
+output{font-variant-numeric:tabular-nums}
+footer{padding:14px 0;border-top:1px solid #394d5c}
+footer span{flex:1;min-width:240px}
+small{display:block;color:#b1c2cc;margin:6px 0}
+a{color:#96ebcd}
+</style>
+<header><h1>CozyClay · Prises et appuis</h1>
+<button id="wide">Ensemble · 1×</button><button id="detail">Détail · 0,5×</button></header>
+<nav aria-label="Scènes"></nav>
+<video muted playsinline preload="auto" aria-label="Même animation avant et après les corrections VRM"></video>
+<div class="controls">
+<button id="play">Lecture</button>
+<button id="back" aria-label="Image précédente">−1</button>
+<button id="next" aria-label="Image suivante">+1</button>
+<input type="range" min="0" max="99" value="0" aria-label="Image de la scène">
+<output>00 / 99</output>
+</div>
+<footer><span id="note"></span><button id="mark"></button></footer>
+<small>Espace pour lire ou suspendre · Flèches gauche et droite pour avancer image par image.</small>
+<small>Objets de test simplifiés. Le rendu compare les corrections VRM sur une même piste Lowvis.
+<a href="wide.mp4">Plan large</a> · <a href="detail.mp4">Gros plans</a></small>
+<script>
+const shots = [
+ ["Tasse",48,"La tasse passe au-dessus de la bouche. Vérifier la trajectoire de la main et la direction du regard."],
+ ["Bouteille",82,"Au lâcher, observer le petit doigt droit entre les images 81 et 82."],
+ ["Téléphone",24,"La main se replace sous le téléphone. Surveiller le mouvement de l’index droit à la prise."],
+ ["Carton",82,"Comparer les deux mains au moment de la repose, puis contrôler la position des pieds en plan large."],
+ ["Sur table",50,"Les deux personnages tiennent l’objet des images 40 à 49. Observer la main gauche du premier personnage quand il lâche l’objet."],
+ ["En l’air",58,"La boîte se trouve à environ 40 cm au-dessus de la table. Les deux mains se partagent la prise des images 46 à 57."]
+];
+const el = id => document.getElementById(id);
+const video = document.querySelector("video"), slider = document.querySelector("input");
+let fps = 24, frame = 0, shot = -1;
+const tabs = shots.map(([name], i) => {
+ const b = document.createElement("button");
+ b.textContent = name;
+ b.onclick = () => seek(100*i);
+ document.querySelector("nav").append(b);
+ return b;
+});
+function show(f) {
+ frame = Math.min(shots.length*100-1, Math.max(0, f));
+ slider.value = frame % 100;
+ document.querySelector("output").value = String(frame % 100).padStart(2,"0")+" / 99";
+ const i = Math.floor(frame/100);
+ if (i !== shot) {
+  shot = i;
+  tabs.forEach((b,j) => b.setAttribute("aria-pressed",j===i));
+  el("note").textContent = shots[i][2];
+  el("mark").textContent = "Voir l’image "+shots[i][1];
+ }
+}
+function seek(f) {
+ video.pause();
+ show(f);
+ video.currentTime = (frame+0.25)/fps;
+}
+function view(kind) {
+ const at = frame;
+ video.pause();
+ fps = kind==="wide" ? 24 : 12;
+ for (const id of ["wide","detail"]) el(id).setAttribute("aria-pressed",id===kind);
+ video.onloadedmetadata = () => seek(at);
+ video.src = kind+".mp4";
+}
+function update() {
+ if (!video.paused) {
+  show(Math.floor(video.currentTime*fps));
+  requestAnimationFrame(update);
+ }
+}
+video.onplay = () => { el("play").textContent = "Pause"; update(); };
+video.onpause = () => { el("play").textContent = "Lecture"; };
+video.onended = () => show(shots.length*100-1);
+video.onerror = () => { el("note").textContent = "Placer wide.mp4 et detail.mp4 dans le même dossier que ce lecteur."; };
+video.onclick = el("play").onclick = () => video.paused ? video.play() : video.pause();
+el("back").onclick = () => seek(frame-1);
+el("next").onclick = () => seek(frame+1);
+el("mark").onclick = () => seek(100*shot+shots[shot][1]);
+slider.oninput = () => seek(100*shot+Number(slider.value));
+for (const id of ["wide","detail"]) el(id).onclick = () => view(id);
+document.onkeydown = e => {
+ if (e.key==="ArrowLeft" || e.key==="ArrowRight") { e.preventDefault(); seek(frame+(e.key==="ArrowLeft"?-1:1)); }
+ if (e.code==="Space" && e.target.tagName!=="BUTTON") { e.preventDefault(); el("play").click(); }
+};
+show(0);
+view("wide");
+</script>
+</html>

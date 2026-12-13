@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
-import { palms, scene } from "../../tools/lowvis/interaction-scenes.mjs";
+import { fixtures, palms, scene } from "../../tools/lowvis/interaction-scenes.mjs";
 import { clipTrack, TRACK_RIG } from "../../src/lowvis/studio/take.js";
 import { dist, sub } from "../../src/motion3/compiler/math.js";
 
-for (const [id, size] of [["box", [0.3, 0.2, 0.25]], ["handoff", [0.16, 0.1, 0.08]]]) {
-	const { clip, spec } = scene(id, size);
+for (const [id, size] of fixtures.filter(([name]) => ["box", "handoff", "airborne"].includes(name))) {
+	const { clip, spec, prop } = scene(id, size);
 	const tracks = clip.characters.map((_, i) => clipTrack(clip, i, { spec }));
 	if (id === "box") assert.deepEqual(tracks[0].grasps.frames[35].map(p => p.mask), [1, 2]);
-	else for (const t of tracks) {
-		assert.equal(t.grasps.frames[45][0].bits, 0, "a shared frame has no unique prop driver");
-		assert(t.grasps.frames[45][0].mask, "both actors retain a contact target");
+	else {
+		const [start, end] = id === "airborne" ? [46, 58] : [40, 50];
+		assert.deepEqual(prop.by[start - 1], ["a"]);
+		assert.deepEqual(prop.by[end], ["b"]);
+		for (let f = start; f < end; f++) {
+			assert.deepEqual(prop.by[f].slice().sort(), ["a", "b"]);
+			const clearance = prop.pos[f * 3 + 1] - size[1] / 2 - 0.75;
+			assert(id === "airborne" ? clearance > 0.35 : Math.abs(clearance) < 0.005);
+			for (const t of tracks) {
+				assert.equal(t.grasps.frames[f][0].bits, 0, "a shared frame has no unique prop driver");
+				assert(t.grasps.frames[f][0].mask, "both actors retain a contact target");
+			}
+		}
 	}
 	for (const t of tracks) {
 		const before = { ...t, grasps: null };

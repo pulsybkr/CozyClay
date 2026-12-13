@@ -7,7 +7,14 @@ import { handCurlsAt } from "../../src/figure-hands.js";
 import { skeletonFor } from "../../src/motion3/rigs/index.js";
 import { canonicalPalmFrames } from "../../src/figure-hand-frames.js";
 
+export const fixtures = Object.entries({
+	mug: [0.12, 0.1, 0.08], bottle: [0.07, 0.24, 0.07], phone: [0.075, 0.15, 0.012],
+	box: [0.3, 0.2, 0.25], handoff: [0.16, 0.1, 0.08], airborne: [0.16, 0.1, 0.08],
+});
+
 export function scene(id, size) {
+	const airborne = id === "airborne";
+	if (airborne) id = "handoff";
 	const both = id === "box", pass = id === "handoff", mug = id === "mug";
 	const at = [both || pass ? 0 : -0.18, 0.75 + size[1] / 2, 0.38];
 	const item = { id, size, at, moves: true };
@@ -22,9 +29,16 @@ export function scene(id, size) {
 	const spec = { demo: id, a: [[0, "idle"], [5, "hold", { prop: id, hand, at: grip, over: 16 }]] };
 	if (pass) {
 		characters.push({ id: "b", at: [0.3, 0], heading: 0 });
-		spec.a.push([50, "release", { prop: id }]);
-		spec.b = [[0, "idle"], [26, "hold", { prop: id, hand: "R", at: [0.08, 0, 0], over: 14 }],
-			[55, "pose", { R: [-0.2, 0.22, 0.3], over: 12 }], [70, "place", { prop: id, at, over: 18 }]];
+		if (airborne) {
+			spec.a.push([22, "pose", { L: [0.22, 0.18, 0.32], over: 17 }], [58, "release", { prop: id }],
+				[61, "pose", { L: "rest", over: 18 }]);
+			spec.b = [[0, "idle"], [31, "hold", { prop: id, hand: "R", at: [0.08, 0, 0], over: 15 }],
+				[61, "pose", { R: [-0.08, 0.2, 0.32], over: 13 }], [76, "place", { prop: id, at: [0.2, at[1], at[2]], over: 18 }]];
+		} else {
+			spec.a.push([50, "release", { prop: id }]);
+			spec.b = [[0, "idle"], [26, "hold", { prop: id, hand: "R", at: [0.08, 0, 0], over: 14 }],
+				[55, "pose", { R: [-0.2, 0.22, 0.3], over: 12 }], [70, "place", { prop: id, at, over: 18 }]];
+		}
 	} else {
 		const lift = both ? { L: [0.17, 0.2, 0.35], R: [-0.17, 0.2, 0.35] }
 			: { R: mug ? [-0.09, 0.55, 0.16] : [-0.2, 0.25, 0.32] };
