@@ -39,12 +39,23 @@ function newBadCut(timeline, results, index, candidate) {
 	return [...after].some(k => !before.has(k));
 }
 
+/** Why the automatic reframe leaves this shot as it is (a short French reason), or null when it may try cameras on it. */
+export function fixBlock(timeline, shot, row) {
+	const d = shot.direction;
+	if (!timeline.cinematic) return "plan sans mise en scène (cinematic)";
+	if (!row) return "prise absente du projet";
+	if (!d?.camera) return "aucune intention de caméra (direction.camera)";
+	if (d.camera.locked) return `caméra verrouillée (${d.camera.reason || "verrouillée"}) : à recadrer avec video_frame_shot`;
+	if (row.camera?.mode && row.camera.mode !== "keys") return `caméra en mode ${row.camera.mode}, pas en clés`;
+	if (!["face", "hands", "pair"].includes(d.focus)) return `cadrage ${d.focus || "sans focus"} : seuls face, hands et pair se recadrent`;
+	return null;
+}
+
 // Render candidate keys using the same Studio state and the original frame
 // numbers. No changes to the saved document until all checks have completed.
 export async function fixTake({ scene, shot, row, results, index, timeline, capture, propose = candidates }) {
-	const old = results[index], d = shot.direction;
-	if (!timeline.cinematic || !d?.camera || d.camera.locked || row.camera?.mode && row.camera.mode !== "keys" ||
-		!["face", "hands", "pair"].includes(d.focus) || !old.issues.some(i => correctable.has(i.code))) return null;
+	const old = results[index];
+	if (fixBlock(timeline, shot, row) || !old.issues.some(i => correctable.has(i.code))) return null;
 	const before = new Set(old.issues.map(key));
 	const attempts = [];
 	old.correction = { accepted: false, attempts };

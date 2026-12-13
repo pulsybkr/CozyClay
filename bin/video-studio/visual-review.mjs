@@ -7,7 +7,7 @@ import { guardProjectText } from "./light-guard.mjs";
 import { openHeadlessStudio } from "./headless-studio.mjs";
 import { finishLookExpr, resolveLine } from "./finish-look.mjs";
 import { shotFraming } from "./clip-frames.mjs";
-import { fixTake, saveCorrections } from "./visual-fix.mjs";
+import { fixBlock, fixTake, saveCorrections } from "./visual-fix.mjs";
 import { visualSamples } from "./visual-samples.mjs";
 import { visualReport } from "./visual-report.mjs";
 import { inspectTake, checkCuts } from "./visual-check.mjs";
@@ -28,6 +28,12 @@ export async function reviewEpisode({ slug, rootDir, shots, studioUrl, signal, o
 	const parsed = readProjectDocument(raw);
 	if (!parsed.ok) throw Error(parsed.reason);
 	const scenes = parsed.project.scenesDocument.scenes;
+	const sceneOf = shot => scenes.find(s => s.id === "set-" + shot.set || s.id === shot.set) ?? scenes.find(s => s.name?.toLowerCase() === String(shot.set).toLowerCase());
+	const rowOf = shot => sceneOf(shot)?.shotDocument?.shots?.find(r => r.id === shot.id);
+	// Shots the reframe may not touch (a locked camera, a manual framing...): said at once, and no Studio opened when none is left.
+	const skipped = autoFix ? selected.map(s => ({ shot: s.id, reason: fixBlock(timeline, s, rowOf(s)) })).filter(s => s.reason) : [];
+	if (autoFix && skipped.length === selected.length) return { ok: true, slug, corrected: [], backup: null, skipped,
+		text: "Aucun plan recadrable automatiquement (raisons dans skipped) : rien n'a été capturé. Pour la seule revue, video_stills { visualReview: true } ; recadre à la main avec video_frame_shot." };
 	const aspect = timeline.width / timeline.height;
 	const output = { width: Math.round(480 * Math.min(aspect, 1)), height: Math.round(480 / Math.max(aspect, 1)) };
 	const report = { slug, title: timeline.title || slug, shots: [] };
@@ -38,9 +44,7 @@ export async function reviewEpisode({ slug, rootDir, shots, studioUrl, signal, o
 		let active;
 		for (const shot of selected) {
 			signal?.throwIfAborted();
-			const scene = scenes.find(s => s.id === "set-" + shot.set || s.id === shot.set) ??
-				scenes.find(s => s.name?.toLowerCase() === String(shot.set).toLowerCase());
-			const row = scene?.shotDocument?.shots?.find(r => r.id === shot.id);
+			const scene = sceneOf(shot), row = rowOf(shot);
 			const samples = row && visualSamples(shot, row);
 			const capture = async (scene, row) => {
 				const frames = [];
@@ -84,6 +88,6 @@ export async function reviewEpisode({ slug, rootDir, shots, studioUrl, signal, o
 	writeTextAtomic(stem + ".html", visualReport(report));
 	writeJsonAtomic(stem + ".json", { ...report, shots: summary });
 	const issues = summary.flatMap(s => s.issues.map(i => ({ ...i, shot: s.id })));
-	return { ok: true, slug, ...(autoFix && { corrected: report.corrected, backup: report.backup }), html: stem + ".html", json: stem + ".json", shotCount: summary.length,
+	return { ok: true, slug, ...(autoFix && { corrected: report.corrected, backup: report.backup, ...(skipped.length ? { skipped } : {}) }), html: stem + ".html", json: stem + ".json", shotCount: summary.length,
 		frameCount: summary.reduce((n, s) => n + s.frames.length, 0), issueCount: issues.length, issues: issues.slice(0, 20) };
 }

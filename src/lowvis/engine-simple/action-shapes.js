@@ -43,3 +43,12 @@ export function checkAction(id, f, verb, o, props) {
 		throw new Error(`${at}: place wants at: [x, y, z] (world, where the prop's centre ends up), got ${show(o.at)}${on}`);
 	}
 }
+
+// What an unknown verb most likely meant, told with the unknown-verb error: the head, the eyes and the hands move by pose.
+const HINTS = [[/^(head|look|gaze|eyes?|stare|watch|face)/i, 'a head or a gaze is a pose key: [f, "pose", { look: "<name>" | [x, y, z] }]'], [/^nod/i, 'a nod is a pose key: [f, "pose", { nod: true }]'],
+	[/^(reach|point|touch|wave|raise|lift|arm|hand)/i, 'a hand is a pose key: [f, "pose", { L | R: target, hand: { R: "point" } }]'], [/^(take|grab|pick|catch)/i, 'a hand takes a prop with hold { prop, hand }']];
+/** The hint told with engine-simple's unknown-verb error (spec-layers.js buildUpper); body: its body verbs. */
+export function verbHint(verb, body) {
+	const hit = HINTS.find(([re]) => re.test(String(verb)));
+	return `${hit ? hit[1] + "; " : ""}the verbs are ${[...body].join(", ")} (body) and pose, hold, carry, release, place (hands); a prop moves under its own id (move, tip, ride, hide, show, level)`;
+}

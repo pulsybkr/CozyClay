@@ -182,7 +182,7 @@ export function videoStudioTools({ tool, text }) {
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					shots: z.array(z.string()).optional().describe("Optional subset of shot IDs to render"),
-					autoFix: z.boolean().optional().describe("Run visual review, re-render up to three camera alternatives per flagged shot and save improvements to the episode project with backup. Cinematic plans only."),
+					autoFix: z.boolean().optional().describe("Run visual review (no separate visualReview call needed first), re-render up to three camera alternatives per flagged shot and save improvements to the episode project with backup. Cinematic plans only. Run it before any manual video_frame_shot: a manually framed or locked camera is skipped (listed in skipped with its reason), and when no selected shot can be reframed it answers at once without capturing."),
 					visualReview: z.boolean().optional().describe("Instead of cached stills, inspect multiple frames per take locally and write HTML and JSON reports. Requires Studio and FFmpeg."),
 					scale: z.number().min(0.25).max(1).optional().describe("Resolution scale vs full aspect (default 0.5)"),
 					sample: z.number().min(0).max(1).optional().describe("Normalized frame position inside each shot (default 0.35)"),

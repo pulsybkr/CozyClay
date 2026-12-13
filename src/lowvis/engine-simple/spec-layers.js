@@ -13,7 +13,7 @@ import { lineHold } from "./line.js";
 import { terrainOf } from "./terrain.js";
 import { FOOTED, levelAt, levelNow, seatAhead, standOnTops } from "./step-up.js";
 import { LINES } from "./line-point.js";
-import { checkAction } from "./action-shapes.js"; import { joinKeys } from "./flow.js"; import { POINTS } from "./touch.js"; import { restAfterLetGo } from "./arm-rest.js";
+import { checkAction, verbHint } from "./action-shapes.js"; import { joinKeys } from "./flow.js"; import { POINTS } from "./touch.js"; import { restAfterLetGo } from "./arm-rest.js";
 
 export { partBoxes, resolveParts } from "./parts.js";
 export { lowerOf, shiftOf } from "./air.js";
@@ -214,7 +214,7 @@ export function buildUpper(id, acts, props, s = 1) {
 			if (o.tilt !== undefined) keys.tilt.push({ ...k, to: [rad(o.tilt[0] ?? 0), rad(o.tilt[1] ?? 0), ...(o.shift ?? [0, 0, 0])], about: o.about ?? "hips" });
 			else if (o.shift !== undefined) { const was = keys.tilt.findLast(q => q.f <= f); keys.tilt.push({ ...k, to: [...(was?.to.slice(0, 2) ?? [0, 0]), ...o.shift], about: o.about ?? was?.about ?? "hips" }); } // a shift alone keeps the tilt and about before it
 			if (o.look !== undefined || o.nod) keys.look.push({ ...k, to: o.look ?? keys.look.at(-1)?.to ?? "fwd", nod: o.nod });
-		} else throw new Error(`engine-simple: unknown verb "${verb}"`);
+		} else throw new Error(`engine-simple: unknown verb "${verb}" (${id} at frame ${f}): ${verbHint(verb, BODY)}`);
 	}
 	restAfterLetGo(acts, keys, prop => !!props[LINES]?.get(prop)); // arm-rest.js: a hand a release or a place leaves empty goes back to rest
 	for (const list of Object.values(keys)) list.sort((a, b) => a.f - b.f || (a.auto ? 0 : 1) - (b.auto ? 0 : 1)); // a key the engine adds comes before the spec's own at the same frame
