@@ -48,10 +48,12 @@ export function carryState(from, to, quats, hips, opts = null) {
 	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, dst, opts);
 	if (opts?.ikWeights) out = applyArmIk(from, to, src, out, opts.ikWeights);
 	if (opts?.handCurls) out = applyHandPoses(to, out, opts.handCurls);
-	if (opts?.handCurls && opts.grasps?.frames[opts.graspFrame]) {
-		out = fitGrasp(to, out, opts, from, src, canonicalPalmFrames(from, to, carry.rest, src, out));
+	let anchors;
+	if (opts?.handCurls && opts.grasps && Number.isInteger(opts.graspFrame)) {
+		anchors = canonicalPalmFrames(from, to, carry.rest, src, out);
+		out = fitGrasp(to, out, opts, from, src, anchors);
 	}
-	return { carry, src, out };
+	return { carry, src, out, anchors };
 }
 function carryAcross(from, to, quats, hips, opts = null) { return carryState(from, to, quats, hips, opts).out; }
 
@@ -149,6 +151,6 @@ export function carryPoseOnto(rig, model, from, quats, hips, opts = null) {
 export function carryPoseHands(model, from, quats, hips, opts = null) {
 	const hit = planFor(model);
 	if (!hit) return null;
-	const srcSk = skeletonFor(from), { carry, src, out } = carryState(srcSk, hit.sk, quats, hips, opts);
-	return canonicalPalmFrames(srcSk, hit.sk, carry.rest, src, out);
+	const srcSk = skeletonFor(from), { carry, src, out, anchors } = carryState(srcSk, hit.sk, quats, hips, opts);
+	return anchors ?? canonicalPalmFrames(srcSk, hit.sk, carry.rest, src, out);
 }

@@ -7,7 +7,7 @@ import { placedTake } from "../../src/motion-v4/track/literal.js";
 import { handCurlsAt } from "../../src/figure-hands.js";
 import { carryState } from "../../src/character-playback.js";
 import { capsuleDepth } from "../../src/motion3/shapes.js";
-import { matFromQuat, sub, apply } from "../../src/motion3/compiler/math.js";
+import { dist, matFromQuat, sub, apply } from "../../src/motion3/compiler/math.js";
 import { createTakeEdit, setSegmentSpeed, renderTakeEdit } from "../../src/motion3/take-edit.js";
 
 const sk = skeletonFor(TRACK_RIG);
@@ -47,7 +47,14 @@ function worst({ P }, baseOnly = false) {
 const old = pose(null), fitted = pose(t.grasps);
 assert(worst(old) > 0.015 && worst(fitted) < Math.max(0, worst(old, true)) + 0.005 && worst(fitted) > -0.005, [worst(old), worst(fitted), worst(old, true)].join(" -> "));
 assert.deepEqual(fitted, pose(t.grasps));
-for (const name of ["RightHand", "LeftHandIndex3", "Hips"]) assert.deepEqual(fitted.P[sk.index[name]], old.P[sk.index[name]]);
+const move = dist(fitted.P[sk.index.RightHand], old.P[sk.index.RightHand]);
+assert(move > 0.001 && move <= 0.04501, "bounded wrist correction");
+assert(worst(fitted) < worst(old, true), "clears the original fixed knuckle limit");
+for (const name of ["RightForeArm", "RightHand"]) {
+	const j = sk.index[name], parent = sk.parent[j];
+	assert(Math.abs(dist(fitted.P[j], fitted.P[parent]) - dist(old.P[j], old.P[parent])) < 1e-6);
+}
+for (const name of ["RightArm", "LeftHandIndex3", "Hips"]) assert.deepEqual(fitted.P[sk.index[name]], old.P[sk.index[name]]);
 const explicit = structuredClone(spec);
 explicit.a.push([40, "pose", { hand: { R: "fist" } }]);
 assert.equal(clipTrack(clip, 0, { spec: explicit }).grasps.frames[f], null);

@@ -55,3 +55,23 @@ Sur les mêmes squelettes et scènes, les maxima après correction sont les suiv
 Sur le carton et l’échange, corriger la position du poignet en priorité. Sur le téléphone, tester des flexions indépendantes par phalange et l’opposition du pouce. Inspecter le relâchement et les changements de courbure en gros plan. Le calcul actuel échantillonne des courbures discrètes.
 
 Les anciennes pistes sans géométrie continuent à utiliser les poses prédéfinies. Réinstaller le mouvement depuis sa scène source pour recalculer la géométrie, y compris après un changement de dimensions ou de trajectoire de l’objet. Le remplacement du VRM seul réévalue automatiquement les courbures sur la nouvelle piste. Le test autonome `node test/lowvis/verify-adaptive-grasp.mjs` fonctionne sans casting local.
+
+## Correction des poignets et transfert de prise
+
+Les deux mains utilisent chacune un repère de prise sur les nouvelles pistes. Les deux acteurs reçoivent leurs cibles pendant le transfert. L’objet garde les points d’attache calculés avant correction des poignets pour éviter que le déplacement d’une main entraîne l’objet avec elle.
+
+Le solveur évalue les intersections dans la pose de référence de chaque VRM. Il oriente la correction vers la face approchée par la paume pour les boîtes. Le déplacement demandé au poignet reste sous 45 mm et la rotation supplémentaire sous 0,21 radian. La résolution du bras respecte la longueur des os. Une fenêtre symétrique de neuf images lisse la correction dans le repère du poignet, avec quatre images de transition de chaque côté de la prise.
+
+Mesures sur les mêmes scènes, en mm. Les colonnes de profondeur indiquent le maximum après correction. La dernière colonne donne le maximum de la variation du vecteur de correction de la paume entre images consécutives, sur les deux distributions.
+
+| Scène | Lina | Agent Reyes | Variation maximale |
+| --- | ---: | ---: | ---: |
+| Tasse | 0,0 | −0,1 | 0,0 |
+| Bouteille | −0,1 | 0,1 | 0,0 |
+| Téléphone | 0,0 | −0,8 | 9,5 |
+| Carton | 3,2 | 3,7 | 3,7 |
+| Échange | 1,0 | 1,0 | 6,9 |
+
+Dans le rapport, `step` mesure cette variation et `gap` le plus grand écart entre les doigts et l’objet pendant la prise, en retenant le doigt le plus proche à chaque image. La tasse atteint encore 8,6 mm à l’image 21. Les champs `raw`, `residual` et `shared` incluent désormais le déplacement volontaire de la paume. Le pic d’accélération de l’objet reste identique dans les dix lectures. Les tests de lecture inversée, de longueur des os et de conservation des points d’attache sont dans `test/lowvis/verify-grasp-wrists.mjs` et `test/lowvis/verify-adaptive-grasp.mjs`.
+
+Le test utilise des volumes approchés. Il reste à examiner sur le rendu les doigts autour de l’anse au premier contact, le carton près de la repose et la rotation du poignet avec le téléphone. La synchronisation suit les périodes de prise prévues dans la scène. Un échange sans chevauchement explicite conserve son minutage.

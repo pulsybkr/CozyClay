@@ -5,7 +5,9 @@ import { add, apply, matFromQuat, mul, scale, sub, T } from "./motion3/compiler/
 import { rigScale } from "./motion3/compiler/skeleton.js";
 import { capsuleDepth } from "./motion3/shapes.js";
 import { extractPropHoldHands, extractPropHoldTrack, holdEdgeWeight, heldObjectDelta } from "./figure-hand-frames.js";
-import { applyHandPoses } from "./figure-hands.js";
+import { palmLocalOffset } from "./figure-arm-ik.js";
+import { fitWrists, wristOffsets } from "./figure-grasp-wrist.js";
+import { applyHandPoses, HAND_CURL } from "./figure-hands.js";
 
 const sides = ["Left", "Right"];
 const fingers = ["Thumb", "Index", "Middle", "Ring", "Pinky"];
@@ -28,13 +30,14 @@ export function graspTrack(clip, index, scene, automatic, existing) {
 			renderer: !parts?.length && ["sphere", "cylinder"].includes(kind) ? kind : "box",
 		}))) - 1;
 		for (let f = 0; f < frames.length; f++) {
-			const mask = bits[f] & automatic[f];
-			if (!mask) continue;
-			const side = mask & 1 ? 0 : 1, j = f * JOINT_COUNT + INDEX[sides[side] + "Hand"];
-			const undo = qConj(c.quat.slice(4 * j, 4 * j + 4));
-			const offset = sub(prop.pos.slice(3 * f, 3 * f + 3), c.pos.slice(3 * j, 3 * j + 3));
-			(frames[f] ??= []).push({ mask, shape, bits: hand?.[f] ?? 0, weight: holdEdgeWeight(hand, f, 3, holder),
-				offset: scale(qRotate(undo, offset), inv), q: qMul(undo, prop.quat.slice(4 * f, 4 * f + 4)) });
+			for (const [side, mask] of [1, 2].entries()) {
+				if (!(bits[f] & automatic[f] & mask)) continue;
+				const j = f * JOINT_COUNT + INDEX[sides[side] + "Hand"];
+				const undo = qConj(c.quat.slice(4 * j, 4 * j + 4));
+				const offset = sub(prop.pos.slice(3 * f, 3 * f + 3), c.pos.slice(3 * j, 3 * j + 3));
+				(frames[f] ??= []).push({ mask, shape, bits: hand?.[f] ?? 0, weight: holdEdgeWeight(hand, f, 3, holder),
+					offset: scale(qRotate(undo, offset), inv), q: qMul(undo, prop.quat.slice(4 * f, 4 * f + 4)) });
+			}
 		}
 	}
 	return frames.some(Boolean) ? { shapes, frames } : null;
@@ -70,12 +73,43 @@ function entriesAt(g, row, from, src, palms) {
 	return result;
 }
 
-// Each chain is independent. Sample all five at once, keeping the tightest
-// non-intersecting curl or the shallowest penetration if the knuckle is inside.
+// A wrist-relative shape can be fitted once in the target rest frame.
+// Align source and target palm centres, as the arm solver does on contact.
+const offsets = new WeakMap();
+function sampleOffsets(sk, from, g, row, radius) {
+	let cache = offsets.get(sk);
+	if (!cache) offsets.set(sk, cache = new WeakMap());
+	if (cache.has(row)) return cache.get(row);
+	const src = { P: from.restWorldPos.slice(), R: from.restWorldRot };
+	for (const side of sides) {
+		const a = from.index[side + "Hand"], b = sk.index[side + "Hand"];
+		if (a === undefined || b === undefined) continue;
+		const palm = add(sk.restWorldPos[b], apply(sk.restWorldRot[b], palmLocalOffset(sk, side)));
+		src.P[a] = sub(palm, apply(src.R[a], palmLocalOffset(from, side)));
+	}
+	// Older two-hand tracks only stored the left wrist frame. Keep their finger fit.
+	const entries = entriesAt(g, row.filter(p => p.mask !== 3), from, src, null);
+	const curls = { Left: HAND_CURL.fist, Right: HAND_CURL.fist };
+	const closed = applyHandPoses(sk, { P: sk.restWorldPos, R: sk.restWorldRot }, curls);
+	const fitted = fitCurls(sk, closed, curls, entries, radius);
+	const result = wristOffsets(sk, fitted, entries, radius);
+	cache.set(row, result);
+	return result;
+}
+
 export function fitGrasp(sk, state, opts, from, src, palms) {
 	const { grasps, graspFrame: f, handCurls } = opts;
+	const radius = 0.009 * rigScale(sk, "hand");
+	const adjusted = fitWrists(sk, state, grasps.frames, f, row => sampleOffsets(sk, from, grasps, row, radius));
+	if (!grasps.frames[f]) return adjusted;
 	const entries = entriesAt(grasps, grasps.frames[f], from, src, palms);
-	const radius = 0.009 * rigScale(sk, "hand"), best = {}, scores = {};
+	return fitCurls(sk, adjusted, handCurls, entries, radius);
+}
+
+// Each chain is independent. Sample all five at once, keeping the tightest
+// non-intersecting curl or the shallowest penetration if the knuckle is inside.
+function fitCurls(sk, state, handCurls, entries, radius) {
+	const best = {}, scores = {};
 	for (const [i, side] of sides.entries()) if (entries[i].length) {
 		best[side] = handCurls[side].slice();
 		scores[side] = fingers.map(() => Infinity);
