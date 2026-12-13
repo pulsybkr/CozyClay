@@ -80,7 +80,7 @@ function freeShare(list, f, free) {
 
 /** 0..1: how free hand i of c is at frame f (h: its part of U): nothing in it, no elbow target, its target "rest" or a
  *  body-frame point on nothing, and nothing the solve puts on a surface or a place. */
-function handFree(c, i, f, h, props) {
+export function handFree(c, i, f, h, props) {
 	if (!h || h.palm || h.lift || h.touch || h.self || h.line || h.swing) return 0;
 	for (const p of Object.values(props)) {
 		if (!p?.size) continue;

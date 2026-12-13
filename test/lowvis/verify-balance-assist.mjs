@@ -16,6 +16,10 @@
 //  - switch off: the clip is the one the engine builds with the switch unset;
 //  - the manual: off (unset or "0") every variant's system prompt is the one before the switch was told (sha256 pinned);
 //    on, the SPEC's balance sentence names the pelvis move instead of "only a held mass".
+// The follow layer (lot V2, engine-simple/follow.js: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles)
+// moves the arms, chest and head of a free gesture a little; this test measures the reach assist and the balance rows of the keys alone, so it builds with the layer off
+// (LOWVIS_FOLLOW=0: the clip of before, byte for byte). verify-follow-through.mjs pins what the layer does.
+process.env.LOWVIS_FOLLOW = "0";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { specFormat, systemPrompt, VARIANTS } from "../../src/lowvis/pi/prompt.mjs";

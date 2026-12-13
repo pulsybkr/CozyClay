@@ -132,6 +132,12 @@
 //     target, target "rest" or a body-frame point on nothing) and a head with no look target drift by about a centimetre
 //     or a degree; held, touching and looking hands and heads keep their targets. still: true on any action of a
 //     character (still: false: alive again) = none of it from that frame on (over 12 frames; at once on frame 0).
+//     A free gesture is not a slide of every joint at once, and a quick one does not stop dead on its mark: in a free hand's key
+//     (target "rest" or a body-frame point on nothing, nothing in the hand) the shoulder leads, the elbow follows and the hand's
+//     turn arrives last (a few frames, in proportion to the gesture; the hand is on its target on the same frame as before), and
+//     a quick free gesture of an arm, of the chest (lean, twist) or of the head (look) goes a few per cent past its end (capped
+//     in degrees) and settles in about 9 frames. Not on a hand that holds, touches or goes to a thing, not on a body that
+//     walks, not on the feet; still: true = none of it, as for the alive layer above.
 //     place {prop, at:[x,y,z] world, over}   the hands take the prop there and let go
 //   Prop layer: <propId>: [[frame, verb, options], ...] moves a free prop by keys:
 //     tip {pivot:[x,y,z], axis:[x,y,z], deg, over, ease} | move {to:[x,y,z], axis?, deg?, over, ease}   a key starts
@@ -212,7 +218,7 @@ import { NOTES } from "./notes.js"; import { resolveFloor } from "./floor-place.
 import { aimOf, elbowsOf, ownPoint, ownReach } from "./own-body.js";
 import { carriersOf, moveRiders, propKey, ridesOf } from "./ride.js";
 import { afterFirstPass, afterSecondPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
-import { reachEntry } from "./reach.js"; import { alive } from "./alive.js"; // the alive layer: breath, weight shift, drift of free hands and head in a hold
+import { reachEntry } from "./reach.js"; import { alive, handFree } from "./alive.js"; import { follow as followThrough, markFree } from "./follow.js"; // the alive layer: breath, weight shift, drift of free hands and head in a hold; the follow layer: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles
 import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js"; import { withAutoSteps } from "./auto-step.js"; import { noteFirst, regrip } from "./first-grip.js";
 import { placeTarget, placeWhy } from "./place.js"; import { balance, carryNear, liftKey, liftOff, liftU, massNotes, massOf } from "./load.js";
 import { flowAdd, handsMoved, heldSwing, startHand, startScalar, swungBefore, travelSpans } from "./flow.js";
@@ -438,7 +444,7 @@ function buildOnce(written, def, carrier) {
 			c.tilt = tiltOf(c, f);
 			const U = c.U = upper(c, f, pass === 0); if (pass === 1 && c.solvedF === f && c.solved.asked) U.asked = c.solved.asked; holdPalms(c, U, props, shapes, f, () => c.world ?? solveSized(c.body[f], {}, c.s), c.tilt); // a holding hand's palm toward the face it holds (hand-hold.js)
 			if (pass === 1) onPlaces(props, c, U, f, p => toBody(c.tilt, p));
-			alive(c, f, U, { props, still: def.characters.find(d => d.id === c.id)?.still === true, acts: spec[c.id] }); c.bodyNow = U.feet.some(Boolean) ? { ...c.body[f], feet: c.body[f].feet.map((ft, i) => U.feet[i] ?? ft) } : c.body[f]; if (U.roll) c.bodyNow = { ...c.bodyNow, rollChest: (c.bodyNow.rollChest ?? 0) + U.roll }; // load.js balance
+			markFree(c, f, U, props, handFree); alive(c, f, U, { props, still: def.characters.find(d => d.id === c.id)?.still === true, acts: spec[c.id] }); c.bodyNow = U.feet.some(Boolean) ? { ...c.body[f], feet: c.body[f].feet.map((ft, i) => U.feet[i] ?? ft) } : c.body[f]; if (U.roll) c.bodyNow = { ...c.bodyNow, rollChest: (c.bodyNow.rollChest ?? 0) + U.roll }; // load.js balance
 			c.solved = balanceSolve(c, f, U, { spec, props, F, pass }); c.solvedF = f; meetPoints(c, U); // balance.js: solveSized, and with the switch on the pelvis over the feet
 			c.poseNow = tilted(c.tilt, c.solved);
 			for (const p of Object.values(props)) if (p.holder === c.id) follow(p, c, f);
@@ -463,5 +469,5 @@ function buildOnce(written, def, carrier) {
 		}
 	}
 	for (const c of chars) if (holds.get(c.id)?.some(Boolean)) { c.out.holds = holds.get(c.id); holdRamps(c); if (c.palmLog) c.out.turns = turnsOf(c); } for (const c of chars) if (c.touches?.size) c.out.touches = [...c.touches.values()].map(e => ({ ...e, off: Math.round(e.off) })); if (props[LINES]) { const ln = linesOut(props, hollow); clip.lines = ln.clip; Object.assign(aux, ln.aux); } clip.notes.push(...def.props.filter(p => def.lit && !def.lit.includes(p.id) && props[p.id].levelKeys.length).map(p => `${p.id}: level changes nothing, the object has no glow, light or effect: nothing written (give it object.glow or a light first)`), ...touchNotes(aux.mass ? massNotes(NOTES) : NOTES, aux)); // load.js: with a mass the weight note says so; hand-touch.js: each key that put a point of a hand on a surface (touches), and with one the hand note says so
-	return { clip, aux };
+	followThrough(chars, clip, def, spec); return { clip, aux }; // follow.js: the finished poses of free arms, chests and heads
 }

@@ -3,6 +3,10 @@
 // at turn 0 stand on the same footprint, so sitting on it, carrying it and pushing it give the same character joints.
 // Without `turn` an existing scene builds as it did before turned props existed: the seven engine demos and the three
 // scenes here match fingerprints taken from the engine at the commit before that change.
+// The follow layer (lot V2, engine-simple/follow.js: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles)
+// moves the arms, chest and head of a free gesture a little; this test pins the demos and scenes as they compiled before, so it builds with the layer off
+// (LOWVIS_FOLLOW=0: the clip of before, byte for byte). verify-follow-through.mjs pins what the layer does.
+process.env.LOWVIS_FOLLOW = "0";
 import assert from "node:assert/strict";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { DEMO_IDS } from "../../src/lowvis/demos.js";

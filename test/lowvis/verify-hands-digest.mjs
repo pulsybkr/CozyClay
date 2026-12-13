@@ -8,6 +8,10 @@
 // Pinned again when an arm's entries also carried the reach assist's drop; clips and every entry's {key, d} the same.
 // The aux numbers are rounded to 5 decimals (10 µm), as serializeClip rounds the clip: arm64 and x86_64 differ in the
 // last bit of some doubles (aux.reach distances near 0 differ by up to 5e-16 m), which raw doubles would hash apart.
+// The follow layer (lot V2, engine-simple/follow.js: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles)
+// moves the arms, chest and head of a free gesture a little; this test pins the clips and aux of the demos as they compiled before, so it builds with the layer off
+// (LOWVIS_FOLLOW=0: the clip of before, byte for byte). verify-follow-through.mjs pins what the layer does.
+process.env.LOWVIS_FOLLOW = "0";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";

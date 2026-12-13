@@ -5,6 +5,10 @@
 // The flow leaves the body and the key frames as they are without it: the reach assist does not follow it, a hand on a
 // held prop stays on its place, and a hand is on a shared target on its frame (solve.js, share.js, flow.js).
 // Every number is measured here from the clip's joint positions.
+// The follow layer (lot V2, engine-simple/follow.js: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles)
+// moves the arms, chest and head of a free gesture a little; this test measures the flow of the keys and the body layer alone, so it builds with the layer off
+// (LOWVIS_FOLLOW=0: the clip of before, byte for byte). verify-follow-through.mjs pins what the layer does.
+process.env.LOWVIS_FOLLOW = "0";
 import assert from "node:assert/strict";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { INDEX as J, JOINT_COUNT } from "../../src/lowvis/rig17.js";

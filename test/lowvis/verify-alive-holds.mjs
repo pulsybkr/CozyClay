@@ -6,6 +6,10 @@
 // did (within 1 mm), a held prop where it was, planted feet where they stand, a look on what it looks at; it is the same
 // clip on every build, off with still (the clip of before, byte for byte), and two bodies do not breathe together.
 // Every scene here is made up for this test.
+// The follow layer (lot V2, engine-simple/follow.js: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles)
+// moves the arms, chest and head of a free gesture a little; this test pins what the alive layer adds to a hold (a clip with it off is the clip of before), so it builds with the layer off
+// (LOWVIS_FOLLOW=0: the clip of before, byte for byte). verify-follow-through.mjs pins what the layer does.
+process.env.LOWVIS_FOLLOW = "0";
 import "./block-figure.mjs";
 import assert from "node:assert/strict";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";

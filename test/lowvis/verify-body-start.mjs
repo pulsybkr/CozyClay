@@ -8,6 +8,10 @@
 //  4. what cannot be held is told: an unknown prop and a bad `over` are errors; how far the hips end from the seat
 //     top and how many feet stand inside the seat are in aux.seats, at the body's own size
 // --sheet <file.png> also writes a contact sheet of a figure that starts seated and stands up in 18 frames.
+// The follow layer (lot V2, engine-simple/follow.js: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles)
+// moves the arms, chest and head of a free gesture a little; this test pins the body layer's postures and their holds, so it builds with the layer off
+// (LOWVIS_FOLLOW=0: the clip of before, byte for byte). verify-follow-through.mjs pins what the layer does.
+process.env.LOWVIS_FOLLOW = "0";
 import assert from "node:assert/strict";
 // The alive layer (lot V1, engine-simple/alive.js: breath, weight shift and drift while a body holds) came later and
 // moves every held pose by up to a centimetre: this test pins the body layer's postures and their holds (the demos'

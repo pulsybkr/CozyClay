@@ -3,6 +3,10 @@
 // its fastest frame is nearer twice its mean than the cubic's 1.5 times; a hand takes that curve only as far as the most
 // a hand moves per frame allows, so it is no later on its target than with the cubic; the whole figure's tilt keeps the
 // cubic; and a flight reads a hip key as the engine blends it (air.js lowerOf). Every scene here is made up for this test.
+// The follow layer (lot V2, engine-simple/follow.js: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles)
+// moves the arms, chest and head of a free gesture a little; this test measures the blend curves of the keys alone, so it builds with the layer off
+// (LOWVIS_FOLLOW=0: the clip of before, byte for byte). verify-follow-through.mjs pins what the layer does.
+process.env.LOWVIS_FOLLOW = "0";
 import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
 import { lowerOf } from "../../src/lowvis/engine-simple/spec-layers.js";
 import { INDEX as J, JOINT_COUNT } from "../../src/lowvis/rig17.js";
