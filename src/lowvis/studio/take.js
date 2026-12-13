@@ -63,5 +63,6 @@ export function clipTrack(clip, index, { spec = null, scene = null, existing = n
 	const body = grasps && bodyCues(clip, index, spec, scene, grasps);
 	if (grasps && manual.some(Boolean)) grasps.manual = manual;
 	if (body) grasps.body = body;
-	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(grasps ? { grasps } : {}), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
+	const idle = character.idle?.some(v => v < 100) ? Uint8Array.from(character.idle) : null; // the share of its own idling a VRM player adds (alive.js)
+	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(grasps ? { grasps } : {}), ...(idle ? { idle } : {}), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

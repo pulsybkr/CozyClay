@@ -5,11 +5,7 @@ import { buildClip } from "../engine-simple/engine.js";
 /** Builds and validates. Returns { clip, aux, parsed, valid, buildMs } or { error, where }. */
 export function compile(spec, def, name) {
 	try {
-		// Only new Studio compilations opt in. Keep older clips reproducible
-		// when reconstructing their contact timelines (studio/contacts.js).
-		const world = { ...def, characters: def.characters.map(c => ({ ...c, travelResponse: true })) };
-		const t0 = performance.now(), { clip, aux } = buildClip(structuredClone({ ...spec, demo: name }), world), buildMs = Math.round((performance.now() - t0) * 10) / 10;
-		clip.stats.travelResponse = true;
+		const t0 = performance.now(), { clip, aux } = buildClip(structuredClone({ ...spec, demo: name }), def), buildMs = Math.round((performance.now() - t0) * 10) / 10;
 		const parsed = JSON.parse(serializeClip(clip)), valid = validateClip(parsed);
 		return valid.ok ? { clip, aux, parsed, valid, buildMs } : { error: `the clip is not valid: ${valid.errors.join("; ")}` };
 	} catch (error) {

@@ -148,7 +148,7 @@ const SIM = {
 		const valid = validateClip(parsedOf({ clip: sized }));
 		assert.ok(valid.ok, `scale ${s}: the clip is valid at its own bone lengths (${valid.errors.join("; ")})`);
 	}
-	assert.deepEqual(Object.keys(unit.characters[0]).filter(k => k !== "holds" && k !== "turns" && k !== "touches"), ["id", "pos", "quat"], "an unsized character has no scale or tint field"); // holds, turns: which hands hold, and how; touches: which hands meet a surface (clip.js)
+	assert.deepEqual(Object.keys(unit.characters[0]).filter(k => k !== "holds" && k !== "turns" && k !== "touches" && k !== "idle"), ["id", "pos", "quat"], "an unsized character has no scale or tint field"); // idle: what the alive layer leaves a VRM player; holds, turns: which hands hold, and how; touches: which hands meet a surface (clip.js)
 	console.log("ok similarity: a scene and its bodies at 0.5 and 1.6 give the unit motion times the scale (walk, carry, place, hold, sit, stand, a foot key, a look)");
 }
 
@@ -226,7 +226,7 @@ const PLAIN = { ...SAID, characters: SAID.characters.map(({ scale: _s, tint: _t,
 	assert.deepEqual(on.scene, PLAIN);
 	const clip = JSON.parse(readFileSync(join(TMP, "plain-on.json"), "utf8")), before = parsedOf(buildClip({ ...IDLE, demo: "plain-on" }, PLAIN));
 	assert.deepEqual(clip.characters, before.characters, "and the clip is the engine's plain build");
-	assert.deepEqual(Object.keys(clip.characters[0]), ["id", "pos", "quat"]);
+	assert.deepEqual(Object.keys(clip.characters[0]), ["id", "pos", "quat", ...(clip.characters[0].idle ? ["idle"] : [])]);
 	// the step off: a scale in the scene is not read (as before), in the studio variant and in every other one
 	for (const options of [{ off: ["body"] }, { variant: "lean" }]) {
 		const ignored = tool(`ignored-${options.variant ?? "studio"}`, options), text = ignored.call({ scene: SAID, spec: IDLE }).text;

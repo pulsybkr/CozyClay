@@ -6,9 +6,10 @@
 // scene and spec give the same clip and two bodies do not breathe together. It changes U (the upper layer of one frame)
 // only, before the solve: the feet, the held and touching hands and a look target keep what the solve gives them.
 // Off: still: true on the scene's character (none of it), on an action (from that frame, fading over RAMP.still; still:
-// false brings it back), or LOWVIS_ALIVE=0 in the environment (the clip of before, byte for byte).
+// false brings it back), while another body holds a prop this one holds (a handoff: none of it, fading over RAMP.body around), or LOWVIS_ALIVE=0 in the environment (the clip of before, byte for byte).
 import { add, clamp, mul, qRotate, qY, rad, smooth } from "./math.js";
 import { STAND_Y } from "./gait.js";
+import { idleShare, sharedHolds, stillCurve } from "./alive-shared.js";
 
 /** Every amplitude and period of the layer (radians, metres at scale 1, seconds). */
 const ALIVE = Object.freeze({
@@ -43,11 +44,11 @@ function rampFrom(off, ramp) {
 const moved = (a, b, s) => { const far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) > 1e-5 * s; return !a || !b || far(a.p, b.p) || Math.abs(a.yaw - b.yaw) > 1e-5 || a.feet.some((ft, i) => far(ft.a, b.feet[i].a)); };
 
 /** The layer's weights per frame for character c (null: none of it): all of it, up (the part standing, 0..1), and its curves' periods and phases. */
-function planOf(c, still, acts) {
+function planOf(c, still, acts, spec) {
 	if (still || globalThis.process?.env?.LOWVIS_ALIVE === "0") return null;
 	const body = c.body, F = body.length, s = c.s ?? 1;
 	// the body layer holds: the frame and its neighbours the same, on the floor, not lying, no foot keyed off the floor (a balance)
-	const off = body.map((B, f) => !!B.air || qRotate(B.q, [0, 1, 0])[1] < 0.6 || (f > 0 && moved(B, body[f - 1], s)) || (f < F - 1 && moved(B, body[f + 1], s)));
+	const shared = spec ? sharedHolds(spec, c.id, F) : [], off = body.map((B, f) => shared[f] || !!B.air || qRotate(B.q, [0, 1, 0])[1] < 0.6 || (f > 0 && moved(B, body[f - 1], s)) || (f < F - 1 && moved(B, body[f + 1], s)));
 	const busy = new Array(F).fill(false), lifted = new Array(F).fill(false);
 	for (const name of FIELDS) for (const k of c.keys?.[name] ?? []) {
 		const over = k.over ?? 0, fast = k.fast || k.shake || k.nod || (over > 0 && over < FAST);
@@ -58,11 +59,7 @@ function planOf(c, still, acts) {
 		for (let f = 0; f < F; f++) { const k = list.findLast(q => q.f <= f); if (k && !(k.to === "plant" && f >= k.f + (k.over ?? 0))) lifted[f] = true; }
 	}
 	const stand = body.map(B => B.feet.every(ft => ft.planted) && B.on == null && B.p[1] - Math.max(...B.feet.map(ft => ft.floor ?? 0)) > 0.85 * STAND_Y * s);
-	const keys = acts.filter(a => typeof a?.[2]?.still === "boolean").sort((a, b) => a[0] - b[0]), on = new Array(F);
-	for (let f = 0, n = 0, from = 1, to = 1, at = 0; f < F; f++) {
-		for (; n < keys.length && keys[n][0] <= f; n++) { from = keys[n][0] <= 0 ? +!keys[n][2].still : on[f - 1] ?? 1; to = +!keys[n][2].still; at = keys[n][0]; }
-		on[f] = from + (to - from) * smooth((f - at) / RAMP.still);
-	}
+	const on = stillCurve(F, acts, RAMP.still);
 	const calm = rampFrom(off.map((v, f) => v || lifted[f]), RAMP.body), quiet = rampFrom(busy, RAMP.fast), up = rampFrom(stand.map(v => !v), RAMP.body);
 	const all = calm.map((v, f) => v * quiet[f] * on[f]), rnd = seeded(c.id), j = () => 1 + ALIVE.jitter * (2 * rnd() - 1), ph = () => TAU * rnd();
 	const period = { breath: ALIVE.breath.period * j(), sway: ALIVE.sway.period * j(), hand: [0, 1].map(() => [ALIVE.hand.period * j(), ALIVE.hand.periodY * j()]), head: ALIVE.head.period * j() };
@@ -91,10 +88,15 @@ export function handFree(c, i, f, h, props) {
 	return freeShare(c.keys[i ? "R" : "L"] ?? [], f, k => !k.touch && !k.pair && (k.to === "rest" || Array.isArray(k.to)));
 }
 
+/** Marks each character of the clip with what its alive layer leaves to a player's own idling (alive-shared.js idleShare; engine.js, once the build is done). */
+export function markIdle(chars, def, spec) {
+	for (const c of chars) { const idle = idleShare(c, c.body.length, def.characters.find(d => d.id === c.id)?.still === true, spec[c.id] ?? [], RAMP.still); if (idle) c.out.idle = idle; }
+}
+
 /** Adds the alive layer of frame f to U, the upper layer of character c (engine.js, before the solve). ctx: { props,
  *  still: the scene's still flag of c, acts: c's actions as written }. */
 export function alive(c, f, U, ctx) {
-	if (c.alive === undefined) c.alive = planOf(c, ctx.still, ctx.acts ?? []);
+	if (c.alive === undefined) c.alive = planOf(c, ctx.still, ctx.acts ?? [], ctx.spec);
 	const P = c.alive, g = P?.all[f] ?? 0;
 	if (!(g > 0)) return;
 	const t = f / FPS, wave = (period, phase) => Math.sin(TAU * t / period + phase), s = P.s, B = c.body[f];

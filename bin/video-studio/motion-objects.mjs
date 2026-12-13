@@ -190,7 +190,7 @@ export function sceneObjectTracks(scene, records, totalFrames, skeleton) {
 /** Stitches per-shot optional Uint8Array channels (`contacts`, `handPoses`) for `characterId` over `totalFrames`. */
 export function sceneHandChannels(hits, characterId, totalFrames, skeleton, scale = 1) {
 	const grips = sceneGrasps(totalFrames, scale);
-	let contacts = null, handPoses = null;
+	let contacts = null, handPoses = null, idle = null; // idle: the share of its own idling a VRM player adds (take.idle, 100 where a shot has none)
 	const covered = new Uint8Array(totalFrames);
 	for (const { shotRow, data } of hits) {
 		const decoded = decodeRawTrack(data.tracks[characterId], skeleton);
@@ -202,14 +202,17 @@ export function sceneHandChannels(hits, characterId, totalFrames, skeleton, scal
 			const k = Math.min(decoded.frameCount - 1, f - startF);
 			if (decoded.contacts) contacts ??= new Uint8Array(totalFrames);
 			if (decoded.handPoses) handPoses ??= new Uint8Array(totalFrames);
+			if (decoded.idle) idle ??= new Uint8Array(totalFrames).fill(100);
 			if (contacts) contacts[f] = decoded.contacts?.[k] ?? 0;
 			if (handPoses) handPoses[f] = decoded.handPoses?.[k] ?? 0;
+			if (idle) idle[f] = decoded.idle?.[k] ?? 100;
 		}
 	}
 	holdGaps(covered, (to, from) => {
 		grips.copy(to, from);
 		if (contacts) contacts[to] = contacts[from];
 		if (handPoses) handPoses[to] = handPoses[from];
+		if (idle) idle[to] = idle[from];
 	});
-	return { ...grips.channels(), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
+	return { ...grips.channels(), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}), ...(idle ? { idle } : {}) };
 }

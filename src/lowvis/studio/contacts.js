@@ -146,7 +146,7 @@ export function auxOf(scene, spec, clip) {
 	if (!scene?.characters?.length || !spec || !clip?.characters?.length) return null;
 	try {
 		const one = scene.characters.find(c => c.id === clip.characters[0].id), body = (clip.characters[0].scale ?? 1) / (one?.scale ?? 1);
-		const world = { ...structuredClone(scene), characters: scene.characters.map(c => ({ ...structuredClone(c), travelResponse: clip.stats?.travelResponse === true, scale: (c.scale ?? 1) * body })) };
+		const world = { ...structuredClone(scene), characters: scene.characters.map(c => ({ ...structuredClone(c), scale: (c.scale ?? 1) * body })) };
 		const built = buildClip(structuredClone({ ...spec, demo: "contacts" }), world), again = built.clip;
 		if (again.frameCount !== clip.frameCount || again.characters.length !== clip.characters.length) return null;
 		const off = (a, b, f) => Math.hypot(...[0, 1, 2].map(k => a.pos[f * NJ * 3 + k] - b.pos[f * NJ * 3 + k]));

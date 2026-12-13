@@ -106,7 +106,7 @@ export function buildBody(c, acts, F, ctx) {
 	};
 	blur(B => B.p[1], (B, v) => { B.p[1] = v; });
 	blur(B => B.lean, (B, v) => { B.lean = v; });
-	if (c.travelResponse === true) travelResponse(out, acts);
+	travelResponse(out, acts, c.still === true); // travel-response.js: the chest anticipates a turn or a stop on foot
 	const world = ctx.carrier ? carriedFrames(out, ctx.carrier) : out; // carry.js: each frame to where its prop is
 	if (!flights.length) return world;
 	// the hips fly from where they are in the world to where they stand in it: a pose's shift counted (air.js shiftOf),

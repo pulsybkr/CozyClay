@@ -14,6 +14,8 @@ import { DEMO_IDS } from "../../src/lowvis/demos.js";
 // moves every held pose a little; this test pins the demos and scenes as they compiled before, so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before,
 // byte for byte). verify-alive-holds.mjs pins what the layer does.
 process.env.LOWVIS_ALIVE = "0";
+// The travel response (engine-simple/travel-response.js: the chest anticipates turns and stops on foot) comes later too: LOWVIS_TRAVEL=0, the clip of before.
+process.env.LOWVIS_TRAVEL = "0";
 
 const scene = (prop, character) => ({ frames: 96, characters: [{ id: "a", ...character }], props: [{ id: "box", ...prop }] });
 const TURNED = { size: [1, 0.5, 0.4], turn: 90 }, SQUARE = { size: [0.4, 0.5, 1] };

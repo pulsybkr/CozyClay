@@ -13,7 +13,7 @@ import { clipTrack } from "../../src/lowvis/studio/take.js";
 const body = (action, explicit = false, heading = 0) => {
 	const keys = [[0, "idle"], [16, ...action], [66, "idle"]];
 	if (explicit) keys.splice(1, 0, [0, "pose", { lean: 0 }]);
-	return buildBody({ id: "a", heading, at: [0, 0], travelResponse: true }, keys, 90, { props: {}, ground: () => 0 });
+	return buildBody({ id: "a", heading, at: [0, 0] }, keys, 90, { props: {}, ground: () => 0 });
 };
 for (const first of ["L", "R"]) {
 	const action = ["walk", { to: [0, 1.8], first }];
@@ -40,10 +40,16 @@ for (const sign of [-1, 1]) {
 const world = { frames: 90, characters: [{ id: "a", at: [0, 0], heading: 0 }], props: [] };
 const keys = { a: [[0, "idle"], [16, "turn", { heading: 90 }], [66, "idle"]] };
 const studio = compile(keys, world, "turn-test");
-assert.equal(studio.parsed.stats.travelResponse, true);
-const legacy = buildClip({ ...keys, demo: "turn-test" }, world).clip;
-assert.equal(world.characters[0].travelResponse, undefined);
+const withEnv = (value, fn) => { const was = process.env.LOWVIS_TRAVEL; process.env.LOWVIS_TRAVEL = value; try { return fn(); } finally { if (was === undefined) delete process.env.LOWVIS_TRAVEL; else process.env.LOWVIS_TRAVEL = was; } };
+const legacy = withEnv("0", () => buildClip({ ...keys, demo: "turn-test" }, world).clip);
+assert.equal(studio.parsed.stats.travelResponse, undefined);
 assert.notDeepEqual(studio.clip.characters[0].quat, legacy.characters[0].quat);
+assert.deepEqual(buildClip({ ...keys, demo: "turn-test" }, world).clip.characters[0].quat, studio.clip.characters[0].quat);
+// still: true on the scene's character, or on an action from the turn on, leaves the clip of before
+const stillWorld = { ...world, characters: [{ ...world.characters[0], still: true }] };
+assert.deepEqual(buildClip({ ...keys, demo: "turn-test" }, stillWorld).clip.characters[0].quat, withEnv("0", () => buildClip({ ...keys, demo: "turn-test" }, stillWorld).clip.characters[0].quat));
+const stillKeys = { a: [[0, "idle", { still: true }], [16, "turn", { heading: 90 }], [66, "idle"]] };
+assert.deepEqual(buildClip({ ...stillKeys, demo: "t" }, world).clip.characters[0].quat, withEnv("0", () => buildClip({ ...stillKeys, demo: "t" }, world).clip.characters[0].quat));
 
 // The two actors turn while carrying the box. Neither the handover nor
 // foot placement should change as the torso anticipates the turn.

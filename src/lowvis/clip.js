@@ -10,6 +10,8 @@
 //                                                    // optional holds (a character whose hands hold a prop or a line
 //                                                    // on some frame): per frame, 1 the left hand holds, 2 the right,
 //                                                    // 3 both, 0 neither (as the engine holds them: hand-hold.js);
+//                                                    // optional idle: per frame 0..100, the share of its own idling a player
+//                                                    // may add (the alive layer, alive.js, already breathes there: 0 where it does or still asks);
 //                                                    // turns: per hold of a prop { hand, from, prop, off: deg the
 //                                                    // palm lies off the held face where the wrist's range stops it }
 //                                                    // touches: per key that puts a point of a hand on a surface
@@ -69,7 +71,7 @@ const round = a => Array.from(a, v => Math.round(v * 1e5) / 1e5);
 export function serializeClip(clip) {
 	return JSON.stringify({
 		...clip,
-		characters: clip.characters.map(c => ({ id: c.id, ...((c.scale ?? 1) === 1 ? {} : { scale: c.scale }), ...(c.tint ? { tint: c.tint } : {}), pos: round(c.pos), quat: round(c.quat), ...(c.holds ? { holds: Array.from(c.holds) } : {}), ...(c.turns ? { turns: c.turns } : {}), ...(c.touches ? { touches: c.touches } : {}) })),
+		characters: clip.characters.map(c => ({ id: c.id, ...((c.scale ?? 1) === 1 ? {} : { scale: c.scale }), ...(c.tint ? { tint: c.tint } : {}), pos: round(c.pos), quat: round(c.quat), ...(c.holds ? { holds: Array.from(c.holds) } : {}), ...(c.idle ? { idle: Array.from(c.idle) } : {}), ...(c.turns ? { turns: c.turns } : {}), ...(c.touches ? { touches: c.touches } : {}) })),
 		props: clip.props.map(p => ({ id: p.id, size: p.size, ...(p.shape ? { shape: p.shape } : {}), pos: round(p.pos), quat: round(p.quat), ...(p.by ? { by: p.by } : {}), ...(p.shown ? { shown: Array.from(p.shown) } : {}), ...(p.level ? { level: round(p.level) } : {}) })),
 		...(clip.lines ? { lines: clip.lines.map(l => ({ id: l.id, length: l.length, thick: l.thick, segments: l.segments, points: round(l.points), by: l.by, ...(l.shown ? { shown: Array.from(l.shown) } : {}) })) } : {}),
 	});
@@ -94,6 +96,7 @@ export function validateClip(clip, { maxStretch = 0.005 } = {}) {
 		if (!c.pos.every(Number.isFinite) || !c.quat.every(Number.isFinite)) { errors.push(`${c.id}: non-finite value`); continue; }
 		if (c.scale !== undefined && !(Number.isFinite(c.scale) && c.scale > 0)) { errors.push(`${c.id}: scale ${c.scale}`); continue; }
 		if (c.holds !== undefined && (c.holds?.length !== F || !Array.from(c.holds).every(v => v === 0 || v === 1 || v === 2 || v === 3))) { errors.push(`${c.id}: holds wants ${F} entries of 0 to 3`); continue; }
+		if (c.idle !== undefined && (c.idle?.length !== F || !Array.from(c.idle).every(v => Number.isInteger(v) && v >= 0 && v <= 100))) { errors.push(`${c.id}: idle wants ${F} entries of 0 to 100`); continue; }
 		for (let i = 0; i < c.quat.length; i += 4) {
 			const n = Math.hypot(c.quat[i], c.quat[i + 1], c.quat[i + 2], c.quat[i + 3]);
 			if (Math.abs(n - 1) > 1e-3) { errors.push(`${c.id}: quaternion ${i / 4} has length ${n.toFixed(4)}`); break; }

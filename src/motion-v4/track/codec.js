@@ -85,8 +85,9 @@ export function encodeRawTrack(raw) {
 	const grasps = raw.grasps;
 	const handPoses = raw.handPoses && Array.from(raw.handPoses).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.handPoses)) : null;
 	const vis = raw.vis && Array.from(raw.vis).some(v => v === 0) ? toBase64(Uint8Array.from(raw.vis)) : null;
+	const idle = raw.idle && Array.from(raw.idle).some(v => v < 100) ? toBase64(Uint8Array.from(raw.idle)) : null;
 	return { schema: SCHEMA, rig: raw.rig, fps: FPS, frames: raw.frameCount, bones: raw.bones.slice(),
-		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}), ...(grasps ? { grasps } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
+		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}), ...(grasps ? { grasps } : {}), ...(idle ? { idle } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
 }
 
 /** EncodedRawTrack on skeleton sk -> RawTrack; throws RAW_TRACK_INVALID: <reason> when it does not fit sk. */
@@ -123,8 +124,10 @@ export function decodeRawTrack(encoded, sk) {
 	if (grasps !== undefined && !validGrasps(grasps, F)) invalid("invalid grasp geometry");
 	const handPoses = encoded.handPoses === undefined ? null : fromBase64(encoded.handPoses, "handPoses");
 	if (handPoses && (handPoses.length !== F || handPoses.some(v => v > 15))) invalid(`handPoses must be ${F} bytes of 0..15`);
+	const idle = encoded.idle === undefined ? null : fromBase64(encoded.idle, "idle");
+	if (idle && (idle.length !== F || idle.some(v => v > 100))) invalid(`idle must be ${F} bytes of 0..100`);
 	const vis = encoded.vis === undefined ? null : fromBase64(encoded.vis, "vis");
 	if (vis && (vis.length !== F || vis.some(v => v > 1))) invalid(`vis must be ${F} bytes of 0 or 1`);
 	return { schema: TAKE_SCHEMA, fps: FPS, frameCount: F, rig: sk.model, bones: sk.names.slice(), rot, hips, objects,
-		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }), ...(contacts ? { contacts } : {}), ...(grasps ? { grasps } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
+		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }), ...(contacts ? { contacts } : {}), ...(grasps ? { grasps } : {}), ...(idle ? { idle } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
 }

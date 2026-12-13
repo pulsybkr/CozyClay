@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { buildClip } from "../../src/lowvis/engine-simple/engine.js";
+import { clipTrack } from "../../src/lowvis/studio/take.js";
+import { decodeRawTrack, encodeRawTrack } from "../../src/motion-v4/track/codec.js";
 import assert from "node:assert/strict";
 import { createVrmActing } from "../../src/vrm-acting.js";
 import { applyFace, bindFace, blinkAt, faceWeights, readVrmFace } from "../../src/vrm-face.js";
@@ -63,4 +66,25 @@ applyFace(binding, weights);
 assert(eye.quaternion.equals(gaze));
 applyFace(binding, {});
 assert(eye.quaternion.equals(bind));
+
+// A take from a lowvis clip says how much idling is left to the player (take.idle, percent): its alive layer already breathes.
+{
+	const world = still2 => ({ frames: 120, characters: [{ id: "a", at: [0, 0], heading: 0, ...(still2 ? { still: true } : {}) }], props: [] });
+	const spec = { demo: "idle", a: [[0, "idle"], [80, "pose", { R: [-0.3, 0.5, 0.3], over: 4 }]] };
+	const take = still2 => clipTrack(buildClip(structuredClone(spec), world(still2)).clip, 0, { spec });
+	const alive = take(false), frozen = take(true), plain = (() => { process.env.LOWVIS_ALIVE = "0"; try { return take(false); } finally { delete process.env.LOWVIS_ALIVE; } })();
+	assert.equal(plain.idle, undefined, "a clip with no alive layer idles in full");
+	assert(alive.idle[60] < 10, "a held pose is idled by the alive layer already: " + alive.idle[60]);
+	assert(alive.idle[83] > alive.idle[60] + 20, "where the alive layer fades (a fast key) the player idles again");
+	assert(frozen.idle.every(v => v === 0), "a still character has no idling");
+	const head = (t, f) => createVrmActing(sk, { seed, clip: t })(f, f, still).quats[sk.index.Head];
+	const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+	assert(near(head(frozen, 60), still[sk.index.Head]), "no head drift on a still character");
+	assert(!near(head(plain, 60), still[sk.index.Head]) && !near(head({ ...alive, idle: undefined }, 60), still[sk.index.Head]), "old takes keep their drift");
+	assert(near(head(alive, 60), still[sk.index.Head]) || Math.abs(head(alive, 60)[3] - 1) < 2e-3, "no second drift on the alive layer");
+	const sad = createVrmActing(sk, { seed, clip: frozen, faces: keys("sad") })(60, 60, still).quats[sk.index.Spine2];
+	assert(!near(sad, still[sk.index.Spine2]), "expression leans stay");
+	const back = decodeRawTrack(encodeRawTrack(alive), skeletonFor("x-bot-tpose"));
+	assert.deepEqual(Array.from(back.idle), Array.from(alive.idle), "the marker survives save and load");
+}
 console.log("PASS VRM acting, contact preservation, gaze, speaking and pauses");

@@ -1,5 +1,7 @@
 // A small, stateless performance on top of the Studio body. The clock comes
-// from the frame being drawn, while contacts and authored turns use take time.
+// from the frame being drawn, while contacts and authored turns use take time. A take from the lowvis engine says per frame
+// (take.idle, percent) how much idling is left to this layer: its alive layer already breathes and drifts the head there, and
+// a still character does neither; the nods, the expression leans and the gaze stay. A take without it idles in full.
 import { apply, clamp, matFromQuat, mul, quatFromMat, rx, ry, rz, T } from "./motion3/compiler/math.js";
 import { shotAtFrame } from "./cuts.js";
 import { faceWeights } from "./vrm-face.js";
@@ -54,22 +56,22 @@ export function createVrmActing(sk, { clip, seed = "", faces, mouth, face, shots
 		const [x, y] = frame + Math.round(fps * 0.1) > cut ? [0, 0] : lead(clip, head, f, fps);
 		const gaze = [clamp(x * 1.4, -0.32, 0.32), clamp(y * 1.4, -0.28, 0.28)];
 		const weights = faceWeights(faces, frame, { seed, face, mouth, fps, pauses, gaze });
-		const free = 1 - Math.max(contact?.Left ?? 0, contact?.Right ?? 0);
+		const free = 1 - Math.max(contact?.Left ?? 0, contact?.Right ?? 0), idle = (clip?.idle?.[f] ?? 100) / 100;
 		if (!free || clip?.grasps?.frames?.[f]) return { quats, weights };
 
 		const mood = (...keys) => Math.max(...keys.map(k => weights[k] ?? 0));
 		const low = mood("sad", "crying", "shy", "gloom"), bright = mood("happy", "excited", "laughing");
 		const forward = mood("angry", "determined"), back = mood("surprised", "shocked");
 		const breath = wave(time, 3.8 + 0.09 * phase, phase);
-		const lean = 1.5 * low - bright + forward - 1.4 * back - 0.55 * breath;
+		const lean = 1.5 * low - bright + forward - 1.4 * back - 0.55 * breath * idle;
 		const line = lines.find(l => frame >= l.start - fps * 0.25 && frame < l.end + fps * 0.35);
 		let nod = 0;
 		if (line) {
 			const t = (frame - line.start) / fps, end = (frame - line.end) / fps;
 			nod = -0.9 * pulse(t + 0.04, 0.19) + 1.7 * pulse(t - 0.19, 0.19) + 0.95 * pulse(end, 0.3);
 		}
-		const pitch = 2.2 * low - 1.3 * back + nod + 0.32 * wave(time, 2.6, phase) + 0.27 * breath;
-		const yaw = 0.64 * wave(time, 4.7, phase) + 0.21 * wave(time, 1.9, phase);
+		const pitch = 2.2 * low - 1.3 * back + nod + idle * (0.32 * wave(time, 2.6, phase) + 0.27 * breath);
+		const yaw = idle * (0.64 * wave(time, 4.7, phase) + 0.21 * wave(time, 1.9, phase));
 		const roll = 1.8 * mood("skeptical", "thinking") - 0.9 * bright;
 		const pose = quats.slice();
 		move(sk, pose, sk.index.Spine2, rx(lean * free));

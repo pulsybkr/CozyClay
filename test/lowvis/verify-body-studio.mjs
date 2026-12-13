@@ -114,7 +114,7 @@ function recorder() {
 	const world = [1.5 + Math.cos(yaw) * h[0] + Math.sin(yaw) * h[2], h[1], -2 - Math.sin(yaw) * h[0] + Math.cos(yaw) * h[2]];
 	assert.ok(Math.hypot(world[0] - c.pos[0], world[1] - c.pos[1], world[2] - c.pos[2]) < 1e-5, "placement + turn x (scale x the take's hips) is the clip's Hips joint");
 	// an unsized character: the encoded track and the placed take have no scale field (the bytes of before)
-	const plain = encodeRawTrack(clipTrack(PLAIN_CLIP, 0));
+	const plain = encodeRawTrack({ ...clipTrack(PLAIN_CLIP, 0), idle: undefined }); // idle: what the alive layer leaves to a VRM player (verify-vrm-acting.mjs)
 	assert.deepEqual(Object.keys(plain), ["schema", "rig", "fps", "frames", "bones", "rot", "hips", "objects"]);
 	assert.equal("scale" in placedTake(decodeRawTrack(plain, sk), { position: [1, 0, 2], yaw: 10 }), false);
 	assert.throws(() => decodeRawTrack({ ...encoded, scale: 0 }, sk), /RAW_TRACK_INVALID: scale/);

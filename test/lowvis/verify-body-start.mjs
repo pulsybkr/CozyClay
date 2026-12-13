@@ -18,6 +18,8 @@ import assert from "node:assert/strict";
 // digests, "and it holds"), so it builds with the layer off (LOWVIS_ALIVE=0: the clip of before, byte for byte);
 // verify-alive-holds.mjs pins what the layer does.
 process.env.LOWVIS_ALIVE = "0";
+// The travel response (engine-simple/travel-response.js: the chest anticipates turns and stops on foot) comes later too: LOWVIS_TRAVEL=0, the clip of before.
+process.env.LOWVIS_TRAVEL = "0";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { NOTES, buildClip } from "../../src/lowvis/engine-simple/engine.js";

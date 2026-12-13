@@ -153,7 +153,7 @@ export function renderTakeEdit(take) {
 		return [id, next];
 	}));
 	const sampled = {};
-	for (const key of ["contacts", "handPoses"]) if (take[key]) sampled[key] = Uint8Array.from(at, ({ near }) => take[key][near]);
+	for (const key of ["contacts", "handPoses", "idle"]) if (take[key]) sampled[key] = Uint8Array.from(at, ({ near }) => take[key][near]);
 	if (take.grasps) sampled.grasps = { ...take.grasps, ...(take.grasps.body ? { body: at.map(({ near }) => take.grasps.body[near]) } : {}), frames: at.map(({ near }) => take.grasps.frames[near]) };
 	if (take.grasps?.manual) sampled.grasps.manual = at.map(({ near }) => take.grasps.manual[near]);
 	if (Array.isArray(take.grasps?.bend)) sampled.grasps.bend = at.map(({ near }) => take.grasps.bend[near]);
