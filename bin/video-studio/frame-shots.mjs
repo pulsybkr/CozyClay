@@ -63,8 +63,11 @@ function sceneShot(scene, shot, row, asked, dry, planShot = shot, avoid) {
 	const view = settings.view && normalizeViewKey(settings.view) !== normalizeViewKey(planView) ? ` The plan says view "${planView}": ${dry ? "set it in the plan too (video_plan)" : `updated in timeline.json to "${settings.view}"`} so the checks measure the face for it.` : "";
 	if (r.blocked) return { status: "blocked", text: `A ${isWallLike(r.blocked) ? "wall" : "piece of furniture"} ("${r.blocked.name || r.blocked.id}") stands between the camera and ${r.character.id}'s head on most of the shot: nothing written.${tried ? ` Views tried, size and move kept: ${tried.map((t) => `${t.view}${t.height !== undefined ? ` at ${t.height} m` : ""} (${t.obstacle})`).join("; ")}. Move the object or the character that hides the head.` : r.other ? ` The other side is clear: view "${r.other}".` : " Move the camera (height, offset), the object or the character."}`, ...(tried ? { tried } : {}) };
 	const notes = [], check = r.keptAfter ?? r.after;
+	const detail = r.composition === "hands" || r.composition === "object";
 	if (changed) notes.push(`The ${changed.from.view} view was blocked (${changed.because}): framed from the ${changed.to.view} view${changed.to.height !== undefined ? ` at ${changed.to.height} m` : ""} instead, the size and the move kept.`);
-	if (check.head < 1) notes.push(`The head still leaves the picture on ${pct(1 - check.head)} of the shot: it travels ${r2(r.travel)} m, more than a still ${r.size} keeps; widen the size in the plan, shorten the travel, or plan a move that goes with it.`);
+	if (detail) {
+		if (check.all < 1) notes.push(`The ${r.composition} leave the safe area on ${pct(1 - check.all)} of the shot.`);
+	} else if (check.head < 1) notes.push(`The head still leaves the picture on ${pct(1 - check.head)} of the shot: it travels ${r2(r.travel)} m, more than a still ${r.size} keeps; widen the size in the plan, shorten the travel, or plan a move that goes with it.`);
 	else if (r.entryExit && r.after.head < 1) notes.push(`Entry/exit allowed by the action (${r.entryExit.enters && r.entryExit.leaves ? "entrance and exit" : r.entryExit.enters ? "entrance" : "exit"}): the head stays in the picture on 100 % of the interior of the shot (${pct(r.after.head)} overall).`);
 	else if (check.all < 1) notes.push(`The hands or the action's object leave the picture on ${pct(1 - check.all)} of the shot (the head stays in).`);
 	if (view) notes.push(view.trim());
@@ -75,7 +78,9 @@ function sceneShot(scene, shot, row, asked, dry, planShot = shot, avoid) {
 		status: "framed", character: r.character.id, row: { cameraKeys: r.keys, camera: { ...(row.camera ?? {}), mode: "keys" }, subjectIds: [r.character.id] }, planPatch,
 		told: { subject: r.character.id, size: r.size, view: r.view, move: shot.move ?? "static", camera: cameraOf(r.keys, r.ref, scene.stage), ...(changed ? { changed } : {}), ...(r.widened > 1.01 ? { lensWidened: r2(r.widened) } : {}),
 			...(planPatch ? { timelineUpdated: planPatch } : {}),
-			headInPicture: { before: pct(r.before.head), after: pct(r.after.head) }, allInPicture: { before: pct(r.before.all), after: pct(r.after.all) },
+			...(r.composition ? { composition: r.composition } : {}),
+			...(r.contact ? { contactInPicture: pct(check.all), contactFrames: r.contact } : {}),
+			headInPicture: { before: pct(r.previousHead ?? r.before.head), after: pct(r.visibleHead ?? r.after.head) }, allInPicture: { before: pct(r.before.all), after: pct(r.after.all) },
 			headTravel: r2(r.travel), ...(before ? { moved: change(before, r.keys[0].framing) } : {}), ...(row.camera?.mode && row.camera.mode !== "keys" ? { replaced: `${row.camera.mode} camera` } : {}), ...(notes.length ? { notes } : {}) },
 	};
 }
@@ -131,8 +136,19 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 		if (!shot || !at) { report.push({ id, status: "skipped", why: shot ? "not synced into the project (video_sync_scene)" : "not in timeline.json" }); continue; }
 		const planShot = (state.episode?.shots ?? []).find((s) => s.id === id) ?? shot;
 		const out = isFocusShot(shot) ? focusShot(at.scene, shot, at.row, settings, state.timeline.aspect || "9:16", ids.length === 1) : sceneShot(at.scene, shot, at.row, settings, dry, planShot, neighbourKinds(state, id));
-		if (out.row && !dry) Object.assign(at.row, out.row);
-		if (out.planPatch && !dry) { Object.assign(shot, out.planPatch); timelineChanged = true; }
+		if (out.row && !dry) {
+			Object.assign(at.row, out.row);
+			if (shot.direction?.camera && Object.keys(settings).length) {
+				shot.direction.camera.locked = true;
+				shot.direction.camera.reason = "Cadrage manuel";
+				timelineChanged = true;
+			}
+		}
+		if (out.planPatch && !dry) {
+			Object.assign(shot, out.planPatch);
+			if (shot.direction?.camera) for (const seg of state.timeline.segments ?? []) if (seg.shot === id) Object.assign(seg, out.planPatch);
+			timelineChanged = true;
+		}
 		report.push({ id, status: out.status, ...(out.why ? { why: out.why } : {}), ...(out.text ? { text: out.text } : {}), ...(out.tried ? { tried: out.tried } : {}), ...(out.told ?? {}) });
 	}
 	const framed = report.filter((r) => r.status === "framed").map((r) => r.id), written = framed.length > 0 && !dry;

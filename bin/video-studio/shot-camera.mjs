@@ -8,6 +8,7 @@
 // centred: what the planned camera already shows is kept where it is. Settings (size and view in the plan's words, a
 // height, a sideways offset) replace the plan's for this camera. A wall or a piece of furniture on the line from the
 // camera to the head is told (blocked, with the other side when it is clear), not posed. Pure: nothing is read or written.
+import { composeShot } from "./shot-composition.mjs";
 import { add, apply, scale, T } from "../../src/motion3/compiler/math.js";
 import { FRAMING_PIVOT_Y, shotAspectRatio } from "../../src/shot.js";
 import { computeShotFraming, lookAngles, normalizeSizeKey, normalizeViewKey } from "./framing.mjs";
@@ -131,9 +132,12 @@ function seen(cam, ctx, samples = ctx.samples) {
 		const h = onPicture(c, s.head, ctx.aspect), marks = s.marks.map((p) => onPicture(c, p, ctx.aspect));
 		const ok = inside(h);
 		flags.push(!ok);
-		if (ok) { head++; if (marks.every(inside)) all++; }
-		grow(hb, h, HEAD_RADIUS * num(ctx.character.scale, 1)); marks.forEach((p) => grow(mb, p));
+		if (ok) { head++; if (marks.every(p => inside(p) && p.y >= -1 + 2 * ctx.subtitle)) all++; }
+		grow(hb, h, HEAD_RADIUS * num(ctx.character.scale, 1)); marks.forEach((p) => grow(mb, p, ctx.directed ? 0.06 : 0));
 	}
+	// In normalized picture coordinates the reserved caption strip occupies
+	// twice its share of the frame. Grow only the lower edge for fitting.
+	for (const box of [hb, mb]) box.min.y -= 2 * ctx.subtitle;
 	const n = samples.length;
 	return { head: head / n, all: all / n, flags, hb: Number.isFinite(hb.min.x) ? hb : null, mb: Number.isFinite(mb.min.x) ? mb : null };
 }
@@ -189,8 +193,8 @@ export function crosses(row, at, from, to) {
 function blockerOf(keys, ctx) {
 	const cam = playing(ctx, keys), rows = [...(ctx.scene.objects ?? []).filter(isWallLike), ...furnitureOf(ctx.scene)], hits = new Map();
 	for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-		const s = ctx.samples[Math.round(t * (ctx.samples.length - 1))], c = cam(s.frame);
-		const row = c?.pos && rows.find((r) => crosses(r, objectAt(r, s.frame, ctx.cast), [c.pos.x, c.pos.y, c.pos.z], s.head));
+		const pool = ctx.contact ?? ctx.samples, s = pool[Math.round(t * (pool.length - 1))], c = cam(s.frame);
+		const row = c?.pos && rows.find((r) => !ctx.targets?.includes(r) && crosses(r, objectAt(r, s.frame, ctx.cast), [c.pos.x, c.pos.y, c.pos.z], s.head));
 		if (row) hits.set(row, (hits.get(row) ?? 0) + 1);
 	}
 	const [row, count] = [...hits].sort((a, b) => b[1] - a[1])[0] ?? [];
@@ -209,31 +213,44 @@ export function frameShotCamera(scene, { shot, row, settings = {}, quick = false
 	const size = settings.size ?? shot.size, sizeKey = normalizeSizeKey(size);
 	let view = settings.view ?? shot.view ?? "front";
 	const start = Math.round(num(row.startFrame)), end = Math.max(start, Math.round(num(row.endFrame, start)));
-	const cast = shotCast(scene, end), body = bodyOf(character), hands = HANDS.has(sizeKey);
-	const ctx = { scene, row, character, body, cast, hands, aspect: shotAspectRatio(scene.stage?.shotAspect) };
+	const directed = shot.direction?.camera && !shot.direction.camera.locked && !Object.keys(settings).length;
+	const subtitle = directed ? shot.direction.camera.subtitle ?? 0 : 0;
+	const cast = shotCast(scene, end), body = bodyOf(character), hands = HANDS.has(sizeKey) || (directed && shot.direction.focus === "hands");
+	const ctx = { scene, row, character, body, cast, hands, directed, subtitle, aspect: shotAspectRatio(scene.stage?.shotAspect) };
 	const count = Math.min(SAMPLES, end - start + 1);
 	ctx.samples = [...new Set(Array.from({ length: count }, (_, i) => Math.round(start + ((end - start) * i) / Math.max(1, count - 1))))].map((frame) => ({ frame, ...marksAt(ctx, frame) }));
 	// the action's object is kept too, when the character comes within REACH_M of it (one far off is the staging's fault, not the camera's)
-	for (const object of (hands && actionObjects(scene, shot, character, start, end)?.rows) || []) {
+	const objects = ((hands || (directed && shot.direction.focus === "object")) && actionObjects(scene, shot, character, start, end)?.rows) || [];
+	const actual = directed && ctx.samples.map(s => ({ ...s, marks: [] }));
+	const composition = composeShot(ctx, shot, settings, marksAt, objects, objectMark);
+	if (composition?.detail) { ctx.targets = objects; ctx.contact = composition.contact; }
+	for (const object of composition ? [] : objects) {
 		const at = ctx.samples.map((s) => objectMark(object, s.frame, cast));
 		if (ctx.samples.some((s, i) => Math.hypot(at[i][0] - s.head[0], at[i][2] - s.head[2]) < REACH_M)) ctx.samples.forEach((s, i) => s.marks.push(at[i]));
 	}
-	const { enters, leaves, kept } = keepRange(ctx.samples, shot.action);
+	const { enters, leaves, kept } = keepRange(composition?.contact ?? ctx.samples, shot.action);
 	ctx.fitSamples = kept;
 	// where the subject is during the shot: the middle of what is kept, the head's mean height, the way the body faces
 	const points = kept.flatMap((s) => [s.head, ...s.marks]), mid = (k) => (Math.min(...points.map((p) => p[k])) + Math.max(...points.map((p) => p[k]))) / 2;
 	const meanHead = kept.reduce((sum, s) => sum + s.head[1], 0) / kept.length;
 	const facing = Math.atan2(...["sin", "cos"].map((fn) => kept.reduce((sum, s) => sum + Math[fn](s.facing), 0))) / DEG;
-	const target = { x: mid(0), y: FRAMING_PIVOT_Y * num(character.scale, 1) + (body ? meanHead - standingHead(body) : 0), z: mid(2) }, ref = [target.x, meanHead, target.z];
+	const target = { x: mid(0), y: FRAMING_PIVOT_Y * num(character.scale, 1) + (body ? meanHead - standingHead(body) : 0), z: mid(2) }, ref = composition?.ref ?? [target.x, meanHead, target.z];
 	// a view the plan leaves sideless ("profile", "three-quarter") keeps the side the shot's camera already films from (the axis stays)
 	const was = cameraTrack(scene, row, cast), from = was(start)?.pos, rel = from && Math.atan2(from.x - target.x, from.z - target.z) / DEG - facing;
 	if (!settings.view && from && normalizeViewKey(`${view} left`) !== normalizeViewKey(`${view} right`) && !sided(String(view ?? ""))) view = `${view} ${Math.sin(rel * DEG) < 0 ? "left" : "right"}`;
 	const build = (v) => settle(keysOf(computeShotFraming({ size, view: v, move: shot.move, target, aspect: scene.stage?.shotAspect, facingDeg: facing, obstacles: wallBoxes(scene), frames: end - start + 1, seed: shot.id }), start, end), settings, ref);
-	const fitted = fit(build(view), ctx), blocked = blockerOf(fitted.keys, ctx);
-	if (blocked) return { blocked, other: quick ? null : (OTHER_SIDE[normalizeViewKey(view)] ?? []).find((v) => !blockerOf(fit(build(v), ctx).keys, ctx)) ?? null, character, size: sizeKey, view: normalizeViewKey(view), ref };
+	let fitted, blocked, best;
+	for (const option of composition?.variants ?? [null]) {
+		fitted = fit(composition ? keysOf(composition.candidate(option), start, end) : build(view), ctx);
+		blocked = blockerOf(fitted.keys, ctx);
+		if (!blocked && (!best || fitted.m.all > best.m.all)) best = fitted;
+		if (best?.m.all === 1) break;
+	}
+	if (best) fitted = best;
+	else return { blocked, other: quick ? null : (OTHER_SIDE[normalizeViewKey(view)] ?? []).find((v) => !blockerOf(fit(build(v), ctx).keys, ctx)) ?? null, character, size: sizeKey, view: normalizeViewKey(view), ref };
 	const travel = Math.max(...ctx.samples.map((s) => Math.hypot(s.head[0] - ctx.samples[0].head[0], s.head[2] - ctx.samples[0].head[2])));
-	const afterAll = enters || leaves ? seen(playing(ctx, fitted.keys), ctx, ctx.samples) : fitted.m;
+	const afterAll = enters || leaves || ctx.contact ? seen(playing(ctx, fitted.keys), ctx, ctx.samples) : fitted.m;
 	const badOut = enters || leaves ? unexpectedOut(afterAll.flags, shot.action).length : ctx.samples.length - Math.round(afterAll.head * ctx.samples.length);
-	const effective = enters || leaves ? { head: 1 - badOut / ctx.samples.length, all: fitted.m.all } : fitted.m;
-	return { keys: fitted.keys, character, size: sizeKey, view: normalizeViewKey(view), widened: fitted.widened, before: seen(was, ctx, kept), after: afterAll, keptAfter: effective, entryExit: enters || leaves ? { enters, leaves } : null, travel, ref, facing };
+	const effective = ctx.contact ? fitted.m : enters || leaves ? { head: 1 - badOut / ctx.samples.length, all: fitted.m.all } : fitted.m;
+	return { ...(composition ? { composition: composition.focus, contact: ctx.contact?.map(s => s.frame), visibleHead: seen(playing(ctx, fitted.keys), ctx, actual).head, previousHead: seen(was, ctx, actual).head } : {}), keys: fitted.keys, character, size: sizeKey, view: normalizeViewKey(view), widened: fitted.widened, before: seen(was, ctx, kept), after: afterAll, keptAfter: effective, entryExit: enters || leaves ? { enters, leaves } : null, travel, ref, facing };
 }

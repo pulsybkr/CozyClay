@@ -5,6 +5,7 @@ import { createProjectDocument, readProjectDocument } from "../../src/project.js
 import { createCharacterEntry, createScene, createSceneStage, NEW_CHARACTER_MODEL, SCENES_VERSION } from "../../src/scenes.js";
 import { FRAMING_PIVOT_Y } from "../../src/shot.js";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { frameShotCamera } from "./shot-camera.mjs";
 import { computeShotFraming } from "./framing.mjs";
 import { focusCameraKeys, wallBoxes } from "./focus.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
@@ -72,6 +73,11 @@ function syncShotsForScene(scene, setShots, { aspect, resetCameras, notes = [] }
 			const report = {};
 			cameraKeys = focusCameraKeys(scene, shot, { startFrame, endFrame, aspect, report });
 			notes.push(...(report.notes ?? []).map((n) => `${shot.id}: ${n}`));
+		}
+		if (!cameraKeys && isCharacterShot(shot) && shot.direction?.camera && !shot.direction.camera.locked) {
+			const auto = frameShotCamera(scene, { shot, row: { id: shot.id, startFrame, endFrame }, quick: true });
+			cameraKeys = auto.keys;
+			if (auto.blocked) notes.push(`${shot.id} · check the view past ${auto.blocked.name || auto.blocked.id} after staging`);
 		}
 		if (!cameraKeys) {
 			const { target, groupSpan, facingDeg } = sceneTarget(scene, shot.subject);

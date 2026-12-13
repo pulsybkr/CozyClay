@@ -61,6 +61,7 @@ function hiddenBy(view, turnLimit) {
 /** Why a shot's face is not measured ("" when it is): not a character shot, a wide shot, a back the plan or the action asks for. */
 function notMeasured(shot) {
 	if (!isCharacterShot(shot)) return "plan de coupe";
+	if (shot.direction?.camera && !shot.direction.camera.locked && ["hands", "object"].includes(shot.direction.focus)) return "détail demandé";
 	if (WIDE.has(normalizeSizeKey(shot.size))) return "plan large";
 	if (BACK_VIEWS.has(normalizeViewKey(shot.view))) return "dos demandé par le plan";
 	if (AWAY.test(String(shot.action ?? ""))) return "dos demandé par l'action";
