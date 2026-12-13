@@ -20,7 +20,8 @@ import { MIDDLE_BIND } from "./lowvis/studio/take.js";
 import { sampleAt } from "./sample-at.js";
 import { controlBones } from "./motion3/playback.js";
 import { skeletonFor } from "./motion3/rigs/index.js";
-import { applyFace, bindFace, faceWeights } from "./vrm-face.js";
+import { createVrmActing } from "./vrm-acting.js";
+import { applyFace, bindFace } from "./vrm-face.js";
 import { drawingFrame } from "./motion/playback-frame-store.js";
 import { bindSprings, poseSprings } from "./vrm-springs.js";
 import { createSpringClock } from "./spring-clock.js";
@@ -73,7 +74,8 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 		holder.add(figure);
 		parent.add(holder);
 		shown.add(holder);
-		const names = skeletonFor(BODY).names, update = holder.updateMatrixWorld;
+		const body = skeletonFor(BODY), names = body.names, update = holder.updateMatrixWorld;
+		const act = createVrmActing(body, { clip, seed, faces, mouth, face: source?.userData?.vrmFace, shots });
 		const midIdx = { Left: names.indexOf("LeftHandMiddle1"), Right: names.indexOf("RightHandMiddle1") };
 		const pPos = new THREE.Vector3(), pQuat = new THREE.Quaternion(), pScale = new THREE.Vector3();
 		const heldFromBones = quats => {
@@ -90,8 +92,10 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 			const at = bones[hips]?.position, hp = at ? [at.x * CM, at.y * CM, at.z * CM] : [0, 1, 0];
 			const mf = clip ? sampleAt({ frameCount: clip.frames ?? clip.frameCount, motion: clip }, null, frame).motionFrame : frame;
 			const ikWeights = clip?.contacts ? contactWeights(clip.contacts, mf) : null;
-			const handCurls = handCurlsAt(clip?.handPoses ?? null, mf, clip?.handPoses ? null : heldFromBones(quats));
-			return { quats, hp, opts: { grasps: clip?.grasps, graspFrame: Math.round(mf), ...(ikWeights ? { ikWeights } : {}), handCurls } };
+			const held = clip?.handPoses ? null : heldFromBones(quats);
+			const handCurls = handCurlsAt(clip?.handPoses ?? null, mf, held);
+			const acting = act(frame, mf, quats, ikWeights ?? (clip?.contacts ? null : held));
+			return { ...acting, hp, opts: { grasps: clip?.grasps, graspFrame: Math.round(mf), ...(ikWeights ? { ikWeights } : {}), handCurls } };
 		};
 		const unregHands = registerFigureHands(seed, frame => {
 			const { quats, hp, opts } = readPose(frame);
@@ -107,9 +111,9 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 			const shown = clip?.vis ? characterTakeShown(clip, mf) : rig.visible !== false;
 			holder.visible = shown;
 			if (!shown) return update.call(this, force);
-			const { quats, hp, opts } = readPose(frame);
+			const { quats, hp, opts, weights } = readPose(frame);
 			carryPoseOnto(figure, skin.model, BODY, quats, hp, opts);
-			applyFace(face, faceWeights(faces, frame, { seed, face: source?.userData?.vrmFace, mouth }));
+			applyFace(face, weights);
 			const done = update.call(this, force);
 			// the chains turn once the body's world matrices are fresh
 			poseSprings(springs, frame, shotAtFrame(shots ?? [], frame)?.startFrame ?? null);
