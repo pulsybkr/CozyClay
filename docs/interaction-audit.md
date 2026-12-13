@@ -37,3 +37,21 @@ Chaque valeur se lit `maximum@image` avec une première image numérotée 0.
 2. Examiner la phase partagée dans `figure-hand-frames.js`. L’attachement exige un porteur unique et la prise à deux mains moyenne les translations. Ajouter un cas de bras trop courts avant de décider si une contrainte commune est nécessaire.
 3. Stabiliser les appuis pendant la flexion et lisser les transitions d’approche et de retrait. Préserver les contacts lors du lissage. Réserver les micro-mouvements aux articulations libres.
 4. Comparer les gros plans rendus avant et après correction. Vérifier le pouce, l’espace dans l’anse, le bord de tasse au niveau des lèvres et la repose sur la table. Ces contrôles visuels restent à faire.
+
+## Première correction sur le VRM
+
+Les nouvelles pistes Lowvis conservent les formes des objets relativement au poignet de référence dans le champ facultatif `grasps`. Les prises explicites de la main via `pose.hand` gardent leur pose. Après les corrections de bras et de jambes, chaque doigt teste neuf courbures entre la pose demandée et la main ouverte. Le rendu conserve la plus fermée sans intersection ou celle qui réduit le plus la pénétration. Aucun calcul ne dépend de l’ordre de lecture des images.
+
+Sur les mêmes squelettes et scènes, les maxima après correction sont les suivants, en mm. Les valeurs négatives indiquent un espace. La bouteille utilise le volume cylindrique de Studio, la tasse les parties de la scène source. La colonne « base » mesure les capsules réduites au premier point de chaque doigt, qui reste fixe quand les doigts se plient.
+
+| Scène | Lina | Agent Reyes | Base Lina | Base Agent Reyes |
+| --- | ---: | ---: | ---: | ---: |
+| Tasse | 0,0 | −0,1 | −19,1 | −21,1 |
+| Bouteille | −0,1 | 0,1 | −4,3 | −2,8 |
+| Téléphone | 10,9 | 10,2 | 0,9 | 0,9 |
+| Carton | 16,8 | 19,7 | 16,5 | 19,5 |
+| Échange | 32,8 | 29,4 | 32,8 | 29,4 |
+
+Sur le carton et l’échange, corriger la position du poignet en priorité. Sur le téléphone, tester des flexions indépendantes par phalange et l’opposition du pouce. Inspecter le relâchement et les changements de courbure en gros plan. Le calcul actuel échantillonne des courbures discrètes.
+
+Les anciennes pistes sans géométrie continuent à utiliser les poses prédéfinies. Réinstaller le mouvement depuis sa scène source pour recalculer la géométrie, y compris après un changement de dimensions ou de trajectoire de l’objet. Le remplacement du VRM seul réévalue automatiquement les courbures sur la nouvelle piste. Le test autonome `node test/lowvis/verify-adaptive-grasp.mjs` fonctionne sans casting local.

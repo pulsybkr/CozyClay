@@ -40,7 +40,7 @@ export function parseHandPose(value) {
  * inside `spec?.[charId]` (`[f, "pose", { hand: { L?, R? } | "open"|"fist"|"point"|"relaxed" }]`).
  * Returns `null` when every frame is default relaxed on both hands (0 bytes stored).
  */
-export function extractHandPoses(clip, index, spec = null) {
+export function extractHandPoses(clip, index, spec = null, automatic = null) {
 	const c = clip?.characters?.[index], F = clip?.frameCount ?? 0;
 	if (!c || F <= 0) return null;
 	const out = new Uint8Array(F);
@@ -87,6 +87,7 @@ export function extractHandPoses(clip, index, spec = null) {
 			if (released[side].has(f)) override = -1;
 			if (holding !== wasHolding && !(holding && explicitAt >= lastGrab)) override = -1;
 			if (explicit[side].has(f)) { override = explicit[side].get(f); explicitAt = f; }
+			if (automatic && holding && override < 0) automatic[f] |= bit;
 			const code = override >= 0 ? override : (holding ? POSE_CODE.fist : POSE_CODE.relaxed);
 			out[f] |= code << shift;
 		}

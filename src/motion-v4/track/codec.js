@@ -7,6 +7,7 @@
 // trackShown) when the take shows or hides the object, or { vis } alone for an object it only shows or hides.
 // lvl (Float32, one per frame, 0..4: trackLevel) is how lit it is: with pos/quat, with vis, or { lvl } alone.
 // Browser-safe: no Buffer and no node:* import, so the editor bundle can load it.
+import { validGrasps } from "../../figure-grasp.js";
 const SCHEMA = "cozyclay.raw-track.v1";
 const TAKE_SCHEMA = "cozyclay.take.v3";
 const SPEC_SCHEMA = "cozyclay.motion-spec.v1";
@@ -81,10 +82,11 @@ export function encodeRawTrack(raw) {
 		objects[id] = { ...(track.pos ? { pos: encodeFloats(track.pos), quat: encodeFloats(track.quat) } : {}), ...(track.vis ? { vis: toBase64(Uint8Array.from(track.vis)) } : {}), ...(track.lvl ? { lvl: encodeFloats(track.lvl) } : {}), ...(hand ? { hand } : {}), ...(holders ? { holders, holder } : {}) };
 	}
 	const contacts = raw.contacts && Array.from(raw.contacts).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.contacts)) : null;
+	const grasps = raw.grasps;
 	const handPoses = raw.handPoses && Array.from(raw.handPoses).some(v => v !== 0) ? toBase64(Uint8Array.from(raw.handPoses)) : null;
 	const vis = raw.vis && Array.from(raw.vis).some(v => v === 0) ? toBase64(Uint8Array.from(raw.vis)) : null;
 	return { schema: SCHEMA, rig: raw.rig, fps: FPS, frames: raw.frameCount, bones: raw.bones.slice(),
-		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
+		rot: encodeFloats(raw.rot), hips: encodeFloats(raw.hips), objects, ...((raw.scale ?? 1) === 1 ? {} : { scale: raw.scale }), ...(contacts ? { contacts } : {}), ...(grasps ? { grasps } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
 }
 
 /** EncodedRawTrack on skeleton sk -> RawTrack; throws RAW_TRACK_INVALID: <reason> when it does not fit sk. */
@@ -117,10 +119,12 @@ export function decodeRawTrack(encoded, sk) {
 	}
 	const contacts = encoded.contacts === undefined ? null : fromBase64(encoded.contacts, "contacts");
 	if (contacts && (contacts.length !== F || contacts.some(v => v > 3))) invalid(`contacts must be ${F} bytes of 0..3`);
+	const grasps = encoded.grasps;
+	if (grasps !== undefined && !validGrasps(grasps, F)) invalid("invalid grasp geometry");
 	const handPoses = encoded.handPoses === undefined ? null : fromBase64(encoded.handPoses, "handPoses");
 	if (handPoses && (handPoses.length !== F || handPoses.some(v => v > 15))) invalid(`handPoses must be ${F} bytes of 0..15`);
 	const vis = encoded.vis === undefined ? null : fromBase64(encoded.vis, "vis");
 	if (vis && (vis.length !== F || vis.some(v => v > 1))) invalid(`vis must be ${F} bytes of 0 or 1`);
 	return { schema: TAKE_SCHEMA, fps: FPS, frameCount: F, rig: sk.model, bones: sk.names.slice(), rot, hips, objects,
-		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
+		placement: { position: [0, 0, 0], yaw: 0 }, spec: { schema: SPEC_SCHEMA, fps: FPS, frames: F }, ...((encoded.scale ?? 1) === 1 ? {} : { scale: encoded.scale }), ...(contacts ? { contacts } : {}), ...(grasps ? { grasps } : {}), ...(handPoses ? { handPoses } : {}), ...(vis ? { vis } : {}) };
 }

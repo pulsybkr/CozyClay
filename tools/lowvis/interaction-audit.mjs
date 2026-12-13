@@ -58,13 +58,13 @@ function palms(t, model, f) {
 	});
 	const from = skeletonFor(t.rig), sk = skeletonFor(model);
 	const { carry, src, out } = carryState(from, sk, qs, Array.from(t.hips.slice(f * 3, f * 3 + 3)), {
-		ikWeights: contactWeights(t.contacts, f), handCurls: handCurlsAt(t.handPoses, f),
+		grasps: t.grasps, graspFrame: f, ikWeights: contactWeights(t.contacts, f), handCurls: handCurlsAt(t.handPoses, f),
 	});
 	return { hands: canonicalPalmFrames(from, sk, carry.rest, src, out), sk, out, src, from };
 }
 
 // These fixtures have unrotated local parts. Motion3 expects a bottom pivot.
-function depth(item, pose, sk, state, side) {
+function depth(item, pose, sk, state, side, baseOnly = false) {
 	const R = matFromQuat(pose.quat);
 	let worst = -Infinity;
 	for (const part of item.parts ?? [{ at: [0, 0, 0], size: item.size }]) {
@@ -73,9 +73,10 @@ function depth(item, pose, sk, state, side) {
 		const entry = { pos, R, half, renderer: item.id === "bottle" ? "cylinder" : "box" };
 		for (const finger of ["Thumb", "Index", "Middle", "Ring", "Pinky"]) {
 			for (const n of [2, 3]) {
+				if (baseOnly && n !== 2) continue;
 				const j = sk.index[side + "Hand" + finger + n];
 				if (j === undefined) continue;
-				worst = Math.max(worst, capsuleDepth(entry, state.P[sk.parent[j]], state.P[j], 0.009 * rigScale(sk, "hand")));
+				worst = Math.max(worst, capsuleDepth(entry, state.P[sk.parent[j]], state.P[baseOnly ? sk.parent[j] : j], 0.009 * rigScale(sk, "hand")));
 			}
 		}
 	}
@@ -83,7 +84,7 @@ function depth(item, pose, sk, state, side) {
 }
 
 function measure({ clip, spec, prop, item }, cast) {
-	const tracks = clip.characters.map((_, i) => clipTrack(clip, i, { spec }));
+	const tracks = clip.characters.map((_, i) => clipTrack(clip, i, { spec, scene: { props: [item] }, existing: { props: { bottle: { cylinder: true } } } }));
 	const { hand, holder } = extractPropHoldTrack(clip, prop, 0);
 	const peaks = {}, ankles = new Map();
 	function peak(key, value, f) {
@@ -123,6 +124,7 @@ function measure({ clip, spec, prop, item }, cast) {
 				peak("baseDepth", depth(item, { pos, quat }, from, src, side), f);
 				const d = depth(item, object, sk, out, side);
 				peak("depth", d, f);
+				peak("knuckle", depth(item, object, sk, out, side, true), f);
 				if (f >= 35 && f <= 48) peak("midDepth", d, f);
 				peak("raw", dist(skelPos, figPos), f);
 				const residual = dist(applyRigidDelta(delta, skelPos, quat).pos, figPos);

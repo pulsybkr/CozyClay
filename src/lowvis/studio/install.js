@@ -277,7 +277,7 @@ export async function installClip(clip, run, { label = "lowvis", remove = null, 
 			if (!kept && !await run("object.attach", { objectId: id, characterId, bone, local })) return stop();
 			attached.push({ id, characterId, bone, joint, drift, ...(kept ? { kept: true } : {}) });
 		}
-		const raw = clipTrack(clip, index, { spec: spec ?? source?.spec ?? null });
+		const raw = clipTrack(clip, index, { scene: source?.scene, existing, spec: spec ?? source?.spec ?? null });
 		raw.objects = Object.fromEntries(Object.entries(tracks).filter(([id]) => owners[id] === index)); // this character's take draws the props it handles
 		// the take keeps what this install puts on its bones, the clip's own place (attachedBefore of motion-kept.mjs reads it),
 		// and the id the writer gave this character (as: scene.js tells the character back under it)

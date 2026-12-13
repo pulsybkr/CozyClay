@@ -221,7 +221,7 @@ export function studioScene(describe, { turn = false, tops = false, body = false
 		// a tilted object a take moves is offered upright about its centre (the take gives its turn on every frame); the base
 		// the install compares the prop's with is that upright box's, so a motion that leaves it in place does not move it
 		const centre = tilted ? qRotate(quatOf(row), [0, h / 2, 0]).map((v, k) => v + finite([row.x, row.y, row.z][k])) : [finite(row.x), finite(row.y) + h / 2, finite(row.z)];
-		ids.props[id] = { id: row.id, ...(tilted ? { x: centre[0], y: centre[1] - h / 2, z: centre[2] } : { x: finite(row.x), y: finite(row.y), z: finite(row.z) }), rot: finite(row.rot), ...group };
+		ids.props[id] = { id: row.id, ...(row.renderer === "cylinder" ? { cylinder: true } : {}), ...(tilted ? { x: centre[0], y: centre[1] - h / 2, z: centre[2] } : { x: finite(row.x), y: finite(row.y), z: finite(row.z) }), rot: finite(row.rot), ...group };
 		if (ours) studioIds[id] = row.id;
 		if (tilted) leaning.push(id);
 		if (row.glow || row.light || row.effect) lit.push(id);

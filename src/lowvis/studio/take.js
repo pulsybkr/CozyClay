@@ -4,6 +4,7 @@
 // the track is exact: each of the 17 bones takes the clip joint's world rotation, every other bone (Spine1, the
 // shoulders, fingers, toes) keeps its bind rotation, and the 17 joints then stand where the clip has them.
 // Browser-safe and node-safe: no three.js, no node:* import.
+import { graspTrack } from "../../figure-grasp.js";
 import xBot from "../../motion3/rigs/x-bot-tpose.json" with { type: "json" };
 import { INDEX, JOINT_COUNT, qConj, qMul } from "../rig17.js";
 import { extractHandContacts } from "../../figure-arm-ik.js";
@@ -38,7 +39,7 @@ export const MIDDLE_BIND = Object.fromEntries(["Left", "Right"].map(side => [sid
  * A character with a scale (clip.js) gives a track with that scale (codec.js): the unit skeleton's motion, its hips
  * divided by the scale, which the Studio plays on the character at that scale.
  */
-export function clipTrack(clip, index, { spec = null } = {}) {
+export function clipTrack(clip, index, { spec = null, scene = null, existing = null } = {}) {
 	const character = clip.characters[index], F = clip.frameCount, B = BONES.length, s = character.scale ?? 1;
 	const rot = new Float32Array(F * B * 4), hips = new Float32Array(F * 3), world = new Array(B);
 	for (let f = 0; f < F; f++) {
@@ -55,6 +56,8 @@ export function clipTrack(clip, index, { spec = null } = {}) {
 		}
 		for (let k = 0; k < 3; k++) hips[f * 3 + k] = character.pos[f * JOINT_COUNT * 3 + k] / s; // joint 0 is the Hips
 	}
-	const contacts = extractHandContacts(clip, index, spec), handPoses = extractHandPoses(clip, index, spec);
-	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
+	const automatic = new Uint8Array(F);
+	const contacts = extractHandContacts(clip, index, spec), handPoses = extractHandPoses(clip, index, spec, automatic);
+	const grasps = graspTrack(clip, index, scene, automatic, existing);
+	return { schema: "cozyclay.take.v3", fps: clip.fps ?? 24, frameCount: F, rig: TRACK_RIG, bones: NAMES.slice(), rot, hips, objects: {}, ...(s === 1 ? {} : { scale: s }), ...(grasps ? { grasps } : {}), ...(contacts ? { contacts } : {}), ...(handPoses ? { handPoses } : {}) };
 }

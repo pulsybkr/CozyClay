@@ -108,6 +108,8 @@ export function VroidSkin({ rig, skin, clip = null, faces = null, mouth = null, 
 			holder.visible = shown;
 			if (!shown) return update.call(this, force);
 			const { quats, hp, opts } = readPose(frame);
+			opts.grasps = clip?.grasps;
+			opts.graspFrame = Math.round(mf);
 			carryPoseOnto(figure, skin.model, BODY, quats, hp, opts);
 			applyFace(face, faceWeights(faces, frame, { seed, face: source?.userData?.vrmFace, mouth }));
 			const done = update.call(this, force);

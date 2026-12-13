@@ -14,6 +14,7 @@ import { fk } from "./motion3/compiler/skeleton.js";
 import { mul, T, quatFromMat } from "./motion3/compiler/math.js";
 import { retargetPose } from "./motion3/rigs/retarget.js";
 import { importedRigData, isImportedModel } from "./character-rig.js";
+import { fitGrasp } from "./figure-grasp.js";
 import { applyArmIk, contactWeights } from "./figure-arm-ik.js";
 import { applyLegIk } from "./figure-leg-ik.js";
 import { canonicalPalmFrames } from "./figure-hand-frames.js";
@@ -47,6 +48,9 @@ export function carryState(from, to, quats, hips, opts = null) {
 	let out = opts?.legIk === false ? dst : applyLegIk(from, to, src, dst, opts);
 	if (opts?.ikWeights) out = applyArmIk(from, to, src, out, opts.ikWeights);
 	if (opts?.handCurls) out = applyHandPoses(to, out, opts.handCurls);
+	if (opts?.handCurls && opts.grasps?.frames[opts.graspFrame]) {
+		out = fitGrasp(to, out, opts, from, src, canonicalPalmFrames(from, to, carry.rest, src, out));
+	}
 	return { carry, src, out };
 }
 function carryAcross(from, to, quats, hips, opts = null) { return carryState(from, to, quats, hips, opts).out; }
@@ -113,7 +117,7 @@ export function playTakeFrame(rig, take, frame) {
 	const hips = [h[f * 3], h[f * 3 + 1], h[f * 3 + 2]];
 	const ikWeights = !own && take.contacts ? contactWeights(take.contacts, f) : null;
 	const handCurls = !own && take.handPoses ? handCurlsAt(take.handPoses, f) : null;
-	const opts = ikWeights || handCurls ? { ikWeights, handCurls } : null;
+	const opts = ikWeights || handCurls ? { ikWeights, handCurls, grasps: take.grasps, graspFrame: f } : null;
 	writeImported(rig, hit, own ? fk(sk, quats, hips) : carryAcross(from, sk, quats, hips, opts));
 }
 
