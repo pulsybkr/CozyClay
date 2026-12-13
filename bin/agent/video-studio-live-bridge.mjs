@@ -107,7 +107,7 @@ export async function saveEpisodeFromLiveStudio({
 	rootDir,
 	liveHub,
 	workspaceHandle,
-	mustMatch = false,
+	mustMatch = false, onSnapshot,
 } = {}) {
 	if (!liveHub?.command || !workspaceHandle) return { ok: true, saved: false, reason: "no_live_studio" };
 	const { episode, paths } = readEpisode(slug, { rootDir });
@@ -120,6 +120,7 @@ export async function saveEpisodeFromLiveStudio({
 	if (!exported?.ok || typeof exported.text !== "string") {
 		throw new Error("Live Studio export_project_text returned no project data.");
 	}
+	onSnapshot?.(exported.text);
 	const parsed = readProjectDocument(exported.text);
 	if (!parsed.ok) throw new Error(`Exported Studio project is invalid (${parsed.reason || "unknown"}).`);
 	// The Studio may hold another project than this episode: its episode mark says so; an unmarked export is written only

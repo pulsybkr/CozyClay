@@ -1,3 +1,4 @@
+import { correctFromStudio } from "./video-studio-correction.mjs";
 // Studio WebUI Agent tools for the full CozyClay 3D Video Studio workflow (videoId -> voice -> plan -> 3D sets -> animate -> SFX -> MP4).
 import { existsSync, readFileSync } from "node:fs";
 import { createEpisode, readEpisode, writeEpisode } from "../video-studio/episode.mjs";
@@ -30,19 +31,15 @@ import { AFTERS_HELP } from "../video-studio/set-afters.mjs";
 
 // Each handler runs in the Studio agent's journal scope (video-journal.mjs): the phases of a render or a master it starts are the Studio's.
 const fn = (name, description, properties, required, handler) => ({
-	type: "function",
-	name,
-	description,
+	type: "function", name, description,
 	parameters: { type: "object", properties, ...(required?.length ? { required } : { required: [] }), additionalProperties: false },
 	handler: journalScoped(handler),
 });
 
 export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspaceHandle = null, admission = null, studioIdentity = null } = {}) {
 	const live = { liveHub, workspaceHandle, admission, studioIdentity };
-	const syncFromStudio = async (slug, mock) => {
-		if (mock || !liveHub?.command || !workspaceHandle) return null;
-		return saveEpisodeFromLiveStudio({ slug, rootDir, ...live });
-	};
+	const syncFromStudio = async (slug, mock) => mock || !liveHub?.command || !workspaceHandle
+		? null : saveEpisodeFromLiveStudio({ slug, rootDir, ...live });
 	// A tool that edits the episode file and then reopens it in the Studio first takes what the Studio holds (motion takes,
 	// sculpts, cameras made live): otherwise that reopening would replace the live work with the older file (keepStudioWork).
 	const keepLiveWork = (slug, replace = null) => (liveHub?.command && workspaceHandle ? keepStudioWork({ slug, rootDir, ...live, replace }) : null);
@@ -202,11 +199,13 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		fn(
 			"video_stills",
 			"Render per-shot PNG keyframes (episodes/<slug>/out/stills/<shotId>.png) via headless CozyClay 3D Toon with hash caching.",
-			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, visualReview: { type: "boolean", description: "Instead of cached stills, inspect several frames per take locally and write an HTML contact sheet and JSON alerts. Requires built Studio and FFmpeg." }, scale: { type: "number" }, force: { type: "boolean" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" }, line: { type: "string", enum: ["color", "classic"], description: "Line style: color (default) or classic (black ink, two light steps); else episode.line" } },
+			{ slug: { type: "string" }, shots: { type: "array", items: { type: "string" } }, autoFix: { type: "boolean", description: "Run visual review and save verified camera improvements with a project backup, then reopen the updated project. Cinematic plans only." }, visualReview: { type: "boolean", description: "Instead of cached stills, inspect several frames per take locally and write an HTML contact sheet and JSON alerts. Requires built Studio and FFmpeg." }, scale: { type: "number" }, force: { type: "boolean" }, mock: { type: "boolean" }, occlusion: { type: "boolean", description: "Opt-in contact occlusion (toonVideo look, default false)" }, line: { type: "string", enum: ["color", "classic"], description: "Line style: color (default) or classic (black ink, two light steps); else episode.line" } },
 			["slug"],
-			async ({ slug, shots, visualReview, scale, force, mock, occlusion, line }) => {
+			async ({ slug, shots, autoFix, visualReview, scale, force, mock, occlusion, line }) => {
+				const options = { slug, rootDir, shots, autoFix, visualReview, scale: scale ?? 0.5, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null };
+				if (autoFix === true && !mock && liveHub?.command && workspaceHandle) return correctFromStudio(options, live);
 				await syncFromStudio(slug, mock === true);
-				return renderEpisodeStills({ slug, visualReview, rootDir, shots: shots ?? null, scale: scale ?? 0.5, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null });
+				return renderEpisodeStills(options);
 			},
 		),
 

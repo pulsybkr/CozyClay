@@ -182,6 +182,7 @@ export function videoStudioTools({ tool, text }) {
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					shots: z.array(z.string()).optional().describe("Optional subset of shot IDs to render"),
+					autoFix: z.boolean().optional().describe("Run visual review, re-render up to three camera alternatives per flagged shot and save improvements to the episode project with backup. Cinematic plans only."),
 					visualReview: z.boolean().optional().describe("Instead of cached stills, inspect multiple frames per take locally and write HTML and JSON reports. Requires Studio and FFmpeg."),
 					scale: z.number().min(0.25).max(1).optional().describe("Resolution scale vs full aspect (default 0.5)"),
 					sample: z.number().min(0).max(1).optional().describe("Normalized frame position inside each shot (default 0.35)"),
@@ -192,13 +193,13 @@ export function videoStudioTools({ tool, text }) {
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, shots, visualReview, scale, sample, force, mock, occlusion, line, studioUrl, rootDir }, extra) => {
+			async ({ slug, shots, autoFix, visualReview, scale, sample, force, mock, occlusion, line, studioUrl, rootDir }, extra) => {
 				const token = extra?._meta?.progressToken;
 				const onProgress = token !== undefined && typeof extra?.sendNotification === "function"
 					? ({ progress, total, message }) => { void Promise.resolve(extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress, total, message } })).catch(() => {}); }
 					: null;
 				try {
-					const res = await renderEpisodeStills({ slug, visualReview, rootDir, shots: shots ?? null, scale: scale ?? 0.5, sample: sample ?? 0.35, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null, studioUrl: studioUrl ?? null, signal: extra?.signal ?? null, onProgress });
+					const res = await renderEpisodeStills({ slug, autoFix, visualReview, rootDir, shots: shots ?? null, scale: scale ?? 0.5, sample: sample ?? 0.35, force: force === true, mock: mock === true, occlusion: occlusion ?? null, line: line ?? null, studioUrl: studioUrl ?? null, signal: extra?.signal ?? null, onProgress });
 					return text(JSON.stringify(res, null, 2));
 				} catch (error) { return errResult("video_stills", error); }
 			},

@@ -207,7 +207,7 @@ function blockerOf(keys, ctx) {
  * character, size, view, widened (how much wider the lens is), before and after (seen), travel (metres the head goes), ref, facing (degrees) } or,
  * when a wall or a piece of furniture hides the head, { blocked: the row, other: a view of the other side that is clear (not worked out when quick) }.
  */
-export function frameShotCamera(scene, { shot, row, settings = {}, quick = false }) {
+export function frameShotCamera(scene, { shot, row, settings = {}, quick = false, variant = null }) {
 	const character = subjectOf(scene, shot, row);
 	if (!character) return { why: "no visible character named by the shot's subject" };
 	const size = settings.size ?? shot.size, sizeKey = normalizeSizeKey(size);
@@ -240,7 +240,8 @@ export function frameShotCamera(scene, { shot, row, settings = {}, quick = false
 	if (!settings.view && from && normalizeViewKey(`${view} left`) !== normalizeViewKey(`${view} right`) && !sided(String(view ?? ""))) view = `${view} ${Math.sin(rel * DEG) < 0 ? "left" : "right"}`;
 	const build = (v) => settle(keysOf(computeShotFraming({ size, view: v, move: shot.move, target, aspect: scene.stage?.shotAspect, facingDeg: facing, obstacles: wallBoxes(scene), frames: end - start + 1, seed: shot.id }), start, end), settings, ref);
 	let fitted, blocked, best;
-	for (const option of composition?.variants ?? [null]) {
+	if (variant !== null && !composition?.variants[variant]) return { why: "no alternate composition" };
+	for (const option of variant === null ? composition?.variants ?? [null] : [composition.variants[variant]]) {
 		fitted = fit(composition ? keysOf(composition.candidate(option), start, end) : build(view), ctx);
 		blocked = blockerOf(fitted.keys, ctx);
 		if (!blocked && (!best || fitted.m.all > best.m.all)) best = fitted;

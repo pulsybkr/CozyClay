@@ -13,11 +13,12 @@ function thumbnail({ png, label, frame, local }, id) {
 		<span>${esc(label)} <b>${esc(local)}</b></span></button>`;
 }
 
-function panel({ id, subject, goal, focus, frames = [], issues = [] }) {
+function panel({ id, subject, goal, focus, frames = [], issues = [], correction }) {
 	const flags = issues.map(i => `<li><code>${esc(i.code)}</code> ${esc(i.message)}</li>`).join("");
 	return `<article class="${flags ? "alert" : "normal"}">
 		<header><h2>${esc(id)} ${esc(subject)}</h2><small>${esc(focusNames.get(focus) ?? focus)}</small></header>
 		${goal ? `<p>${esc(goal)}</p>` : ""}
+		${correction ? `<p>${correction.accepted ? "Recadrage retenu" : "Cadre initial conservé"} · ${count(correction.attempts.length, "essai")}</p>` : ""}
 		${flags ? `<ul>${flags}</ul>` : ""}
 		<div class="strip">${frames.map(f => thumbnail(f, id)).join("") || "Aucune capture disponible."}</div>
 	</article>`;

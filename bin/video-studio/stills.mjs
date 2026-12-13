@@ -95,7 +95,7 @@ function renderMockStill({ outPath, width, height, shot }) {
 export async function renderEpisodeStills({
 	slug,
 	rootDir,
-	shots = null, visualReview = false,
+	shots = null, visualReview = false, autoFix = false, beforeCorrection,
 	scale = 0.5,
 	sample = STILL_SAMPLE,
 	force = false,
@@ -111,7 +111,7 @@ export async function renderEpisodeStills({
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
 	const useOcclusion = resolveOcclusion(occlusion, episode), useLine = resolveLine(line, episode, env);
-	if (visualReview) return reviewEpisode({ slug, rootDir, shots, studioUrl, signal, onProgress, mock, line: useLine, occlusion: useOcclusion, openStudio });
+	if (visualReview || autoFix === true) return reviewEpisode({ slug, beforeCorrection, autoFix: autoFix === true, rootDir, shots, studioUrl, signal, onProgress, mock, line: useLine, occlusion: useOcclusion, openStudio });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
 	if (!existsSync(paths.projectFile)) syncEpisodeScene({ slug, rootDir });

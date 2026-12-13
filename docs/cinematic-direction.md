@@ -66,3 +66,17 @@ La revue utilise le Studio local compilé ou le serveur de développement et FFm
 Ouvrir `out/visual-selection.html` ou, pour une revue complète sans filtre, `out/visual-review.html`. Le fichier JSON du même nom contient les mesures et la liste complète des alertes. Chaque exécution remplace la revue précédente du même type.
 
 Les différences de pixels signalent une image uniforme, une action presque immobile ou une coupe presque invisible si les deux images de raccord figurent dans les captures. Les mouvements de caméra contribuent aux différences. Les contrôles de cadrage utilisent aussi les positions projetées du squelette, l’orientation du visage et une approximation du volume de la tête. Une main visible peut rester masquée par un objet. Quand la main active est inconnue, un seul poignet visible suffit. Les captures précèdent l’habillage final et le contrôle de sous-titres utilise la marge prévue. Vérifier les alertes dans la planche avant de corriger la prise.
+
+## Recadrage automatique
+
+Sur un épisode planifié avec `cinematic: true`, appeler `video_stills` avec `autoFix: true`. La revue seule reste disponible avec `visualReview: true`. Pour limiter la correction à deux prises, utiliser par exemple
+
+```sh
+node bin/video-studio/cli.mjs stills mon-episode --auto-fix --shots S7,S8
+```
+
+Sans `--shots`, la boucle examine toutes les prises du plan. En ligne de commande, sauvegarder la version en cours avant de lancer la boucle puis rouvrir le projet corrigé. Dans le Studio, l’outil de l’agent sauvegarde le projet de l’épisode et le rouvre après correction.
+
+Les cadrages de visage, de duo et de mains peuvent recevoir jusqu’à trois essais. Les caméras verrouillées dans le plan et les modes de caméra autres que les clés sont conservés. Les images sont reprises aux mêmes instants. Le premier essai présentant un changement visible et moins d’alertes sans nouvelle alerte est retenu. La boucle refuse également de créer une coupe presque invisible lorsque les deux images de raccord figurent dans la sélection. Elle conserve le cadrage initial si aucun essai ne convient.
+
+Le champ `corrected` contient les identifiants modifiés. Le champ `backup` donne le chemin de la copie du projet avant modification dans `out/`. Il vaut `null` lorsqu’aucun changement n’est retenu. Pour revenir en arrière, restaurer cette copie à la place du fichier `project.cclayproject` de l’épisode. Le rapport JSON détaille les essais par plan sous `correction`. Seules les données de caméra du projet sont modifiées. Les vidéos déjà exportées restent inchangées.
