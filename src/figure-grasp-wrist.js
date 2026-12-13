@@ -1,3 +1,4 @@
+import { segPoints } from "./motion3/qa/geometry.js";
 // Keep the prop transform fixed. Solve each contacting arm against that same
 // transform, including on shared frames where no single actor drives the prop.
 import { add, apply, axisRot, cross, dot, len, mul, T, norm, scale, sub } from "./motion3/compiler/math.js";
@@ -7,13 +8,14 @@ import { applyArmIk, palmLocalOffset } from "./figure-arm-ik.js";
 
 const names = ["Thumb", "Index", "Middle", "Ring", "Pinky"];
 
-function samples(sk, pose, side) {
+function samples(sk, pose, side, dense = false) {
 	const points = [];
 	for (const finger of names) {
 		const prefix = side + "Hand" + finger;
 		const [a, b, c] = [1, 2, 3].map(n => pose.P[sk.index[prefix + n]]);
 		if (!a || !b || !c) continue;
-		points.push(a, scale(add(a, b), 0.5), b, scale(add(b, c), 0.5), c);
+		if (dense) points.push(...segPoints(a, b), ...segPoints(b, c));
+		else points.push(a, scale(add(a, b), 0.5), b, scale(add(b, c), 0.5), c);
 	}
 	return points;
 }
@@ -96,4 +98,37 @@ export function fitWrists(sk, pose, frames, f, sample, rest = false) {
 		out = applyArmIk(sk, sk, target, rotated, { [side]: 1 });
 	}
 	return out;
+}
+
+// The temporal filter can leave a small gap or intersection on a moving
+// surface. During a pass both actors use the very same world-space surface.
+// Only move the wrists, keeping the object's driver and authored path intact.
+export function settleContacts(sk, anchor, pose, entries, radius) {
+	const weights = {}, target = { P: pose.P.slice(), R: pose.R };
+	for (const [i, side] of ["Left", "Right"].entries()) {
+		const j = sk.index[side + "Hand"];
+		if (j === undefined || !entries[i].length) continue;
+		const points = samples(sk, pose, side, true);
+		let shift = [0, 0, 0];
+		for (let pass = 0; pass < 3; pass++) {
+			let depth = -Infinity, axis;
+			for (const p of points) {
+				const q = add(p, shift);
+				for (const e of entries[i]) {
+					const d = radius - signedDistance(e, q);
+					if (d <= depth) continue;
+					depth = d;
+					axis = normalAt(e, q);
+				}
+			}
+			if (!axis || Math.abs(depth) < 0.00015) break;
+			shift = add(shift, scale(axis, depth));
+			if (len(shift) > 0.018) { shift = scale(norm(shift), 0.018); break; }
+		}
+		if (!len(shift)) continue;
+		const move = sub(add(pose.P[j], shift), anchor.P[j]);
+		target.P[j] = add(anchor.P[j], len(move) > 0.06 ? scale(norm(move), 0.06) : move);
+		weights[side] = 1;
+	}
+	return applyArmIk(sk, sk, target, pose, weights);
 }

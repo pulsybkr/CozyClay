@@ -7,7 +7,7 @@ import { rigScale } from "./motion3/compiler/skeleton.js";
 import { capsuleDepth } from "./motion3/shapes.js";
 import { extractPropHoldHands, extractPropHoldTrack, holdEdgeWeight, heldObjectDelta } from "./figure-hand-frames.js";
 import { palmLocalOffset } from "./figure-arm-ik.js";
-import { fitWrists, wristOffsets } from "./figure-grasp-wrist.js";
+import { fitWrists, wristOffsets, settleContacts } from "./figure-grasp-wrist.js";
 import { applyHandPoses, HAND_CURL } from "./figure-hands.js";
 
 const sides = ["Left", "Right"];
@@ -25,7 +25,7 @@ export function graspTrack(clip, index, scene, automatic, existing) {
 		if (!bits) continue;
 		const { hand, holder } = extractPropHoldTrack(clip, prop, index);
 		const parts = scene?.props?.find(p => p.id === prop.id)?.parts;
-		const sip = drinkCues(c, prop, parts, bits);
+		const sip = drinkCues(c, prop, parts, bits.map((b, f) => b & hand?.[f] & automatic[f]));
 		const kind = existing?.props?.[prop.id]?.cylinder ? "cylinder" : prop.shape;
 		const shape = shapes.push((parts?.length ? parts.slice(0, 16) : [{ size: prop.size, at: [0, 0, 0] }]).map(p => ({
 			half: scale(p.size, inv / 2), offset: scale(p.at, inv), q: xyz(p.turn),
@@ -56,7 +56,7 @@ export function validGrasps(g, count) {
 		parts.every(p => pose(p) && vec(p.half) && p.half.every(x => x > 0) && ["sphere", "box", "cylinder"].includes(p.renderer))) &&
 		Array.isArray(g.frames) && g.frames.length === count && g.frames.every(row => row === null || (Array.isArray(row) &&
 			row.every(p => pose(p) && Number.isInteger(p.shape) && g.shapes[p.shape] && [1, 2, 3].includes(p.mask) &&
-				(!p.sip || (vec(p.sip.rim) && Number.isFinite(p.sip.weight) && p.sip.weight >= 0 && p.sip.weight <= 1)) &&
+				(p.sip === undefined || ([undefined, "drink", "call", "bite"].includes(p.sip?.kind) && vec(p.sip?.rim) && Number.isFinite(p.sip.weight) && p.sip.weight >= 0 && p.sip.weight <= 1)) &&
 				[0, 1, 2, 3].includes(p.bits) && Number.isFinite(p.weight) && p.weight >= 0 && p.weight <= 1)));
 }
 
@@ -155,7 +155,9 @@ export function fitGrasp(sk, state, opts, from, src, palms) {
 		return fitCurls(sk, adjusted, handCurls, entriesAt(grasps, grasps.frames[f], from, src, palms), radius);
 	}
 	const curls = smoothCurls(sk, grasps, f, sample, radius, handCurls);
-	return applyHandPoses(sk, adjusted, curls);
+	const pose = applyHandPoses(sk, adjusted, curls);
+	const row = grasps.frames[f];
+	return row ? settleContacts(sk, state, pose, entriesAt(grasps, row, from, src, palms), radius) : pose;
 }
 
 // Each chain is independent. Sample all five at once, keeping the tightest
