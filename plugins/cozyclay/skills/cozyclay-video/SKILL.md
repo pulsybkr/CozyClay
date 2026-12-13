@@ -148,6 +148,7 @@ All of it is optional, deterministic and sized from the frame (1080p, 2k and 4k 
 ### 5. Save & Storyboard Review Gate (`video_save_project` → `video_stills` → `video_storyboard`)
 - Call `video_save_project { slug }` to save the live multi-scene Studio project to `episodes/<slug>/project.cclayproject` (also auto-saved by `video_stills`, `video_motion_grid`, and `video_render_clips`).
 - Render per-shot 3D keyframes (`out/stills/<shotId>.png`, hash-cached) and compose `out/storyboard.jpg`.
+- Cinematic plan (`cinematic: true`): right after the first stills, `video_stills { slug, autoFix: true }`. It includes the visual review (no `visualReview` call before it), reframes the flagged `face` / `hands` / `pair` shots with a project backup, and lists in `skipped` the shots it leaves with their reason. Frame by hand with `video_frame_shot` only those: a manual framing locks its camera, and `autoFix` answers at once when every selected camera is locked.
 - Inspect `storyboard.jpg` across all cuts: check framing, headroom on `CU`/`ECU`, prop collisions, lighting contrast, and caption timing before rendering clips.
 *(Offline/MCP fallback when no live Studio is connected: use `video_dress_set`, `video_shot_scene`, `video_animate_shot`, and `video_motion_grid`.)*
 
