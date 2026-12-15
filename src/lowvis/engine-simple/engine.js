@@ -217,7 +217,7 @@ import { carriedBuild } from "./carry.js"; import { keepSteps } from "./line-mem
 import { arcSized, buildBodySized, solveSized } from "./size.js"; import { balanceSolve } from "./balance.js"; // the balance assist (LOWVIS_BALANCE_ASSIST=1)
 import { PAD, grab, offBox, toOwn, toWorld } from "./prop-frame.js";
 import { bodyCarriers, buildUpper, expandRepeats, partBoxes, resolveParts, shiftOf, lowerOf } from "./spec-layers.js";
-import { NOTES } from "./notes.js"; import { resolveFloor } from "./floor-place.js";
+import { NOTES } from "./notes.js"; import { lookId } from "./action-shapes.js"; import { resolveFloor } from "./floor-place.js";
 import { aimOf, elbowsOf, ownPoint, ownReach } from "./own-body.js";
 import { carriersOf, moveRiders, propKey, ridesOf } from "./ride.js";
 import { afterFirstPass, afterSecondPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
@@ -393,7 +393,7 @@ function buildOnce(written, def, carrier) {
 		const k = active(c.keys.look, f);
 		U.look = c.cur.look = level;
 		if (k) {
-			k.from ??= c.last.look ?? level;
+			k.from ??= c.last.look ?? level; if (typeof k.to === "string" && k.to !== "fwd") k.to = lookId(k.to, byId, props, c.id, k.f); // action-shapes.js: a name that names nothing is told, not NaN
 			let t = level;
 			if (k.to !== "fwd") {
 				const o = byId[k.to], pr = props[k.to];

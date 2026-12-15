@@ -31,3 +31,10 @@ for (const spec of [
 	{ char_2: [[0, "hold", { hand: "R", over: 0, prop: "phone" }], [10, "place", { at: [1.5, 0.55, 0.8], over: 16, prop: "phone" }]] },
 ]) assert.ok(run(spec).clip, "valid form compiles");
 console.log("ok valid forms still compile");
+
+// A look that names nothing used to turn the head's angles to NaN ("non-finite value", ep pi-savant S2): it now resolves the
+// one id it names but for case, accents and spaces, and otherwise is told with the ids it may have meant.
+const finite = clip => clip.characters.every(c => c.pos.every(Number.isFinite) && c.quat.every(Number.isFinite));
+for (const look of ["Porte service", "porte-service", "nightstand", "char_2", "fwd"]) assert.ok(finite(run({ Emilie: [[0, "pose", { look, over: 6 }]] }).clip), `look ${look} stays finite`);
+fails({ Emilie: [[4, "pose", { look: "telephone portable", over: 6 }]] }, "Emilie pose at frame 4", `look "telephone portable" names no character, prop or line`, "characters: Emilie, char_2");
+console.log("ok a look's name is resolved or told, never NaN");

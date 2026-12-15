@@ -1,5 +1,7 @@
 // The shape of an upper-layer action's fields, checked before the layers read them (spec-layers.js buildUpper): a field of
 // the wrong form is named with the form to write, instead of a TypeError from deep in the solve.
+import { LINES } from "./line-point.js";
+
 const FORMS = ["prop", "on", "meet", "chest", "world", "joint"];
 const TARGET = `"rest", [x, y, z] (body frame), {prop: id}, {on: id, at?}, {world: [x, y, z]}, {joint: name}, {meet: id} or {chest: id}`;
 const point = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
@@ -23,6 +25,17 @@ function checkTarget(at, field, t, props) {
 	if (!form) return bad(`has none of ${FORMS.join(", ")}${typeof t.to === "string" ? `; "to" is not a key (write ${props[t.to] ? `{prop: ${show(t.to)}}` : "the form that names the place"})` : ""}`);
 	if (form === "prop" && !props[t.prop]) bad(`names ${show(t.prop)}, no such prop (${near(props, t.prop)})`);
 	if (form === "world" && !point(t.world)) bad("has a world that is not [x, y, z]");
+}
+
+const plain = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+/** The id a look key's name stands for (engine.js, the head): a character, a prop or a line of the scene, or the one id
+ *  it names but for case, accents and spaces ("ordinateur portable" → ordinateur_portable); throws, with the ids it may
+ *  have meant, when it names none (a name that names nothing used to turn the head's angles to NaN). */
+export function lookId(name, chars, props, who, f) {
+	if (chars[name] || props[name] || props[LINES]?.get(name)) return name;
+	const ids = [...Object.keys(chars), ...Object.keys(props), ...(props[LINES]?.keys() ?? [])], same = ids.filter(id => plain(id) === plain(name));
+	if (same.length === 1) return same[0];
+	throw new Error(`engine-simple: ${who} pose at frame ${f}: look ${show(name)} names no character, prop or line; look wants an id, [x, y, z] or "fwd" (characters: ${Object.keys(chars).join(", ") || "none"}; ${near(props, name)})`);
 }
 
 /** Checks the action [verb, o] of character id at frame f against the scene's props (those drawn; lines are handled apart). */
