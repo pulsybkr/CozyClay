@@ -81,7 +81,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_voice",
-			"Synthesize episode voiceover via :8005 (ElevenLabs v4 Hugo/Léa + Deepgram word alignment + ffmpeg atempo) or mock: true offline. Returns indexedWords for word-cued cut planning.",
+			"Synthesize episode voiceover via :8005 (ElevenLabs v4 Hugo/Léa + Deepgram word alignment + ffmpeg atempo) when the episode has a videoId, else straight from ElevenLabs with the server's key, or mock: true offline. Returns indexedWords for word-cued cut planning. If it fails, stop and tell the user: never read .env or call a TTS API yourself.",
 			{
 				slug: { type: "string" },
 				videoId: { type: "string" },

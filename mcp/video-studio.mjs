@@ -86,8 +86,9 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Synthesize episode narration and word timestamps",
 				description:
-					"Generate episodes/<slug>/audio/voice.wav and word-level words.json via the local :8005 TTS/ASR server (ElevenLabs v4 Hugo/Léa + Deepgram, accelerated with ffmpeg atempo), " +
-					"or pass mock: true for an offline deterministic dry-run. Returns the indexed word list for cut cueing.",
+					"Generate episodes/<slug>/audio/voice.wav and word-level words.json via the local :8005 TTS/ASR server (ElevenLabs v4 Hugo/Léa + Deepgram, accelerated with ffmpeg atempo) when the episode has a videoId, " +
+					"else straight from ElevenLabs with the server's own key (timed by its alignment), or pass mock: true for an offline deterministic dry-run. Returns the indexed word list for cut cueing. " +
+					"If it fails, stop and tell the user: never read .env or call a TTS API yourself.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					videoId: z.string().min(1).optional(),

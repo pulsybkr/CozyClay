@@ -1,5 +1,5 @@
 // Voice synthesis & word-level alignment via local :8005 API (ElevenLabs v4 Hugo/Léa + Deepgram ASR),
-// with optional direct ElevenLabs fallback (for standalone episodes without a :8005 videoId) and offline mock mode.
+// with a direct ElevenLabs path (elevenlabs-voice.mjs, for an episode without a :8005 videoId) and offline mock mode.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { execTimeoutMs } from "./process-guard.mjs";
@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseDotEnv } from "../agent/asset-library/env.mjs";
 import { ensureEpisodeDirs, readEpisode, scriptNarrationText, tokenizeScriptWords } from "./episode.mjs";
 import { splitNarration, synthesizeChunked, voiceChunkChars } from "./voice-chunks.mjs";
+import { synthesizeDirect } from "./elevenlabs-voice.mjs";
 
 const DEFAULT_NOUVEAU_URL = "http://127.0.0.1:8005";
 const SAMPLE_RATE = 44_100;
@@ -180,6 +181,15 @@ async function synthesizeViaNouveau({ baseUrl, videoId, text, voiceId, modelId, 
 	return { mp3Bytes, asrWords, reused, audioPath };
 }
 
+/** Where the narration is made: the :8005 service when the episode has a videoId, else ElevenLabs directly with the key
+ *  of the server's .env (elevenlabs-voice.mjs); with neither, an error that says what to give and not to work around it. */
+function voiceService(videoId, env) {
+	const cfg = loadVideoEnv(env);
+	if (videoId) return { provider: "nouveau-8005", synth: o => synthesizeViaNouveau({ baseUrl: cfg.nouveauUrl, videoId, ...o }) };
+	if (cfg.elevenlabsApiKey) return { provider: "elevenlabs-direct", synth: o => synthesizeDirect({ apiKey: cfg.elevenlabsApiKey, ...o }) };
+	throw new Error("No voice service: this episode has no :8005 videoId and ELEVENLABS_API_KEY is not set where the CozyClay server runs. Pass videoId (or set source.videoId in episode.json), or use mock: true for an offline dry-run; otherwise stop and tell the user. Do not call a TTS API yourself or read .env.");
+}
+
 export async function generateEpisodeVoice({
 	slug,
 	rootDir,
@@ -228,10 +238,9 @@ export async function generateEpisodeVoice({
 		writeSilentWav(paths.voiceWav, durationSec);
 		words = realignWordsToScript(tokens, [], durationSec - 0.2, fps);
 	} else if (chunks.length > 1) {
-		if (!resolvedVideoId) throw new Error("A :8005 videoId is required for :8005 TTS (set source.videoId in episode.json or pass videoId, or use mock: true for offline dry-run).");
-		const { nouveauUrl } = loadVideoEnv(env);
-		provider = "nouveau-8005";
-		const synth = (chunkText) => synthesizeViaNouveau({ baseUrl: nouveauUrl, videoId: resolvedVideoId, text: chunkText, voiceId, modelId, speed, lang: episode.lang || "fr", force: true, fetchImpl });
+		const via = voiceService(resolvedVideoId, env);
+		provider = via.provider;
+		const synth = (chunkText) => via.synth({ text: chunkText, voiceId, modelId, speed, lang: episode.lang || "fr", force: true, fetchImpl });
 		const made = await synthesizeChunked({
 			chunks, paths, voiceKey: { voiceId, modelId, speed, videoId: resolvedVideoId }, effTempo, fps, synth,
 			tools: { transcodeToWav, probeDurationSec, writeSilentWav, realign: realignWordsToScript, tokenize: tokenizeScriptWords },
@@ -239,14 +248,9 @@ export async function generateEpisodeVoice({
 		({ words, durationSec } = made);
 		reused = made.cachedChunks === chunks.length;
 	} else {
-		const cfg = loadVideoEnv(env);
-		if (!resolvedVideoId) {
-			throw new Error("A :8005 videoId is required for :8005 TTS (set source.videoId in episode.json or pass videoId, or use mock: true for offline dry-run).");
-		}
-		provider = "nouveau-8005";
-		const synth = await synthesizeViaNouveau({
-			baseUrl: cfg.nouveauUrl, videoId: resolvedVideoId, text, voiceId, modelId, speed, lang: episode.lang || "fr", force, fetchImpl,
-		});
+		const via = voiceService(resolvedVideoId, env);
+		provider = via.provider;
+		const synth = await via.synth({ text, voiceId, modelId, speed, lang: episode.lang || "fr", force, fetchImpl });
 		reused = synth.reused;
 		writeFileSync(paths.voiceRawMp3, synth.mp3Bytes);
 		const rawDur = probeDurationSec(paths.voiceRawMp3);
