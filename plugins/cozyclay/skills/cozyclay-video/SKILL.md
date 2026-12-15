@@ -87,6 +87,8 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
 - Synthesizes `audio/voice.wav` + exact script-aligned `words.json` via `:8005` (ElevenLabs `eleven_v4` Hugo/Léa + Deepgram ASR + `ffmpeg atempo` default `1.3`).
 - Returns `indexedWords` (`[0@0.00s/f0] Et [1@0.18s/f4] si ...`) for exact cut placement.
 - Pass `mock: true` for offline dry-runs without spending TTS credits.
+- With no `:8005` `videoId` (a fresh script), `video_voice` speaks the script straight through ElevenLabs with the server's own key, timed by its character alignment (`provider: "elevenlabs-direct"`).
+- **Secrets and services**: never read, source or print `.env` or any key, never call a TTS, SFX or render API yourself, never write a script around a `video_*` tool. When a tool says a service or a key is missing, stop and tell the user.
 
 ### 3. Direct Word-Cued Timeline (`video_plan`)
 - Define `sets`, `shots` (`size`, `view`, `move`, `subject`, `action`), `edit` cues (`"start"`, `"mot"`, `"mot#2"`, `"mot+6"`, `"w:12"`, `"+18"`, `"s:4.2"`, `"f:96"`, `reverse`, `look`), and `fx` (see 3a: flash, impact, shake, zoom_punch, crash_zoom, push_in, handheld, slowmo, speed_ramp, freeze, glitch, vhs on `"S2"`, `"S3+4"`), `transitions`, `grades` and `finish`.
