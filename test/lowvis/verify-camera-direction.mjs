@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createEpisode, readEpisode, writeEpisode } from "../../bin/video-studio/episode.mjs";
@@ -72,8 +72,13 @@ try {
 	const reframe = dry => frameEpisodeShots({ slug, rootDir, shotId: "A", view: "high", dry });
 	assert.equal(reframe(true).written, false);
 	assert(!locked());
-	assert(reframe(false).written);
+	const first = reframe(false);
+	assert(first.written);
 	assert(locked());
+	assert.match(first.autoFix, /A: camera now locked[\s\S]*no video_stills \{ autoFix: true \} has run[\s\S]*run video_stills \{ autoFix: true \} first/, "before any autoFix, the hand's framing says to run autoFix first");
+	writeFileSync(join(paths.outDir, "visual-review.json"), "{}");
+	assert.doesNotMatch(reframe(false).autoFix, /first/, "after a review, only the lock is said");
+	assert.equal(frameEpisodeShots({ slug, rootDir, shotId: "A" }).autoFix, undefined, "a framing that keeps the plan's settings locks nothing");
 } finally {
 	rmSync(rootDir, { recursive: true, force: true });
 }

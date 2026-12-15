@@ -4,7 +4,8 @@
 // insert is never framed on a character: left as it is, or aimed at the focus it is given (focus.mjs). Two shots in a row
 // of one set left with the same camera (same size and view, cameras under SAME_M and SAME_DEG apart) are told.
 // reframeHint is video_animate_shot's line when the motion it installed takes the subject out of its shot's camera.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { withEpisodeLockSync, writeJsonAtomic } from "./episode-io.mjs";
 import { createProjectDocument, readProjectDocument } from "../../src/project.js";
 import { fovToFocalMm, shotAspectRatio } from "../../src/shot.js";
@@ -129,7 +130,7 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 	if (ids.length > 1 && Object.keys(settings).length) throw new Error("size, view, height, offset and focus set one shot's camera: send them with one shotId.");
 	const { paths: lockPaths } = readEpisode(slug, { rootDir });
 	return withEpisodeLockSync(lockPaths, () => {
-		const state = load(slug, rootDir), report = [];
+		const state = load(slug, rootDir), report = [], locked = [];
 	let timelineChanged = false;
 	for (const id of ids) {
 		const shot = state.planned.get(id), at = state.where.get(id);
@@ -141,7 +142,7 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 			if (shot.direction?.camera && Object.keys(settings).length) {
 				shot.direction.camera.locked = true;
 				shot.direction.camera.reason = "Cadrage manuel";
-				timelineChanged = true;
+				timelineChanged = true; locked.push(id);
 			}
 		}
 		if (out.planPatch && !dry) {
@@ -159,8 +160,18 @@ export function frameEpisodeShots({ slug, rootDir, shotId = null, shots = null, 
 	}
 	const sameFraming = sameFramings(state, new Set(framed), (id) => (ids.length === 1 && id === ids[0] ? settings : {}));
 	const sceneId = framed.length ? state.where.get(framed[0]).scene.id : null;
-	return { ok: report.every((r) => r.status !== "blocked"), slug: state.paths.slug, sceneId, framed, written, shots: report, ...(sameFraming.length ? { sameFraming } : {}) };
+	return { ok: report.every((r) => r.status !== "blocked"), slug: state.paths.slug, sceneId, framed, written, shots: report, ...(sameFraming.length ? { sameFraming } : {}), ...lockNote(state.paths, locked) };
 	});
+}
+
+/** { autoFix: sentence } when a framing by hand locked a cinematic shot's camera: before any autoFix (no
+ *  visual-review.json yet) it says to run autoFix first, as the hand's framing makes autoFix leave the shot; after, it
+ *  says the shot is now the hand's. Said in the tool's answer, it outlives an agent's summarised context. */
+function lockNote(paths, locked) {
+	if (!locked.length) return {};
+	const list = locked.join(", ");
+	if (!["visual-review.json", "visual-selection.json"].some((f) => existsSync(join(paths.outDir, f)))) return { autoFix: `${list}: camera now locked (Cadrage manuel), and no video_stills { autoFix: true } has run on this episode yet. autoFix leaves a locked camera: on a cinematic plan run video_stills { autoFix: true } first, then frame by hand only the shots it leaves (its skipped), and render the stills once after the last framing, not after each.` };
+	return { autoFix: `${list}: camera now locked (Cadrage manuel); autoFix will leave it. Render the stills once after the last framing, not after each.` };
 }
 
 /**
