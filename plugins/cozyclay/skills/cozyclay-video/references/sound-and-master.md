@@ -10,7 +10,7 @@ COZYCLAY_SFX_DIR=/path/to/existing/sfx/library   # optional read-only reuse pool
 ## Voice (`:8005`)
 - Voices: `hugo` (`3Tp5mYhT9wrfnry9pzvV`, male fr-FR) and `lea` (`KSyQzmsYhFbuOhqj1Xxv`, female fr-FR) on `eleven_v4`.
 - Reuses existing `:8005` audio via `/api/videos/{id}/tts/check` unless `force: true`.
-- Applies `ffmpeg atempo=1.3` by default (punchy Shorts rhythm) and realigns Deepgram timestamps back onto exact script spelling (stripping inline ElevenLabs tags like `[whispers]` or `[excited]`).
+- Applies no speed by default; `tempo` (`normal` 1, `dynamique` 1.1, `rapide` 1.2, `tres-rapide` 1.3, or 0.7-2) or `targetWpm` only when the user asks, with `ffmpeg atempo` (pitch kept) on the original take (`audio/voice_raw.*`, words in `voice_raw_words.json`), so a new speed costs nothing and never stacks. An episode whose `episode.json` already holds `tempo: 1.3` keeps it. It realigns Deepgram timestamps back onto exact script spelling (stripping inline ElevenLabs tags like `[whispers]` or `[excited]`).
 
 ## Sound Design (`episode.json` `"sound"`)
 ```json

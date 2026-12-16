@@ -84,7 +84,7 @@ Always work in order. Every stage persists cleanly under `episodes/<slug>/` and 
   `video_create_episode { slug, title, lang: "fr", aspect: "9:16", script: ["Beat 1...", "Beat 2..."] }`
 
 ### 2. Voiceover & Word Timestamps (`video_voice`)
-- Synthesizes `audio/voice.wav` + exact script-aligned `words.json` via `:8005` (ElevenLabs `eleven_v4` Hugo/Léa + Deepgram ASR + `ffmpeg atempo` default `1.3`).
+- Synthesizes `audio/voice.wav` + exact script-aligned `words.json` via `:8005` (ElevenLabs `eleven_v4` Hugo/Léa + Deepgram ASR). **No speed by default**: `tempo` only when the user asks (`"normal"` 1, `"dynamique"` 1.1, `"rapide"` 1.2, `"tres-rapide"` 1.3, or 0.7-2), or `targetWpm`; another speed reuses the take (no new cost). An audio imported into `:8005` (`voice: "upload"`) is used as it is, whatever the text's length; only `force: true` pays for a new take.
 - Returns `indexedWords` (`[0@0.00s/f0] Et [1@0.18s/f4] si ...`) for exact cut placement.
 - Pass `mock: true` for offline dry-runs without spending TTS credits.
 - With no `:8005` `videoId` (a fresh script), `video_voice` speaks the script straight through ElevenLabs with the server's own key, timed by its character alignment (`provider: "elevenlabs-direct"`).
