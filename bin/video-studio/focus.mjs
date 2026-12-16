@@ -10,6 +10,7 @@ import { computeShotFraming } from "./framing.mjs";
 import { isFocusShot } from "./shot-kind.mjs";
 import { isWallLike } from "./set-quality.mjs";
 import { clearFocusKeys } from "./focus-clear.mjs";
+import { bodyCentre, measureSceneMeshes, meshBox } from "./mesh-geometry.mjs";
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const PRIMITIVES = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "plane"]);
@@ -31,7 +32,9 @@ export function wallBoxes(scene) {
 /** Size in metres of one scene object: a primitive's scale; an imported model its measured footprint and height (an
  *  18 cm headset is no 1.2 m object: an insert on it is a close-up); anything else (a sculpt) 1 m times its scale. */
 function dims(o) {
-	const fp = o.footprint, h = num(o.height, 0);
+	const fp = o.footprint, h = num(o.height, 0), box = meshBox(o);
+	// a model measured from its file (mesh-geometry.mjs): its real width and depth, not a footprint the library may have guessed
+	if (box && h > 0) return { x: box.width * num(o.scaleX, 1), y: h * num(o.scaleY, 1), z: box.depth * num(o.scaleZ, 1) };
 	if (!PRIMITIVES.has(o.renderer) && h > 0 && num(fp?.width, 0) > 0 && num(fp?.depth, 0) > 0) {
 		return { x: fp.width * num(o.scaleX, 1), y: h * num(o.scaleY, 1), z: fp.depth * num(o.scaleZ, 1) };
 	}
@@ -45,9 +48,9 @@ const framable = (o) => o && !o.hidden && o.renderer !== "light" && !((o.rendere
 function boxOf(objects) {
 	const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity };
 	for (const o of objects) {
-		const d = dims(o), r = Math.max(d.x, d.z) / 2;
-		lo.x = Math.min(lo.x, num(o.x) - r); hi.x = Math.max(hi.x, num(o.x) + r);
-		lo.z = Math.min(lo.z, num(o.z) - r); hi.z = Math.max(hi.z, num(o.z) + r);
+		const d = dims(o), r = Math.max(d.x, d.z) / 2, at = bodyCentre(o);
+		lo.x = Math.min(lo.x, at.x - r); hi.x = Math.max(hi.x, at.x + r);
+		lo.z = Math.min(lo.z, at.z - r); hi.z = Math.max(hi.z, at.z + r);
 		lo.y = Math.min(lo.y, num(o.y)); hi.y = Math.max(hi.y, num(o.y) + d.y);
 	}
 	return { lo, hi, centre: { x: (lo.x + hi.x) / 2, y: (lo.y + hi.y) / 2, z: (lo.z + hi.z) / 2 }, extent: Math.max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z) };
@@ -119,6 +122,7 @@ export function seedFocusCameras({ slug, rootDir, dry = false }) {
 	const planned = new Map((timeline.shots ?? []).filter(isFocusShot).map((shot) => [shot.id, shot]));
 	if (!planned.size) return { changed: false, seeded: [] };
 	const project = JSON.parse(readFileSync(paths.projectFile, "utf8"));
+	measureSceneMeshes(project.scenes?.scenes, project.resources?.assets);
 	const seeded = [], notes = [];
 	for (const scene of project.scenes?.scenes ?? []) {
 		for (const row of scene.shotDocument?.shots ?? []) {

@@ -8,6 +8,7 @@ import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { frameShotCamera } from "./shot-camera.mjs";
 import { computeShotFraming } from "./framing.mjs";
 import { focusCameraKeys, wallBoxes } from "./focus.mjs";
+import { measureSceneMeshes } from "./mesh-geometry.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
 import { applyScenePresenceVis } from "./presence-vis.mjs";
 import { guardSceneLights } from "./light-guard.mjs";
@@ -156,6 +157,7 @@ export function syncEpisodeScene({ slug, rootDir, resetCameras = false, seedCast
 		const sceneId = `set-${setId}`;
 		const existing = byId.get(sceneId) ?? byName.get(setId.toLowerCase()) ?? null;
 		const scene = existing ? structuredClone(existing) : createScene(setMeta.name || setId, syncedScenes);
+		measureSceneMeshes([scene], existingProject?.assets);
 		scene.id = existing?.id || sceneId;
 		scene.name = setMeta.name || existing?.name || setId;
 		scene.stage = createSceneStage({

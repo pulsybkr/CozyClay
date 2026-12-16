@@ -11,6 +11,7 @@ import { createProjectDocument, readProjectDocument } from "../../src/project.js
 import { fovToFocalMm, shotAspectRatio } from "../../src/shot.js";
 import { readEpisode } from "./episode.mjs";
 import { focusCameraKeys } from "./focus.mjs";
+import { measureSceneMeshes } from "./mesh-geometry.mjs";
 import { normalizeSizeKey, normalizeViewKey } from "./framing.mjs";
 import { isFocusShot, normalizeKind } from "./shot-kind.mjs";
 import { isWallLike } from "./set-quality.mjs";
@@ -32,6 +33,7 @@ function load(slug, rootDir) {
 	const parsed = readProjectDocument(readFileSync(paths.projectFile, "utf8"));
 	if (!parsed.ok) throw new Error(`Invalid project file (${parsed.reason}): ${paths.projectFile}`);
 	const where = new Map();
+	measureSceneMeshes(parsed.project.scenesDocument.scenes, parsed.project.assets);
 	for (const scene of parsed.project.scenesDocument.scenes ?? []) for (const row of scene.shotDocument?.shots ?? []) where.set(row.id, { scene, row });
 	return { episode, paths, timeline, project: parsed.project, where, planned: new Map((timeline.shots ?? []).map((s) => [s.id, s])) };
 }
