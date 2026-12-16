@@ -94,7 +94,7 @@ Après la voix, on ajoute :
 
 Le modèle **propose**, l'utilisateur **valide à l'oreille**, la liste **garde la décision**.
 
-**La liste de base (`distribution`)** est une donnée, une entrée par voix : `voiceId`, nom, genre, âge à l'oreille, ton, rôles conseillés, rôles à éviter, `status` (`validated`, `candidate` ou `rejected`), extrait, date et épisode de validation. Elle vit côté `:8005`, qui la sert par `GET /voice-cast` ; CozyClay la lit et n'en tient pas une copie.
+**La liste de base (`distribution`)** est une donnée, une entrée par voix : `voiceId`, nom, genre, tranche d'âge (une ou deux), caractère, rôles conseillés, rôles à éviter, `status` (`candidate`, `shortlisted`, `validated` ou `rejected`), extrait, date et épisode de validation. Elle vit côté `:8005`, qui la sert par `GET /voice-cast` ; CozyClay la lit et n'en tient pas une copie.
 
 **Choisir une voix pour un personnage**, dans cet ordre :
 1. **Personnage récurrent** : il garde sa voix. Une table par chaîne relie le personnage à son `voiceId`. Changer sa voix demande l'accord de l'utilisateur.
@@ -103,34 +103,77 @@ Le modèle **propose**, l'utilisateur **valide à l'oreille**, la liste **garde 
 
 **Interdits**
 - Un `voiceId` inventé ou de mémoire : il vient de la liste ou d'une réponse de recherche.
-- Une voix `candidate` ou `rejected` employée sans accord.
+- Une voix `candidate`, `shortlisted` ou `rejected` employée sans accord.
 - Remplacer en silence une voix indisponible : erreur claire et proposition de remplacement.
 
 **Avant de payer**, vérifier que chaque `voiceId` existe encore et marche avec `eleven_v4`, en français. Certaines voix de la bibliothèque ont un délai de retrait ou un tarif particulier (`min_notice_period_days`, `include_custom_rates` dans les filtres de l'API) : l'afficher avec la candidate.
 
-**L'extrait ne suffit pas** : une voix peut être bonne seule et fausse dans un dialogue. Elle passe à `validated` après une première prise de dialogue écoutée et acceptée.
+**L'extrait ne suffit pas** : une voix peut être bonne seule et fausse dans un dialogue. Elle passe de `shortlisted` à `validated` après une première prise de dialogue écoutée et acceptée.
 
-Liste de départ :
+**Plusieurs voix par tranche d'âge.** Une tranche n'est pas une voix : il faut pouvoir réunir deux pères, trois amies ou deux enfants dans une même histoire sans les confondre. La liste est une grille : tranche d'âge × genre × caractère.
 
-| Rôle | Voix | `voiceId` | État au 2026-12-16 |
-|---|---|---|---|
-| Père, homme de 35 à 55 ans | Dorian | `R2zfCl7xyI0UyX6zoGu4` | validée dans deux dialogues |
-| Jeune femme, émotion | Natasha Asher | `2oMnSKxLeHBxE0KdeHJD` | validée dans un dialogue |
-| Garçon, adolescent, jeune homme | Noah | `FRY6vOtGqwamgAf39SwP` | validée dans un dialogue |
-| Narratrice | Léa | `KSyQzmsYhFbuOhqj1Xxv` | validée dans un dialogue (narration courte) |
-| Narrateur | Hugo | `3Tp5mYhT9wrfnry9pzvV` | voix par défaut actuelle ; dialogue à revalider |
-| Jeune femme, jeu intense | Morgane | `ZYOBieLaunTiQrTrvNQq` | candidate |
-| Petite fille ou adolescente vive | Philippine | `Yx2a8qp2EqI9c5i8MzBo` | candidate |
-| Adolescente douce | Lucie | `KmqhNPEmmOndTBOPk4mJ` | candidate |
-| Jeune homme sensible | Leon | `5hs4q0PzlPQREPpq7uQ9` | candidate |
-| Homme grave, posé | Victor Belair | `Bb0LeFwVTiJxXB9sE5K6` | candidate |
-| Mère, 35 à 50 ans | Emilie | `d3AXX0BlgJHYFCuH9X88` | candidate |
-| Amie, collègue, spontanée | Mylene | `WQKwBV2Uzw1gSGr69N8I` | candidate |
-| Autorité : patron, médecin, juge | David | `fEtpdogpDkBrq53KdupV` | candidate |
-| Grand-père | Voix grand père | `t4fHUMAMZxaaV2inHOnb` | candidate |
-| Grand-mère | Grandma Clo | `EMuO6fFLrXKOryHzij6K` | candidate (un premier essai n'a pas été retenu) |
+| Tranche | Âge à l'oreille | Minimum de voix validées, par genre |
+|---|---|---|
+| Enfant | 6 à 11 ans | 2 |
+| Adolescent | 12 à 17 ans | 2 |
+| Jeune adulte | 18 à 29 ans | 3 |
+| Adulte | 30 à 49 ans | 4 |
+| Âge mûr | 50 à 64 ans | 2 |
+| Senior | 65 ans et plus | 2 |
 
-Voix d'enfant : la recherche « enfant » en français n'a rien donné d'utilisable. Essayer une voix jeune et claire ; sinon, confier le récit à un adulte qui se souvient.
+Caractères à couvrir dans chaque tranche, autant que possible : **doux ou sensible**, **vif ou drôle**, **dur ou autoritaire**, **posé ou grave**. Une voix peut servir dans deux tranches voisines. Les minimums sont des cibles : une case vide s'affiche comme un manque, elle ne se remplit jamais toute seule.
+
+### 4.2 Écouter et valider les voix
+
+**Cette étape précède le développement du mode.** L'utilisateur doit pouvoir écouter, revenir plus tard et changer d'avis.
+
+Page « Distribution » côté `:8005` :
+- la grille ci-dessus, avec les cases pleines, incomplètes et vides ;
+- pour chaque voix : lecture de l'extrait, réécoutable à volonté, boutons **Garder**, **Peut-être**, **Écarter**, tranche d'âge et caractère modifiables, note libre ;
+- filtres par tranche, genre, caractère et état ; lecture à la suite de toutes les voix d'une case ; comparaison de deux voix l'une après l'autre ;
+- recherche dans ElevenLabs pour remplir une case, avec ajout en `candidate` ;
+- les choix sont enregistrés au fur et à mesure : la validation peut se faire en plusieurs fois. Une voix écartée reste visible et peut être reprise.
+
+Les extraits viennent du champ `preview_url` d'ElevenLabs : **l'écoute est gratuite**. Garder une copie locale, car certains liens expirent. Ils ne disent pas tous le même texte ; un essai sur une phrase commune est possible, mais payant : bouton séparé, coût affiché, jamais lancé seul.
+
+États : `candidate` → `shortlisted` (l'extrait plaît) → `validated` (une prise de dialogue écoutée et acceptée), ou `rejected`. Le modèle choisit dans `validated` ; il peut proposer une voix `shortlisted` pour un premier essai, en le disant.
+
+### 4.3 Candidates de départ
+
+Seules les quatre premières ont été acceptées dans un dialogue. Les autres sont rangées **d'après leur fiche ElevenLabs, sans écoute** : leur tranche et leur caractère sont à confirmer.
+
+| Tranche | Genre | Voix | `voiceId` | Caractère | État |
+|---|---|---|---|---|---|
+| Adulte | H | Dorian | `R2zfCl7xyI0UyX6zoGu4` | naturel, père | `validated` |
+| Jeune adulte | F | Natasha Asher | `2oMnSKxLeHBxE0KdeHJD` | douce, émotion | `validated` |
+| Adolescent, jeune adulte | H | Noah | `FRY6vOtGqwamgAf39SwP` | naturel, réservé | `validated` |
+| Narratrice | F | Léa | `KSyQzmsYhFbuOhqj1Xxv` | posée (narration courte) | `validated` |
+| Narrateur | H | Hugo | `3Tp5mYhT9wrfnry9pzvV` | voix par défaut actuelle | `shortlisted` |
+| Enfant, adolescent | F | Philippine | `Yx2a8qp2EqI9c5i8MzBo` | vive, dessin animé | `candidate` |
+| Adolescent | F | Lucie (Jeune Fille Parisienne) | `KmqhNPEmmOndTBOPk4mJ` | douce, claire | `candidate` |
+| Jeune adulte | F | Morgane | `ZYOBieLaunTiQrTrvNQq` | jeu intense | `candidate` |
+| Jeune adulte | F | Emma | `Ka6yOFdNGhzFuCVW6VyO` | vive, sûre d'elle | `candidate` |
+| Jeune adulte | H | Leon | `5hs4q0PzlPQREPpq7uQ9` | calme, sensible | `candidate` |
+| Jeune adulte | H | Victor Realistic | `GPAQQPp9dazaB2bl4zg9` | anxieux, réaliste | `candidate` |
+| Jeune adulte | H | Artem | `YyBPg232AeT4Ja06zxV6` | ambitieux | `candidate` |
+| Adulte | F | Emilie (podcast) | `d3AXX0BlgJHYFCuH9X88` | chaleureuse, mère | `candidate` |
+| Adulte | F | Mylene | `WQKwBV2Uzw1gSGr69N8I` | spontanée, amie | `candidate` |
+| Adulte | F | Koraly (Expressive) | `F1toM6PcP54s45kOOAyV` | expressive | `candidate` |
+| Adulte | F | Ingrid | `FFXYdAYPzn8Tw8KiHZqg` | claire, authentique | `candidate` |
+| Adulte | H | Victor Belair | `Bb0LeFwVTiJxXB9sE5K6` | grave, posé | `candidate` |
+| Adulte | H | Jules | `8qnuneLiGjGrT4A62CCe` | chaleureux, dynamique | `candidate` |
+| Adulte | H | Alexandre (Calm, Warm) | `gP52hjM48hyNoVCbizxO` | calme, rassurant | `candidate` |
+| Adulte | H | Marcel | `kENkNtk0xyzG09WW40xE` | voisin sympathique | `candidate` |
+| Âge mûr | H | David (Professional Narrator) | `fEtpdogpDkBrq53KdupV` | autorité, grave | `candidate` |
+| Âge mûr | H | Denis Landrieu | `FG8zfqqRYF7D00PJlTzj` | calme | `candidate` |
+| Âge mûr | F | Loulou | `1T2MOlQA0Xp3hNv1dBxp` | enthousiaste | `candidate`, premier essai non retenu |
+| Âge mûr | F | Valy | `JgQlYGzpXIS8wtMbmdFv` | accent du Sud | `candidate` |
+| Senior | H | Voix grand père | `t4fHUMAMZxaaV2inHOnb` | conteur | `candidate` |
+| Senior | H | Olivier D | `GFj5Qf6cNQ3Lgp8VKBwc` | vieil homme, personnage | `candidate` |
+| Senior | H | HenryD-pro | `59dhv4BKONM60oDSKECM` | à découvrir | `candidate` |
+| Senior | F | Grandma Clo | `EMuO6fFLrXKOryHzij6K` | tendre | `candidate`, premier essai non retenu |
+
+**Manques connus** : garçon et fille de 6 à 11 ans, adolescents en général, femmes d'âge mûr et seniors. Aucune voix d'enfant en français trouvée avec la recherche « enfant » : essayer d'autres recherches et des voix jeunes et claires. Si rien ne convient, confier le récit à un adulte qui se souvient.
 
 ## 5. Lot A : `:8005`
 
@@ -172,7 +215,8 @@ Fichiers principaux : `episode.mjs`, `nouveau-voice.mjs`, `elevenlabs-voice.mjs`
 
 ## 7. Ordre
 
-1. Spec de la voix importée et de la vitesse.
+0. **Avant tout développement du mode** : page d'écoute (section 4.2), puis validation par l'utilisateur. La suite ne commence qu'avec son accord explicite et au moins deux voix gardées par genre chez les jeunes adultes et les adultes. Les autres tranches peuvent se compléter plus tard.
+1. Spec de la voix importée et de la vitesse : indépendante de l'étape 0, elle peut se faire tout de suite.
 2. Lot A, points 1 à 4 : écrire des scripts et les lire, sans dépenser de voix.
 3. Lot A, point 5 : la voix, sur un script court validé par l'utilisateur.
 4. Lot B, points 1 à 4, puis 5 à 7.
@@ -188,6 +232,9 @@ Fichiers principaux : `episode.mjs`, `nouveau-voice.mjs`, `elevenlabs-voice.mjs`
 - Un personnage récurrent garde toujours la même voix.
 - Une couleur de sous-titre par personnage.
 
-Reste à faire par l'utilisateur : écouter les voix `candidate`.
+- Plusieurs voix par tranche d'âge et par genre, de caractères différents.
+- L'utilisateur écoute et valide les voix **avant** le développement du mode.
+
+Reste à faire par l'utilisateur : la validation de l'étape 0, quand il aura le temps.
 
 Contraintes : aucune clé ni adresse privée dans le code, les tests ou les documents ; aucun appel payant sans accord ; aucune migration sans accord.
