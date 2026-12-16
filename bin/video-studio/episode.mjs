@@ -1,5 +1,6 @@
 // Episode contract and storage helpers for CozyClay 3D Video Studio (episodes/<slug>/).
 import { resolveTempo } from "./voice-tempo.mjs";
+import { dialogueOf, dialogueScript } from "./dialogue.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -185,7 +186,7 @@ export function createEpisode({
 	videoId = null,
 	defaultSet = "main",
 	voice = null,
-	script = [],
+	script = [], dialogue = null, // a dialogue.v1 script (dialogue.mjs): episode.dialogue, and the script is its lines (one text each)
 	science = [],
 	format = null,
 	targetSec = null,
@@ -225,10 +226,9 @@ export function createEpisode({
 			voiceId: voice?.voiceId || "hugo",
 			speed: voice?.speed != null && Number.isFinite(Number(voice.speed)) ? Number(voice.speed) : 1, ...resolveTempo({ tempo: voice?.tempo, targetWpm: voice?.targetWpm }), // no speed by default
 		},
-		script: normalizeScriptBeats(script),
+		script: normalizeScriptBeats(dialogueOf(dialogue) ? dialogueScript(dialogueOf(dialogue)) : script), ...(dialogueOf(dialogue) ? { dialogue: dialogueOf(dialogue) } : {}),
 		science: Array.isArray(science) ? science : [],
-		sets: {},
-		acts: [],
+		sets: {}, acts: [],
 		shots: [],
 		edit: [],
 		fx: [],

@@ -9,9 +9,12 @@ import { parseDotEnv } from "../agent/asset-library/env.mjs";
 import { ensureEpisodeDirs, readEpisode, scriptNarrationText, tokenizeScriptWords, writeEpisode } from "./episode.mjs";
 import { splitNarration, synthesizeChunked, voiceChunkChars } from "./voice-chunks.mjs";
 import { synthesizeDirect } from "./elevenlabs-voice.mjs";
-import { checkNouveauAudio, fetchJson, generateViaNouveau, readNouveauAudio } from "./nouveau-tts.mjs";
+import { checkNouveauAudio, generateViaNouveau, readNouveauAudio } from "./nouveau-tts.mjs";
+export { importProposalFromNouveau } from "./nouveau-tts.mjs";
 import { spokenWordsPerSec } from "./length.mjs";
 import { resolveTempo, retimeVoice, tempoForWpm, wordsPerMinute } from "./voice-tempo.mjs";
+import { dialogueTake } from "./dialogue-voice.mjs";
+import { tagDialogueWords } from "./dialogue.mjs";
 
 const DEFAULT_NOUVEAU_URL = "http://127.0.0.1:8005";
 const SAMPLE_RATE = 44_100;
@@ -111,23 +114,6 @@ function probeDurationSec(filePath) {
 	return Number(out.trim()) || 0;
 }
 
-export async function importProposalFromNouveau({ videoId, env = process.env, fetchImpl = globalThis.fetch } = {}) {
-	const { nouveauUrl } = loadVideoEnv(env);
-	const [video, translations] = await Promise.all([
-		fetchJson(`${nouveauUrl}/api/videos/${encodeURIComponent(videoId)}`, { signal: AbortSignal.timeout(15_000) }, fetchImpl),
-		fetchJson(`${nouveauUrl}/api/videos/${encodeURIComponent(videoId)}/translations`, { signal: AbortSignal.timeout(15_000) }, fetchImpl),
-	]);
-	const list = Array.isArray(translations?.proposals) ? translations.proposals : Array.isArray(translations) ? translations : [];
-	const picked = list.find((p) => p?.selected || p?.is_selected) ?? list[0] ?? null;
-	const text = String(picked?.text ?? picked?.content ?? picked?.translation ?? "").trim();
-	if (!text) throw new Error(`No narration proposal found on :8005 for video "${videoId}".`);
-	return {
-		videoId,
-		title: String(picked?.title ?? video?.title ?? videoId),
-		lang: String(picked?.lang ?? picked?.language ?? "fr").toLowerCase().slice(0, 2) === "en" ? "en" : "fr",
-		script: text.split(/\n+/).map((l) => l.trim()).filter(Boolean),
-	};
-}
 
 /** Where a new take is made: the :8005 service when the episode has a videoId, else ElevenLabs directly with the key
  *  of the server's .env (elevenlabs-voice.mjs); with neither, an error that says what to give and not to work around it. */
@@ -198,8 +184,8 @@ export async function generateEpisodeVoice({
 	if (existing?.upload && voice && !wantUpload && resolveVoiceId(voice) !== resolveVoiceId(episode.voice?.voiceId ?? "hugo")) {
 		warnings.push(`voice "${voice}" was not used: video "${resolvedVideoId}" has an imported audio on :8005, which is kept. Pass force: true to pay for a new take in that voice.`);
 	}
-	const usesExisting = existing?.audioPath && (existing.upload || !existing.voice || existing.voice === voiceId);
-	const voiceSig = sha({ text, voiceId: usesExisting && existing.upload ? "upload" : voiceId, modelId, videoId: resolvedVideoId, lang: episode.lang });
+	const usesExisting = !episode.dialogue && existing?.audioPath && (existing.upload || !existing.voice || existing.voice === voiceId);
+	const voiceSig = sha({ text, voiceId: episode.dialogue ? { dialogue: episode.dialogue.lines, cast: episode.dialogue.cast } : usesExisting && existing.upload ? "upload" : voiceId, modelId, videoId: resolvedVideoId, lang: episode.lang });
 	const rawWordsFile = join(paths.audioDir, "voice_raw_words.json");
 	const keyMatches = !existing?.audioPath || existing.key === oldMeta?.audioKey || oldMeta?.source === "generated" && !existing.upload;
 
@@ -207,6 +193,10 @@ export async function generateEpisodeVoice({
 	if (!force && oldMeta?.voiceSignature === voiceSig && keyMatches && oldMeta.rawFile && existsSync(join(paths.audioDir, oldMeta.rawFile)) && existsSync(rawWordsFile)) {
 		raw = { file: join(paths.audioDir, oldMeta.rawFile), words: readJson(rawWordsFile), sec: oldMeta.rawDurationSec };
 		({ provider } = oldMeta); source = "cache"; reused = true;
+	} else if (episode.dialogue) {
+		const cfg = loadVideoEnv(env), d = await dialogueTake({ dialogue: episode.dialogue, existing, videoId: resolvedVideoId, nouveauUrl: cfg.nouveauUrl, apiKey: cfg.elevenlabsApiKey, lang: episode.lang || "fr", paths, fetchImpl });
+		raw = takeFromMp3(paths, d.got, tokens, fps);
+		({ provider, source, reused } = d);
 	} else if (usesExisting) {
 		const got = await readNouveauAudio({ baseUrl: loadVideoEnv(env).nouveauUrl, videoId: resolvedVideoId, audioPath: existing.audioPath, transcript: existing.transcript, lang: episode.lang || "fr", fetchImpl });
 		raw = takeFromMp3(paths, got, tokens, fps);
@@ -230,7 +220,8 @@ export async function generateEpisodeVoice({
 
 	const t = pace.targetWpm ? tempoForWpm(pace.targetWpm, raw.words.length, raw.sec) : pace.tempo;
 	if (pace.targetWpm) warnings.push(`targetWpm ${pace.targetWpm}: tempo ${t} chosen from the take's own pace (${wordsPerMinute(raw.words.length, raw.sec)} words per minute).`);
-	const { words, durationSec } = retimeVoice({ rawFile: raw.file, rawWords: raw.words, rawSec: raw.sec, tempo: t, wavOut: paths.voiceWav, fps, transcode: transcodeToWav, probe: probeDurationSec });
+	const timed = retimeVoice({ rawFile: raw.file, rawWords: raw.words, rawSec: raw.sec, tempo: t, wavOut: paths.voiceWav, fps, transcode: transcodeToWav, probe: probeDurationSec });
+	const { durationSec } = timed, words = tagDialogueWords(timed.words, episode.dialogue, (existing?.dialogue?.words ?? []).map((w) => ({ ...w, s: (w.s ?? w.start) / t, e: (w.e ?? w.end) / t })));
 	if (oldMeta?.durationSec && Math.abs(oldMeta.durationSec - durationSec) > 0.05 && (existsSync(paths.timelineFile) || existsSync(paths.clipsDir) && readdirSync(paths.clipsDir).length)) {
 		warnings.push(`The voice now lasts ${durationSec.toFixed(2)} s (was ${oldMeta.durationSec} s): cuts follow the words on the next video_plan, but motions timed to frames, clips and the mix are to be checked again. Nothing was deleted.`);
 	}
@@ -275,5 +266,5 @@ export const voiceAnswer = (slug, res) => ({
 });
 
 export function formatIndexedWords(words) {
-	return (Array.isArray(words) ? words : []).map((w) => `[${w.i}@${w.s.toFixed(2)}s/f${w.fs}] ${w.w}${w.p ?? ""}`).join(" ");
+	return (Array.isArray(words) ? words : []).map((w, k, all) => `${w.who && w.who !== all[k - 1]?.who ? `\n${w.who}: ` : ""}[${w.i}@${w.s.toFixed(2)}s/f${w.fs}] ${w.w}${w.p ?? ""}`).join(" ").trim();
 }

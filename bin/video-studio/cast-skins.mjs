@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { episodePaths } from "./episode.mjs";
 import { castKey, readCast } from "./cast.mjs";
 import { normToken } from "./plan-words.mjs";
+import { autoSayRuns } from "./dialogue.mjs";
 
 // The mouth. One narrator says the whole episode off screen: a figure's mouth moves only on a quoted line the plan gives
 // it (shots[].says: { <name>: "J'ai toujours su danser" | [lines] }), found among its own shot's words, never on the
@@ -71,6 +72,8 @@ function sayLines(timeline, words) {
 				lines.push({ shot: shot.id, name, words: found });
 			}
 		}
+		// A dialogue episode: a character the shot shows says its own lines by itself (dialogue.mjs); a says by hand wins.
+		for (const run of autoSayRuns(own, words, [shot.subject, ...Object.keys(shot.faces ?? {})].filter(Boolean), Object.keys(shot.says ?? {}), taken)) lines.push({ shot: shot.id, ...run });
 	}
 	return { lines, issues };
 }

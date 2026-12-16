@@ -2,7 +2,9 @@
 // (tts/check), a new take (tts/elevenlabs), and an audio's download with its word times (its transcript, else tts/transcribe).
 // An audio imported into :8005 (made outside, several voices) is marked "upload" on any of source, voice or model.
 
-export async function fetchJson(url, options, fetchImpl) {
+import { loadVideoEnv } from "./nouveau-voice.mjs"; // a cycle, read at call time only
+
+async function fetchJson(url, options, fetchImpl) {
 	const res = await fetchImpl(url, options);
 	if (!res.ok) throw new Error(`HTTP ${res.status} on ${url}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
 	return res.json();
@@ -14,7 +16,7 @@ const videoUrl = (baseUrl, videoId, rest) => `${baseUrl}/api/videos/${encodeURIC
 export const modelTakesSpeed = (modelId) => !/^eleven_v[34]\b/i.test(String(modelId ?? ""));
 
 /** The audio :8005 already holds for the video, or null: { audioPath, upload, voice, key, transcript }. `key` changes when a new
- *  audio is imported, so a cached take of the old one is not used. Throws when the service does not answer. */
+ *  audio is imported, so a cached take of the old one is not used; `dialogue` ({ words, script }) for a dialogue take. Throws when the service does not answer. */
 export async function checkNouveauAudio({ baseUrl, videoId, fetchImpl }) {
 	const chk = await fetchJson(videoUrl(baseUrl, videoId, "tts/check"), { signal: AbortSignal.timeout(15_000) }, fetchImpl);
 	const audioPath = chk?.audioPath ?? chk?.audio_path ?? chk?.path;
@@ -23,7 +25,9 @@ export async function checkNouveauAudio({ baseUrl, videoId, fetchImpl }) {
 	const voice = String(chk?.voiceId ?? chk?.voice_id ?? chk?.voice ?? "").replace(/^elevenlabs:/i, "");
 	const key = JSON.stringify([audioPath, chk?.id, chk?.duration ?? chk?.durationSec, chk?.size, chk?.mtime ?? chk?.updated_at ?? chk?.created_at]);
 	const transcript = chk?.has_transcript && Array.isArray(chk?.transcript) ? chk.transcript : null;
-	return { audioPath, upload, voice, key, transcript };
+	// a dialogue take (every character in one take, tts/dialogue): its words say who speaks; never read as one voice
+	const dialogue = voice === "dialogue" ? { words: Array.isArray(chk?.words) ? chk.words : [], script: chk?.script ?? null } : null;
+	return { audioPath, upload, voice, key, transcript, dialogue };
 }
 
 /** Downloads an audio of :8005 and its words: { mp3Bytes, asrWords }. */
@@ -54,4 +58,27 @@ export async function generateViaNouveau({ baseUrl, videoId, text, voiceId, mode
 	const audioPath = res?.audioPath ?? res?.audio_path ?? res?.path ?? res?.url;
 	if (!audioPath) throw new Error(`:8005 TTS returned no audioPath for video "${videoId}".`);
 	return { ...(await readNouveauAudio({ baseUrl, videoId, audioPath, lang, fetchImpl })), reused: false };
+}
+
+/** The narration proposal :8005 holds for a video (and, for a dialogue proposal, its whole dialogue.v1 script). */
+export async function importProposalFromNouveau({ videoId, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+	const { nouveauUrl } = loadVideoEnv(env);
+	const [video, translations] = await Promise.all([
+		fetchJson(`${nouveauUrl}/api/videos/${encodeURIComponent(videoId)}`, { signal: AbortSignal.timeout(15_000) }, fetchImpl),
+		fetchJson(`${nouveauUrl}/api/videos/${encodeURIComponent(videoId)}/translations`, { signal: AbortSignal.timeout(15_000) }, fetchImpl),
+	]);
+	const list = Array.isArray(translations?.proposals) ? translations.proposals : Array.isArray(translations) ? translations : [];
+	const picked = list.find((p) => p?.selected || p?.is_selected) ?? list[0] ?? null;
+	const text = String(picked?.text ?? picked?.content ?? picked?.translation ?? "").trim();
+	if (!text) throw new Error(`No narration proposal found on :8005 for video "${videoId}".`);
+	// a dialogue proposal (mode « dialogue » of :8005): its whole dialogue.v1 script, cast and lines
+	const dialogue = String(picked?.prompt_type ?? "").startsWith("dialogue") && picked?.id != null
+		? await fetchJson(`${nouveauUrl}/api/proposals/${encodeURIComponent(picked.id)}/dialogue`, { signal: AbortSignal.timeout(15_000) }, fetchImpl).catch(() => null) : null;
+	return {
+		videoId,
+		...(dialogue?.schema === "dialogue.v1" ? { dialogue } : {}),
+		title: String(picked?.title ?? video?.title ?? videoId),
+		lang: String(picked?.lang ?? picked?.language ?? "fr").toLowerCase().slice(0, 2) === "en" ? "en" : "fr",
+		script: text.split(/\n+/).map((l) => l.trim()).filter(Boolean),
+	};
 }

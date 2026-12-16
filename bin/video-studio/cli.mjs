@@ -70,14 +70,14 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 		const slug = positional[1] || flags.slug;
 		let title = flags.title || "";
 		let lang = flags.lang || "fr";
-		let script = flags.script ? String(flags.script) : [];
+		let script = flags.script ? String(flags.script) : [], dialogue = null;
 		if (flags["script-file"]) script = readFileSync(String(flags["script-file"]), "utf8");
 		const videoId = flags["video-id"] || null;
 		if (videoId && (!script || (Array.isArray(script) && !script.length))) {
 			const imported = await importProposalFromNouveau({ videoId });
 			title = title || imported.title;
 			lang = flags.lang || imported.lang;
-			script = imported.script;
+			script = imported.script; dialogue = imported.dialogue ?? null;
 		}
 		const { episode, paths } = createEpisode({
 			rootDir,
@@ -89,7 +89,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 			fps: flags.fps ? Number(flags.fps) : 24,
 			videoId,
 			voice: { voiceId: flags.voice || undefined, tempo: flags.tempo ?? null, targetWpm: flags["target-wpm"] ?? null },
-			script,
+			script, dialogue,
 			targetSec: flags["target-sec"] ? Number(flags["target-sec"]) : null,
 			format: flags.format || null,
 			overwrite: flags.overwrite === true,

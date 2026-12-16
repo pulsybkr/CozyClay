@@ -66,17 +66,17 @@ export function videoStudioTools({ tool, text }) {
 			},
 			async ({ slug, title, topic, lang, aspect, fps, videoId, voice, tempo, targetWpm, script, defaultSet, targetSec, format, overwrite, rootDir }) => {
 				try {
-					let resolvedTitle = title || "", resolvedLang = lang || "fr", resolvedScript = script ?? [];
+					let resolvedTitle = title || "", resolvedLang = lang || "fr", resolvedScript = script ?? [], dialogue = null;
 					if (videoId && (!script || (Array.isArray(script) && !script.length))) {
 						const imported = await importProposalFromNouveau({ videoId });
 						resolvedTitle = resolvedTitle || imported.title;
 						resolvedLang = lang || imported.lang;
-						resolvedScript = imported.script;
+						resolvedScript = imported.script; dialogue = imported.dialogue ?? null;
 					}
 					const { episode, paths } = createEpisode({
 						rootDir, slug, title: resolvedTitle, topic: topic || resolvedTitle, lang: resolvedLang,
 						aspect: aspect || "9:16", fps: fps ?? 24, videoId: videoId ?? null, defaultSet: defaultSet || "main", targetSec, format,
-						voice: { voiceId: voice || undefined, tempo, targetWpm }, script: resolvedScript, overwrite: overwrite === true,
+						voice: { voiceId: voice || undefined, tempo, targetWpm }, script: resolvedScript, dialogue, overwrite: overwrite === true,
 					});
 					return text(JSON.stringify({ ok: true, slug: episode.slug, episodeFile: paths.episodeFile, title: episode.title, lang: episode.lang, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, fps: episode.fps, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length }, null, 2));
 				} catch (error) { return errResult("video_create_episode", error); }

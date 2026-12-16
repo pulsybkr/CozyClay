@@ -62,17 +62,17 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 			},
 			[],
 			async ({ slug, videoId, title, lang, aspect, voice, tempo, targetWpm, script, targetSec, format, overwrite }) => {
-				let t = title || "", l = lang || "fr", s = script ?? [];
+				let t = title || "", l = lang || "fr", s = script ?? [], dialogue = null;
 				if (videoId && (!Array.isArray(s) || !s.length)) {
 					const imp = await importProposalFromNouveau({ videoId });
-					t = t || imp.title; l = lang || imp.lang; s = imp.script;
+					t = t || imp.title; l = lang || imp.lang; s = imp.script; dialogue = imp.dialogue ?? null;
 				}
 				const resolvedSlug = slug || (videoId ? String(videoId).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-") : "");
 				let created;
 				try {
 					created = createEpisode({
 						rootDir, slug: resolvedSlug, title: t, topic: t, lang: l, aspect: aspect || "9:16",
-						videoId: videoId ?? null, voice: { voiceId: voice || undefined, tempo, targetWpm }, script: s, targetSec, format, overwrite: overwrite === true,
+						videoId: videoId ?? null, voice: { voiceId: voice || undefined, tempo, targetWpm }, script: s, dialogue, targetSec, format, overwrite: overwrite === true,
 					});
 				} catch (error) { if (error?.code !== "EPISODE_EXISTS") throw error; return { ok: false, code: error.code, slug: error.slug, error: error.message }; }
 				const { episode, paths } = created;

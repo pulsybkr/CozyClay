@@ -1,6 +1,7 @@
 // Word-synced ASS subtitle generator for CozyClay 3D Video Studio (active-word highlight, 9:16 & 16:9 safe zones).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { aspectDimensions, ensureEpisodeDirs, readEpisode } from "./episode.mjs";
+import { subtitleColourOf } from "./dialogue.mjs";
 
 function formatAssTime(sec) {
 	const s = Math.max(0, Number(sec) || 0);
@@ -30,7 +31,8 @@ export function groupSubtitleChunks(words, { maxWords = 3, maxChars = 22 } = {})
 		const token = `${w.w}${w.p ?? ""}`;
 		const nextLen = curLen + (cur.length ? 1 : 0) + token.length;
 		const pauseGap = cur.length ? (Number(w.s) - Number(cur[cur.length - 1].e)) : 0;
-		if (cur.length && (cur.length >= maxWords || nextLen > maxChars || pauseGap > 0.45)) {
+		const otherVoice = cur.length && (w.speaker !== cur[0].speaker || w.kind !== cur[0].kind); // never two characters in one subtitle
+		if (cur.length && (otherVoice || cur.length >= maxWords || nextLen > maxChars || pauseGap > 0.45)) {
 			flush();
 		}
 		cur.push(w);
@@ -84,12 +86,13 @@ export function buildEpisodeSubtitles({ slug, rootDir, maxWords = null, font = "
 			const start = formatAssTime(w.s);
 			const nextStart = activeIdx + 1 < chunk.length ? chunk[activeIdx + 1].s : w.e;
 			const end = formatAssTime(Math.max(w.s + 0.05, nextStart));
-			const line = chunk.map((tok, idx) => {
+			const base = subtitleColourOf(chunk[0], episode.dialogue, { colors: episode.subtitles?.colors });
+			const line = `${base === "&H00FFFFFF&" ? "" : `{\\c${base}}`}${chunk.map((tok, idx) => {
 				const text = escapeAss(`${tok.w}${tok.p ?? ""}`);
 				return idx === activeIdx
-					? `{\\c&H0000D7FF&\\fscx108\\fscy108}${text}{\\c&H00FFFFFF&\\fscx100\\fscy100}`
+					? `{\\c&H0000D7FF&\\fscx108\\fscy108}${text}{\\c${base}\\fscx100\\fscy100}`
 					: text;
-			}).join(" ");
+			}).join(" ")}`;
 			events.push(`Dialogue: 0,${start},${end},Default,,0,0,0,,${line}`);
 		}
 	}
