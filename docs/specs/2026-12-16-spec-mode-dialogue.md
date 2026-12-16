@@ -90,6 +90,48 @@ Après la voix, on ajoute :
 }
 ```
 
+### 4.1 Les voix : une distribution validée, pas un choix libre
+
+Le modèle **propose**, l'utilisateur **valide à l'oreille**, la liste **garde la décision**.
+
+**La liste de base (`distribution`)** est une donnée, une entrée par voix : `voiceId`, nom, genre, âge à l'oreille, ton, rôles conseillés, rôles à éviter, `status` (`validated`, `candidate` ou `rejected`), extrait, date et épisode de validation. Elle vit côté `:8005`, qui la sert par `GET /voice-cast` ; CozyClay la lit et n'en tient pas une copie.
+
+**Choisir une voix pour un personnage**, dans cet ordre :
+1. **Personnage récurrent** : il garde sa voix. Une table par chaîne relie le personnage à son `voiceId`. Changer sa voix demande l'accord de l'utilisateur.
+2. **Nouveau personnage** : le modèle choisit dans les voix `validated`, d'après l'âge, le genre, le ton et le rôle. Deux personnages d'une même vidéo n'ont jamais la même voix ; préférer des timbres bien différents, surtout à genre et âge égaux.
+3. **Aucune voix ne convient** : recherche dans la bibliothèque ElevenLabs (`GET /v1/shared-voices` : langue, genre, âge, ton, usage). Proposer trois candidates avec leur extrait gratuit. La voix choisie entre dans la liste.
+
+**Interdits**
+- Un `voiceId` inventé ou de mémoire : il vient de la liste ou d'une réponse de recherche.
+- Une voix `candidate` ou `rejected` employée sans accord.
+- Remplacer en silence une voix indisponible : erreur claire et proposition de remplacement.
+
+**Avant de payer**, vérifier que chaque `voiceId` existe encore et marche avec `eleven_v4`, en français. Certaines voix de la bibliothèque ont un délai de retrait ou un tarif particulier (`min_notice_period_days`, `include_custom_rates` dans les filtres de l'API) : l'afficher avec la candidate.
+
+**L'extrait ne suffit pas** : une voix peut être bonne seule et fausse dans un dialogue. Elle passe à `validated` après une première prise de dialogue écoutée et acceptée.
+
+Liste de départ :
+
+| Rôle | Voix | `voiceId` | État au 2026-12-16 |
+|---|---|---|---|
+| Père, homme de 35 à 55 ans | Dorian | `R2zfCl7xyI0UyX6zoGu4` | validée dans deux dialogues |
+| Jeune femme, émotion | Natasha Asher | `2oMnSKxLeHBxE0KdeHJD` | validée dans un dialogue |
+| Garçon, adolescent, jeune homme | Noah | `FRY6vOtGqwamgAf39SwP` | validée dans un dialogue |
+| Narratrice | Léa | `KSyQzmsYhFbuOhqj1Xxv` | validée dans un dialogue (narration courte) |
+| Narrateur | Hugo | `3Tp5mYhT9wrfnry9pzvV` | voix par défaut actuelle ; dialogue à revalider |
+| Jeune femme, jeu intense | Morgane | `ZYOBieLaunTiQrTrvNQq` | candidate |
+| Petite fille ou adolescente vive | Philippine | `Yx2a8qp2EqI9c5i8MzBo` | candidate |
+| Adolescente douce | Lucie | `KmqhNPEmmOndTBOPk4mJ` | candidate |
+| Jeune homme sensible | Leon | `5hs4q0PzlPQREPpq7uQ9` | candidate |
+| Homme grave, posé | Victor Belair | `Bb0LeFwVTiJxXB9sE5K6` | candidate |
+| Mère, 35 à 50 ans | Emilie | `d3AXX0BlgJHYFCuH9X88` | candidate |
+| Amie, collègue, spontanée | Mylene | `WQKwBV2Uzw1gSGr69N8I` | candidate |
+| Autorité : patron, médecin, juge | David | `fEtpdogpDkBrq53KdupV` | candidate |
+| Grand-père | Voix grand père | `t4fHUMAMZxaaV2inHOnb` | candidate |
+| Grand-mère | Grandma Clo | `EMuO6fFLrXKOryHzij6K` | candidate (un premier essai n'a pas été retenu) |
+
+Voix d'enfant : la recherche « enfant » en français n'a rien donné d'utilisable. Essayer une voix jeune et claire ; sinon, confier le récit à un adulte qui se souvient.
+
 ## 5. Lot A : `:8005`
 
 Constats faits sur une copie du code du 2026-12-12 : à revérifier avant d'agir.
@@ -105,8 +147,8 @@ Constats faits sur une copie du code du 2026-12-12 : à revérifier avant d'agir
    - Une demande payante n'est **jamais** relancée toute seule, même après un délai dépassé. Chaque morceau réussi est gardé sur disque pour ne pas être repayé.
    - `tempo` : 1 par défaut, mêmes choix que dans la spec de la voix. Original conservé, temps recalculés.
    - Enregistrer un `TTSAudio` avec une voix `dialogue`. `tts/check` renvoie aussi `script`, `segments` et `words`.
-6. **Interface** : choix du mode, puis du type ; une voix par personnage avec écoute d'un extrait ; coût estimé avant de générer ; choix de la vitesse (aucune par défaut) ; lecture avec la réplique en cours mise en valeur.
-7. **Tests** (sans réseau) : modes existants identiques à une capture faite avant ; chaque type produit le bon bloc ; 422 ; chaque contrôle de la section 3.2 ; découpage entre répliques ; aucune relance après un délai dépassé ; temps recalculés.
+6. **Interface** : choix du mode, puis du type ; une voix par personnage, proposée depuis la distribution (section 4.1), avec écoute de l'extrait, remplacement et recherche ; coût estimé avant de générer ; choix de la vitesse (aucune par défaut) ; lecture avec la réplique en cours mise en valeur.
+7. **Tests** (sans réseau) : modes existants identiques à une capture faite avant ; chaque type produit le bon bloc ; 422 ; chaque contrôle de la section 3.2 ; choix des voix (récurrent, liste, aucune voix adaptée, voix retirée, deux personnages avec la même voix) ; découpage entre répliques ; aucune relance après un délai dépassé ; temps recalculés.
 
 ## 6. Lot B : CozyClay
 
@@ -123,8 +165,8 @@ Constats faits sur une copie du code du 2026-12-12 : à revérifier avant d'agir
 
    **Ne pas transformer la vidéo en suite de visages centrés** : les plans de coupe, inserts, plans larges et angles variés gardent leur place (règles de variété de `2026-12-08-spec-gestes-et-finitions.md`, section 2.1).
 6. **Consignes** : le manuel, les messages du réalisateur et le skill disent que la voix est un narrateur hors champ. Garder cette phrase pour les épisodes à une voix, et ajouter une section dialogue : champ-contrechamp, plan de réaction, même côté de la ligne entre deux personnages, coupe de préférence au changement de personnage. Mêmes consignes côté MCP et côté agent.
-7. **Sous-titres** : ne jamais mélanger deux personnages dans un même groupe. Une couleur par personnage : option, éteinte par défaut.
-8. **Tests** (sans réseau) : épisode à une voix inchangé (même timeline, mêmes bouches, mêmes sous-titres) ; import ; `says` automatique, manuel, réplique coupée, narrateur à l'image ; sous-titres au changement de personnage ; aucun repli sur une voix unique ; parité agent et MCP.
+7. **Sous-titres** : ne jamais mélanger deux personnages dans un même groupe. **Une couleur par personnage**, active par défaut en mode dialogue, jamais pour un épisode à une voix. La couleur est fixe pour un personnage récurrent, bien lisible sur fond clair et sombre, et différente du jaune du mot en cours (`&H0000D7FF&`). La narration reste en blanc, même quand le narrateur joue aussi dans la scène.
+8. **Tests** (sans réseau) : épisode à une voix inchangé (même timeline, mêmes bouches, mêmes sous-titres) ; import ; `says` automatique, manuel, réplique coupée, narrateur à l'image ; sous-titres au changement de personnage, couleur par personnage, narration en blanc ; aucun repli sur une voix unique ; parité agent et MCP.
 
 Fichiers principaux : `episode.mjs`, `nouveau-voice.mjs`, `elevenlabs-voice.mjs`, `plan.mjs`, `cast-skins.mjs`, `subtitles.mjs`, `manual.mjs`, `director-messages.mjs`, `bin/agent/video-studio-tools.mjs`, `mcp/video-studio.mjs`, `SKILL.md`. Limite de 250 lignes : mettre la logique dans un nouveau module (par exemple `dialogue.mjs`).
 
@@ -141,9 +183,11 @@ Fichiers principaux : `episode.mjs`, `nouveau-voice.mjs`, `elevenlabs-voice.mjs`
 - L'utilisateur a écouté et validé les deux voix.
 - Les trois modes existants et un épisode à une voix donnent le même résultat qu'avant.
 
-## 9. Décisions laissées à l'utilisateur
-- Faut-il un type de plus au lancement ?
-- Une voix fixe par personnage récurrent, ou un choix à chaque vidéo ?
-- Sous-titres d'une couleur par personnage : utile ou non ?
+## 9. Décisions prises (2026-12-16)
+- Cinq types au lancement, sans en ajouter pour le moment.
+- Un personnage récurrent garde toujours la même voix.
+- Une couleur de sous-titre par personnage.
+
+Reste à faire par l'utilisateur : écouter les voix `candidate`.
 
 Contraintes : aucune clé ni adresse privée dans le code, les tests ou les documents ; aucun appel payant sans accord ; aucune migration sans accord.
