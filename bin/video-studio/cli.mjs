@@ -2,7 +2,7 @@
 // CLI entrypoint for CozyClay 3D Video Studio (Phase 1: create, voice, plan, status, list).
 import { existsSync, readFileSync } from "node:fs";
 import { createEpisode, episodePaths, listEpisodes, readEpisode } from "./episode.mjs";
-import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "./nouveau-voice.mjs";
+import { generateEpisodeVoice, voiceAnswer, importProposalFromNouveau } from "./nouveau-voice.mjs";
 import { cinematicFlag, directionSummary } from "./cinematic.mjs";
 import { planEpisode } from "./plan.mjs";
 import { syncEpisodeScene } from "./sync-scene.mjs";
@@ -88,7 +88,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 			aspect: flags.aspect || "9:16",
 			fps: flags.fps ? Number(flags.fps) : 24,
 			videoId,
-			voice: flags.voice ? { voiceId: flags.voice } : null,
+			voice: { voiceId: flags.voice || undefined, tempo: flags.tempo ?? null, targetWpm: flags["target-wpm"] ?? null },
 			script,
 			targetSec: flags["target-sec"] ? Number(flags["target-sec"]) : null,
 			format: flags.format || null,
@@ -104,11 +104,12 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 			rootDir,
 			videoId: flags["video-id"] || null,
 			voice: flags.voice || null,
-			tempo: flags.tempo ? Number(flags.tempo) : null,
+			tempo: flags.tempo ?? null,
+			targetWpm: flags["target-wpm"] ?? null,
 			force: flags.force === true,
 			mock: flags.mock === true,
 		});
-		return { ...res, indexedWords: formatIndexedWords(res.words) };
+		return voiceAnswer(slug, res);
 	}
 
 	if (cmd === "plan") {
@@ -245,7 +246,7 @@ async function dispatchVideoCli(cmd, positional, flags, rootDir) {
 		ok: true,
 		usage: [
 			"node bin/video-studio/cli.mjs create <slug> [--title ...] [--lang fr|en] [--aspect 9:16|16:9] [--target-sec N|--format long] [--video-id <id>] [--script ...|--script-file ...] [--overwrite]",
-			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea] [--tempo 1.3] [--mock] [--force]",
+			"node bin/video-studio/cli.mjs voice <slug> [--video-id <id>] [--voice hugo|lea|upload] [--tempo normal|dynamique|rapide|tres-rapide|<0.7-2> | --target-wpm <n>] [--mock] [--force]   (no speed by default)",
 			"node bin/video-studio/cli.mjs plan <slug> [--cinematic | --no-cinematic]",
 			"node bin/video-studio/cli.mjs sync <slug> [--reset-cameras] [--no-cast]",
 			"node bin/video-studio/cli.mjs stills <slug> [--visual-review | --auto-fix] [--shots S1,S2] [--scale 0.5] [--mock] [--force] [--studio-url ...]",

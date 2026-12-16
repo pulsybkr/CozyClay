@@ -5,7 +5,7 @@ import { createEpisode, readEpisode, writeEpisode } from "../bin/video-studio/ep
 import { CINEMATIC_HELP, directionSummary } from "../bin/video-studio/cinematic.mjs";
 import { applyPlanFields, hasPlanFields } from "../bin/video-studio/plan-merge.mjs";
 import { HOOK_TYPES } from "../bin/video-studio/hook-catalogue.mjs";
-import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../bin/video-studio/nouveau-voice.mjs";
+import { generateEpisodeVoice, voiceAnswer, importProposalFromNouveau } from "../bin/video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
 import { renderEpisodeStills } from "../bin/video-studio/stills.mjs";
@@ -54,6 +54,8 @@ export function videoStudioTools({ tool, text }) {
 					fps: z.number().int().min(12).max(60).optional(),
 					videoId: z.string().min(1).optional().describe("Optional :8005 video ID to import narration script and link TTS"),
 					voice: z.string().optional().describe("Voice preset ('hugo', 'lea') or ElevenLabs voiceId"),
+					tempo: z.union([z.number().min(0.7).max(2.0), z.enum(["normal", "dynamique", "rapide", "tres-rapide"])]).optional().describe("The narration's speed, only when the user asks for one; none by default"),
+					targetWpm: z.number().min(60).max(400).optional().describe("Words a minute instead of tempo"),
 					script: z.union([z.string(), z.array(z.string())]).optional(),
 					defaultSet: z.string().optional(),
 					targetSec: z.number().min(5).max(1800).optional().describe("Target length in seconds; over 120 s the episode is long form (acts, many sets and cuts). Omit for a short"),
@@ -62,7 +64,7 @@ export function videoStudioTools({ tool, text }) {
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, title, topic, lang, aspect, fps, videoId, voice, script, defaultSet, targetSec, format, overwrite, rootDir }) => {
+			async ({ slug, title, topic, lang, aspect, fps, videoId, voice, tempo, targetWpm, script, defaultSet, targetSec, format, overwrite, rootDir }) => {
 				try {
 					let resolvedTitle = title || "", resolvedLang = lang || "fr", resolvedScript = script ?? [];
 					if (videoId && (!script || (Array.isArray(script) && !script.length))) {
@@ -74,7 +76,7 @@ export function videoStudioTools({ tool, text }) {
 					const { episode, paths } = createEpisode({
 						rootDir, slug, title: resolvedTitle, topic: topic || resolvedTitle, lang: resolvedLang,
 						aspect: aspect || "9:16", fps: fps ?? 24, videoId: videoId ?? null, defaultSet: defaultSet || "main", targetSec, format,
-						voice: voice ? { voiceId: voice } : null, script: resolvedScript, overwrite: overwrite === true,
+						voice: { voiceId: voice || undefined, tempo, targetWpm }, script: resolvedScript, overwrite: overwrite === true,
 					});
 					return text(JSON.stringify({ ok: true, slug: episode.slug, episodeFile: paths.episodeFile, title: episode.title, lang: episode.lang, aspect: episode.aspect, format: episode.format, targetSec: episode.targetSec, fps: episode.fps, videoId: episode.source?.videoId ?? null, beatCount: episode.script.length }, null, 2));
 				} catch (error) { return errResult("video_create_episode", error); }
@@ -86,23 +88,25 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Synthesize episode narration and word timestamps",
 				description:
-					"Generate episodes/<slug>/audio/voice.wav and word-level words.json via the local :8005 TTS/ASR server (ElevenLabs v4 Hugo/Léa + Deepgram, accelerated with ffmpeg atempo) when the episode has a videoId, " +
+					"Generate episodes/<slug>/audio/voice.wav and word-level words.json via the local :8005 TTS/ASR server (ElevenLabs v4 Hugo/Léa + Deepgram) when the episode has a videoId, " +
 					"else straight from ElevenLabs with the server's own key (timed by its alignment), or pass mock: true for an offline deterministic dry-run. Returns the indexed word list for cut cueing. " +
-					"If it fails, stop and tell the user: never read .env or call a TTS API yourself.",
+					"If it fails, stop and tell the user: never read .env or call a TTS API yourself." +
+					" No speed by default: tempo only when the user asks for one (\"normal\" 1, \"dynamique\" 1.1, \"rapide\" 1.2, \"tres-rapide\" 1.3, or a number 0.7-2), or targetWpm (words a minute, tempo chosen from the take); a new speed reuses the take, never paying again. An audio imported into :8005 (voice \"upload\") is used as it is whatever the text's length; only force: true pays for a new take.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					videoId: z.string().min(1).optional(),
-					voice: z.string().optional(),
-					tempo: z.number().min(0.7).max(2.0).optional(),
+					voice: z.string().optional().describe("Voice preset ('hugo', 'lea'), ElevenLabs voiceId, or 'upload' for the audio imported into :8005"),
+					tempo: z.union([z.number().min(0.7).max(2.0), z.enum(["normal", "dynamique", "rapide", "tres-rapide"])]).optional().describe("Only when the user asks for a speed; none by default"),
+					targetWpm: z.number().min(60).max(400).optional().describe("Words a minute instead of tempo; not both"),
 					force: z.boolean().optional(),
 					mock: z.boolean().optional(),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, videoId, voice, tempo, force, mock, rootDir }) => {
+			async ({ slug, videoId, voice, tempo, targetWpm, force, mock, rootDir }) => {
 				try {
-					const res = await generateEpisodeVoice({ slug, rootDir, videoId: videoId ?? null, voice: voice ?? null, tempo: tempo ?? null, force: force === true, mock: mock === true });
-					return text(JSON.stringify({ ok: true, slug, cached: res.cached, provider: res.provider, reused: res.reused, voiceId: res.voiceId, tempo: res.tempo, durationSec: res.durationSec, wordCount: res.wordCount, indexedWords: formatIndexedWords(res.words) }, null, 2));
+					const res = await generateEpisodeVoice({ slug, rootDir, videoId: videoId ?? null, voice: voice ?? null, tempo: tempo ?? null, targetWpm: targetWpm ?? null, force: force === true, mock: mock === true });
+					return text(JSON.stringify(voiceAnswer(slug, res), null, 2));
 				} catch (error) { return errResult("video_voice", error); }
 			},
 		),

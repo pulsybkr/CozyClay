@@ -55,7 +55,8 @@ try {
 	const budget = beatBudget(360);
 	assert.equal(budget.length, 7);
 	assert.ok(Math.abs(budget.reduce((sum, beat) => sum + beat.sec, 0) - 360) <= 20);
-	assert.ok(Math.abs(targetWords(360) - 970) <= 10, "about 2.7 words a second");
+	assert.equal(targetWords(360), 1260, "3.5 words a second with no speed (the measured raw pace, length.mjs)");
+	assert.equal(targetWords(360, 1.2), 1510, "a speed multiplies the budget");
 	const shortEp = createEpisode({ rootDir: tmpRoot, slug: "court", script: ["Un."] }).episode;
 	assert.equal(shortEp.format, "short");
 	assert.equal(shortEp.targetSec, null);
@@ -64,7 +65,7 @@ try {
 	const shortMsg = setupMessage({ slug: "x", idea: "gravité", aspect: "9:16", voice: "hugo" });
 	assert.ok(shortMsg.includes("6 à 10 phrases courtes") && !shortMsg.includes("ACTE PAR ACTE") && !shortMsg.includes("targetSec"));
 	const longMsg = setupMessage({ slug: "x", idea: "rembobiner", aspect: "16:9", voice: "hugo", ...normalizeLength({ targetSec: 360 }) });
-	assert.ok(longMsg.includes("960 mots") || longMsg.includes("970 mots"), "the script's word count");
+	assert.ok(longMsg.includes("1260 mots") && longMsg.includes("3,5 mots par seconde"), "the script's word count");
 	assert.ok(longMsg.includes("Cold open") && longMsg.includes("Cliffhanger") && longMsg.includes("C'est réel"), "the seven beats");
 	assert.ok(longMsg.includes("targetSec: 360") && longMsg.includes("merge: true") && longMsg.includes("MÊME décor"), "length, act-by-act plan, sets reused across acts");
 
@@ -186,6 +187,7 @@ try {
 	const mp3 = (sec) => { const out = join(tmpRoot, "mock.wav"); writeFileSync(out, wavBytes(sec)); const mp3File = join(tmpRoot, "mock.mp3"); execFileSync("ffmpeg", ["-y", "-v", "error", "-i", out, "-c:a", "libmp3lame", mp3File]); return readFileSync(mp3File); };
 	const fetchImpl = async (url, init = {}) => {
 		const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+		if (String(url).endsWith("/tts/check")) return json({ exists: false });
 		if (String(url).endsWith("/tts/elevenlabs")) { lastText = JSON.parse(init.body).text; requests.push(lastText); return json({ audioPath: "/audio/take.mp3" }); }
 		if (String(url).endsWith("/audio/take.mp3")) { const words = lastText.split(/\s+/).length; return { ok: true, status: 200, arrayBuffer: async () => { const b = mp3(words * 0.25); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); } }; }
 		if (String(url).includes("/tts/transcribe")) return json({ words: lastText.split(/\s+/).map((w, i) => ({ word: w, start: i * 0.25, end: i * 0.25 + 0.2 })) });

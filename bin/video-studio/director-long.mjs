@@ -4,7 +4,7 @@
 // director-gate.mjs call these; a short episode never reaches them.
 import { existsSync } from "node:fs";
 import { episodePaths, readEpisode, writeEpisode } from "./episode.mjs";
-import { beatBudget, lengthProfile, normalizeLength, SPOKEN_WORDS_PER_SEC, targetWords } from "./length.mjs";
+import { beatBudget, lengthProfile, normalizeLength, spokenWordsPerSec, targetWords } from "./length.mjs";
 import { planEpisode } from "./plan.mjs";
 
 const minutes = (sec) => `${Math.round(sec / 60)} minutes`;
@@ -14,7 +14,7 @@ const MOTION_BLOCK_SHOTS = 14; // beyond this many shots a set's motion is writt
 export function longScriptRequest({ idea, targetSec }) {
 	const budget = beatBudget(targetSec), profile = lengthProfile({ targetSec });
 	const beats = budget.map((beat) => `   ${beat.n}. ${beat.label} : environ ${beat.sec} s, ${beat.words} mots. ${beat.brief}.`).join("\n");
-	return `Écris le script de narration d'une vidéo LONGUE (environ ${minutes(targetSec)}, ${targetSec} s) à partir de cette idée : « ${idea} ». Compte ${targetWords(targetSec)} mots en tout (la voix dit environ ${String(SPOKEN_WORDS_PER_SEC).replace(".", ",")} mots par seconde) : compte-les avant d'appeler video_voice, chaque caractère coûte.
+	return `Écris le script de narration d'une vidéo LONGUE (environ ${minutes(targetSec)}, ${targetSec} s) à partir de cette idée : « ${idea} ». Compte ${targetWords(targetSec)} mots en tout (la voix dit environ ${String(spokenWordsPerSec()).replace(".", ",")} mots par seconde) : compte-les avant d'appeler video_voice, chaque caractère coûte.
 Structure en actes qui suivent la formule « What if » en sept temps, avec ce poids :
 ${beats}
 Découpe les temps 3 et 4, les plus longs, en plusieurs actes d'environ 60 à 90 s chacun : environ ${profile.actHint} actes en tout, jamais un acte de plus de 2 minutes. Chaque acte monte d'un cran, a son lieu et son enjeu, et finit sur une relance.

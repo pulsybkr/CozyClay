@@ -85,8 +85,9 @@ export async function synthesizeChunked({ chunks, paths, voiceKey, effTempo, fps
 	let offsetSec = 0, cachedChunks = 0;
 	for (let i = 0; i < chunks.length; i += 1) {
 		const text = chunks[i].join("\n");
-		const key = createHash("sha256").update(JSON.stringify({ text, voiceKey, effTempo })).digest("hex").slice(0, 16);
-		const mp3 = join(dir, `${key}.mp3`), asrFile = join(dir, `${key}.json`), wav = join(dir, `${key}.wav`);
+		// the speed is not part of a take: another speed reuses the chunk's mp3 and words, only its wav is made again
+		const key = createHash("sha256").update(JSON.stringify({ text, voiceKey })).digest("hex").slice(0, 16);
+		const mp3 = join(dir, `${key}.mp3`), asrFile = join(dir, `${key}.json`), wav = join(dir, `${key}-t${effTempo}.wav`);
 		let asrWords;
 		if (existsSync(mp3) && existsSync(asrFile)) {
 			asrWords = JSON.parse(readFileSync(asrFile, "utf8"));

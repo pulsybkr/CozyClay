@@ -1,4 +1,5 @@
 // Episode contract and storage helpers for CozyClay 3D Video Studio (episodes/<slug>/).
+import { resolveTempo } from "./voice-tempo.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -222,8 +223,7 @@ export function createEpisode({
 			provider: "elevenlabs",
 			modelId: "eleven_v4",
 			voiceId: voice?.voiceId || "hugo",
-			speed: voice?.speed != null && Number.isFinite(Number(voice.speed)) ? Number(voice.speed) : 1.15,
-			tempo: voice?.tempo != null && Number.isFinite(Number(voice.tempo)) ? Number(voice.tempo) : 1.3,
+			speed: voice?.speed != null && Number.isFinite(Number(voice.speed)) ? Number(voice.speed) : 1, ...resolveTempo({ tempo: voice?.tempo, targetWpm: voice?.targetWpm }), // no speed by default
 		},
 		script: normalizeScriptBeats(script),
 		science: Array.isArray(science) ? science : [],

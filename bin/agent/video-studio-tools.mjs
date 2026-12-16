@@ -5,7 +5,7 @@ import { createEpisode, readEpisode, writeEpisode } from "../video-studio/episod
 import { CINEMATIC_HELP, directionSummary } from "../video-studio/cinematic.mjs";
 import { applyPlanFields, hasPlanFields } from "../video-studio/plan-merge.mjs";
 import { HOOK_TYPES } from "../video-studio/hook-catalogue.mjs";
-import { formatIndexedWords, generateEpisodeVoice, importProposalFromNouveau } from "../video-studio/nouveau-voice.mjs";
+import { generateEpisodeVoice, voiceAnswer, importProposalFromNouveau } from "../video-studio/nouveau-voice.mjs";
 import { planEpisode } from "../video-studio/plan.mjs";
 import { syncEpisodeScene } from "../video-studio/sync-scene.mjs";
 import { dressEpisodeSet } from "../video-studio/dress-set.mjs";
@@ -54,13 +54,14 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				lang: { type: "string", enum: ["fr", "en"] },
 				aspect: { type: "string", enum: ["9:16", "16:9"] },
 				voice: { type: "string", description: "'hugo' (default) or 'lea' or ElevenLabs voiceId" },
+				tempo: { type: "string", description: "A name or a number as text (\"1.15\"). The narration's speed, only when the user asks for one: \"normal\", \"dynamique\", \"rapide\", \"tres-rapide\" or 0.7-2; none by default" }, targetWpm: { type: "number", description: "Words a minute instead of tempo" },
 				script: { type: "array", items: { type: "string" }, description: "Narration beat lines (optional when videoId is given)" },
 				targetSec: { type: "number", description: "Target length in seconds. Over 120 s the episode is long form (acts, many sets and cuts); omit for a short" },
 				format: { type: "string", enum: ["short", "long"], description: "'long' alone means a 6-minute target" },
 				overwrite: { type: "boolean", description: "Default false: an existing episode is refused (code EPISODE_EXISTS) and left as it is. true: start the existing episode again from nothing (its episode.json is emptied: sets, shots, edit)" },
 			},
 			[],
-			async ({ slug, videoId, title, lang, aspect, voice, script, targetSec, format, overwrite }) => {
+			async ({ slug, videoId, title, lang, aspect, voice, tempo, targetWpm, script, targetSec, format, overwrite }) => {
 				let t = title || "", l = lang || "fr", s = script ?? [];
 				if (videoId && (!Array.isArray(s) || !s.length)) {
 					const imp = await importProposalFromNouveau({ videoId });
@@ -71,7 +72,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 				try {
 					created = createEpisode({
 						rootDir, slug: resolvedSlug, title: t, topic: t, lang: l, aspect: aspect || "9:16",
-						videoId: videoId ?? null, voice: voice ? { voiceId: voice } : null, script: s, targetSec, format, overwrite: overwrite === true,
+						videoId: videoId ?? null, voice: { voiceId: voice || undefined, tempo, targetWpm }, script: s, targetSec, format, overwrite: overwrite === true,
 					});
 				} catch (error) { if (error?.code !== "EPISODE_EXISTS") throw error; return { ok: false, code: error.code, slug: error.slug, error: error.message }; }
 				const { episode, paths } = created;
@@ -81,19 +82,19 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_voice",
-			"Synthesize episode voiceover via :8005 (ElevenLabs v4 Hugo/Léa + Deepgram word alignment + ffmpeg atempo) when the episode has a videoId, else straight from ElevenLabs with the server's key, or mock: true offline. Returns indexedWords for word-cued cut planning. If it fails, stop and tell the user: never read .env or call a TTS API yourself.",
+			"Synthesize episode voiceover via :8005 (ElevenLabs v4 Hugo/Léa + Deepgram word alignment) when the episode has a videoId, else straight from ElevenLabs with the server's key, or mock: true offline. Returns indexedWords for word-cued cut planning. If it fails, stop and tell the user: never read .env or call a TTS API yourself. No speed by default: tempo only when the user asks for one (\"normal\" 1, \"dynamique\" 1.1, \"rapide\" 1.2, \"tres-rapide\" 1.3, or a number 0.7-2), or targetWpm (words a minute, tempo chosen from the take); a new speed reuses the take, never paying again. An audio imported into :8005 (voice \"upload\") is used as it is whatever the text's length; only force: true pays for a new take.",
 			{
 				slug: { type: "string" },
 				videoId: { type: "string" },
-				voice: { type: "string" },
-				tempo: { type: "number" },
+				voice: { type: "string", description: "'hugo', 'lea', an ElevenLabs voiceId, or 'upload' for the audio imported into :8005" },
+				tempo: { type: "string", description: "A name or a number as text (\"1.15\"). Only when the user asks for a speed: \"normal\", \"dynamique\", \"rapide\", \"tres-rapide\" or 0.7-2; none by default" }, targetWpm: { type: "number", description: "Words a minute instead of tempo; not both" },
 				force: { type: "boolean" },
 				mock: { type: "boolean" },
 			},
 			["slug"],
-			async ({ slug, videoId, voice, tempo, force, mock }) => {
-				const res = await generateEpisodeVoice({ slug, rootDir, videoId: videoId ?? null, voice: voice ?? null, tempo: tempo ?? null, force: force === true, mock: mock === true });
-				return { ok: true, slug, cached: res.cached, provider: res.provider, durationSec: res.durationSec, wordCount: res.wordCount, indexedWords: formatIndexedWords(res.words) };
+			async ({ slug, videoId, voice, tempo, targetWpm, force, mock }) => {
+				const res = await generateEpisodeVoice({ slug, rootDir, videoId: videoId ?? null, voice: voice ?? null, tempo: tempo ?? null, targetWpm: targetWpm ?? null, force: force === true, mock: mock === true });
+				return voiceAnswer(slug, res);
 			},
 		),
 

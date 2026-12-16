@@ -1,6 +1,8 @@
 // The narration straight from ElevenLabs, for an episode with no :8005 videoId (nouveau-voice.mjs). The key is read
 // where the CozyClay server runs (.env, loadVideoEnv) and never reaches the agent; the words' times come from the
 // answer's character alignment, so no transcription is needed.
+import { modelTakesSpeed } from "./nouveau-tts.mjs";
+
 const TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech";
 
 /** The spoken words of an ElevenLabs character alignment, [{ w, s, e }] in seconds: a run of characters between
@@ -28,7 +30,7 @@ export async function synthesizeDirect({ apiKey, text, voiceId, modelId, speed, 
 	const res = await fetchImpl(`${TTS_URL}/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
 		method: "POST",
 		headers: { "xi-api-key": apiKey, "content-type": "application/json" },
-		body: JSON.stringify({ text, model_id: modelId, voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: Math.max(0.7, Math.min(1.2, speed)) } }),
+		body: JSON.stringify({ text, model_id: modelId, voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, ...(modelTakesSpeed(modelId) ? { speed: Math.max(0.7, Math.min(1.2, speed)) } : {}) } }),
 		signal: AbortSignal.timeout(180_000),
 	});
 	if (!res.ok) throw new Error(`ElevenLabs TTS HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);

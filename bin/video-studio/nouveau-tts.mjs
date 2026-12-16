@@ -1,0 +1,57 @@
+// The :8005 voice service's calls (nouveau-voice.mjs decides when to make each): what audio the video already has
+// (tts/check), a new take (tts/elevenlabs), and an audio's download with its word times (its transcript, else tts/transcribe).
+// An audio imported into :8005 (made outside, several voices) is marked "upload" on any of source, voice or model.
+
+export async function fetchJson(url, options, fetchImpl) {
+	const res = await fetchImpl(url, options);
+	if (!res.ok) throw new Error(`HTTP ${res.status} on ${url}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+	return res.json();
+}
+
+const videoUrl = (baseUrl, videoId, rest) => `${baseUrl}/api/videos/${encodeURIComponent(videoId)}/${rest}`;
+
+/** ElevenLabs v3 and v4 have no speed setting: it is not sent for them. */
+export const modelTakesSpeed = (modelId) => !/^eleven_v[34]\b/i.test(String(modelId ?? ""));
+
+/** The audio :8005 already holds for the video, or null: { audioPath, upload, voice, key, transcript }. `key` changes when a new
+ *  audio is imported, so a cached take of the old one is not used. Throws when the service does not answer. */
+export async function checkNouveauAudio({ baseUrl, videoId, fetchImpl }) {
+	const chk = await fetchJson(videoUrl(baseUrl, videoId, "tts/check"), { signal: AbortSignal.timeout(15_000) }, fetchImpl);
+	const audioPath = chk?.audioPath ?? chk?.audio_path ?? chk?.path;
+	if (!audioPath || chk?.file_exists === false) return null;
+	const upload = [chk?.source, chk?.voice, chk?.model, chk?.voiceId, chk?.voice_id].some((v) => String(v ?? "").toLowerCase() === "upload");
+	const voice = String(chk?.voiceId ?? chk?.voice_id ?? chk?.voice ?? "").replace(/^elevenlabs:/i, "");
+	const key = JSON.stringify([audioPath, chk?.id, chk?.duration ?? chk?.durationSec, chk?.size, chk?.mtime ?? chk?.updated_at ?? chk?.created_at]);
+	const transcript = chk?.has_transcript && Array.isArray(chk?.transcript) ? chk.transcript : null;
+	return { audioPath, upload, voice, key, transcript };
+}
+
+/** Downloads an audio of :8005 and its words: { mp3Bytes, asrWords }. */
+export async function readNouveauAudio({ baseUrl, videoId, audioPath, transcript = null, lang, fetchImpl }) {
+	const dlUrl = audioPath.startsWith("http") ? audioPath : `${baseUrl}${audioPath.startsWith("/") ? "" : "/"}${audioPath}`;
+	const audioRes = await fetchImpl(dlUrl, { signal: AbortSignal.timeout(60_000) });
+	if (!audioRes.ok) throw new Error(`:8005 audio download HTTP ${audioRes.status}`);
+	const mp3Bytes = Buffer.from(await audioRes.arrayBuffer());
+	const kept = (transcript ?? []).flatMap((seg) => (Array.isArray(seg?.words) ? seg.words : []));
+	if (kept.length) return { mp3Bytes, asrWords: kept };
+	const form = new FormData();
+	form.append("file", new Blob([mp3Bytes], { type: "audio/mpeg" }), "audio.mp3");
+	const tr = await fetchJson(videoUrl(baseUrl, videoId, `tts/transcribe?lang=${encodeURIComponent(lang)}`), { method: "POST", body: form, signal: AbortSignal.timeout(180_000) }, fetchImpl);
+	const segs = Array.isArray(tr?.transcript) ? tr.transcript : Array.isArray(tr?.segments) ? tr.segments : [];
+	return { mp3Bytes, asrWords: Array.isArray(tr?.words) ? tr.words : segs.flatMap((seg) => (Array.isArray(seg?.words) ? seg.words : [])) };
+}
+
+/** One new take of `text` (a paid request), then its download and words. */
+export async function generateViaNouveau({ baseUrl, videoId, text, voiceId, modelId, speed, lang, fetchImpl }) {
+	const body = { text, voiceId, modelId, stability: 0.5, similarityBoost: 0.75, style: 0, useSpeakerBoost: true };
+	if (modelTakesSpeed(modelId)) body.speed = Math.max(0.7, Math.min(1.2, speed));
+	const res = await fetchJson(videoUrl(baseUrl, videoId, "tts/elevenlabs"), {
+		method: "POST",
+		headers: { "content-type": "application/json", accept: "application/json" },
+		body: JSON.stringify(body),
+		signal: AbortSignal.timeout(180_000),
+	}, fetchImpl);
+	const audioPath = res?.audioPath ?? res?.audio_path ?? res?.path ?? res?.url;
+	if (!audioPath) throw new Error(`:8005 TTS returned no audioPath for video "${videoId}".`);
+	return { ...(await readNouveauAudio({ baseUrl, videoId, audioPath, lang, fetchImpl })), reused: false };
+}

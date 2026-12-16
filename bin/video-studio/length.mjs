@@ -1,7 +1,11 @@
 // How long a video is meant to be, and what that changes. Two formats: "short" (15-60 s, the default: 6-10 short
 // sentences, 2-4 sets) and "long" (a few minutes to a quarter of an hour: acts, many sets, many cuts). The episode keeps
 // `format` and `targetSec`; the planner, the pace audit and the director's prompts read the profile built here.
-export const SPOKEN_WORDS_PER_SEC = 2.7; // after the voice's tempo (the What If formula's own figure)
+// Words a second of the voice as made, before any speed: 3.5 is the median of 70 narrations voiced through :8005 (words.json
+// count / voice duration × its tempo, measured 2026-12-16 on episodes/*; range 2.8 to 4.4). The old 2.7 was a writing figure
+// tied to a ×1.3 speed. With no speed asked (voice-tempo.mjs) the budget is this; a speed multiplies it.
+const RAW_WORDS_PER_SEC = 3.5;
+export const spokenWordsPerSec = (tempo = 1) => Number((RAW_WORDS_PER_SEC * (Number(tempo) > 0 ? Number(tempo) : 1)).toFixed(2));
 const DEFAULT_LONG_SEC = 360;
 const MAX_TARGET_SEC = 1800;
 const LONG_FROM_SEC = 120; // a target above this is long form
@@ -45,10 +49,10 @@ export function lengthProfile(source) {
 	};
 }
 
-/** What the script must weigh, beat by beat, for a target length: seconds and words (about 2.7 words a second). */
-export function beatBudget(targetSec) {
+/** What the script must weigh, beat by beat, for a target length: seconds and words (spokenWordsPerSec at that tempo). */
+export function beatBudget(targetSec, tempo = 1) {
 	const total = Math.max(1, Number(targetSec) || DEFAULT_LONG_SEC);
-	return BEATS.map((beat) => ({ ...beat, sec: round5(total * beat.share), words: Math.round(total * beat.share * SPOKEN_WORDS_PER_SEC / 10) * 10 }));
+	return BEATS.map((beat) => ({ ...beat, sec: round5(total * beat.share), words: Math.round(total * beat.share * spokenWordsPerSec(tempo) / 10) * 10 }));
 }
 
-export const targetWords = (targetSec) => Math.round((Number(targetSec) || DEFAULT_LONG_SEC) * SPOKEN_WORDS_PER_SEC / 10) * 10;
+export const targetWords = (targetSec, tempo = 1) => Math.round((Number(targetSec) || DEFAULT_LONG_SEC) * spokenWordsPerSec(tempo) / 10) * 10;
