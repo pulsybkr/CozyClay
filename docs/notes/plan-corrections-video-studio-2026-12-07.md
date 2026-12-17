@@ -63,6 +63,8 @@ Rien n'est commencé. Je ne code qu'à ta consigne.
 
 ### Bloc 3 — Ce que tu ressens à l'écran
 
+> **Décision Pulsy, 2026-12-08 : le lot H (rythme) est écarté** (« le H ne m'intéresse pas »). Du bloc 3, seul le lot I (visages) reste. Plan : `plan-lot-I-visages-2026-12-08.md`.
+
 | Lot | Ce qu'il règle | Fichiers principaux | Palier | Taille | Preuve |
 |---|---|---|---|---|---|
 | **H. Rythme** | Voix moins dense avec des pauses ; durée calculée sur le vrai débit ; coupe possible sur une virgule ; retour sur un plan déjà tourné ; plafond de temps par décor ; alertes de rythme bloquantes | `bin/video-studio/length.mjs`, `plan.mjs`, `director-gate.mjs`, `episode.mjs`, `nouveau-voice.mjs` | P2 | moyen | test + œil |
