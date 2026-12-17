@@ -101,3 +101,10 @@ Deux enseignements :
 
 - La version 1 est devenue assez bonne pour que la correction ne la batte plus nettement. La spec départage alors par les huit avis des duels et laisse l'autre version à un clic.
 - Le lecteur demande toujours de couper la voix off et l'appel à réagir, et la correction le suivait. Corrigé dans les prompts après les essais, **non réessayé**.
+
+## 9. Deux remarques de Pulsy après le lot (17/12)
+
+1. **Toujours la même formule** (le hook, puis le narrateur). Vérifié : sur les huit textes produits, la voix off arrivait à la réplique 3 ou 4. Le prompt l'imposait. Ajout de quatre formes de montage (`plan.shape`, ligne `FORME` choisie par le service) : essayées sur trois histoires, suivies trois fois.
+2. **On ne comprend pas toujours, trop de contraintes.** Un prompt réduit à l'essentiel a été écrit (1 300 mots au lieu de 3 270) et comparé à l'ancien sur les trois mêmes histoires : plus clair selon 5 avis sur 6, mais il perd les six duels (entrée plus lente, fin plus sage).
+
+Textes et chiffres : `docs/contenu-chaines-2026-12-14/essais-formes-et-prompt-simple-2026-12-17.md`. **Décision de Pulsy : garder l'ancien prompt**, avec les formes. La spec est à jour ; une seule règle de compréhension a été ajoutée au prompt (personne ne réagit à une chose qu'on n'a pas entendue), non réessayée.
