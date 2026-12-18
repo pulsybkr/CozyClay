@@ -94,7 +94,8 @@ const BEFORE = {
 	// abs 35988.71533513136)
 	// demo bowl again before a hand target on a surface became the palm's place (engine-simple/touch.js); was sum 24617.408002774784 abs 36080.04581204089
 	"demo bowl": { n: 22179, sum: 24597.226614478015, abs: 36072.04253699441 },
-	"sit on it": { n: 4899, sum: 1930.868605705632, abs: 2084.0869309493337 }, // was sum 1932.92509540655 abs 2080.8489820194295 before legs.js (the same)
+	// sit on it pinned again when feet standing over the seat came to step out of it first (seat-feet.js, lot M1: the body stands 5 cm inside the box's front); was sum 1930.868605705632 abs 2084.0869309493337
+	"sit on it": { n: 4899, sum: 2174.996177009589, abs: 2328.360708880316 }, // was sum 1932.92509540655 abs 2080.8489820194295 before legs.js (the same)
 	"carry it": { n: 5184, sum: 1225.1086284971075, abs: 2709.0145076856197 },
 	// push it again before a hand target on a surface became the palm's place (engine-simple/touch.js); was sum 628.3694382582709 abs 1962.236089662344
 	"push it": { n: 5184, sum: 675.1231969635976, abs: 2011.4544537398376 },

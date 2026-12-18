@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { aspectDimensions, ensureEpisodeDirs, finalResolution, readEpisode, RESOLUTIONS } from "./episode.mjs";
 import { writeJsonAtomic } from "./episode-io.mjs";
-import { flatOverlays, overlayHash, overlayManifestPath } from "./overlay-composite.mjs";
+import { drawnOverlays, overlayHash, overlayManifestPath } from "./overlay-composite.mjs";
 import { activeRuns } from "./overlay-cues.mjs";
 import { renderOverlayRuns } from "./overlay-render.mjs";
 
@@ -40,7 +40,7 @@ export async function renderEpisodeOverlays({ slug, rootDir, width = null, heigh
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) throw new Error(`Timeline missing for "${paths.slug}". Run plan first.`);
 	const timeline = JSON.parse(readFileSync(paths.timelineFile, "utf8"));
-	const overlays = flatOverlays(timeline.overlays);
+	const overlays = drawnOverlays(timeline);
 	const manifestFile = overlayManifestPath(paths);
 	if (!overlays.length) {
 		rmSync(dirname(manifestFile), { recursive: true, force: true });

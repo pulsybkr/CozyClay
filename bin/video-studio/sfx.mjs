@@ -7,6 +7,7 @@ import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { withEpisodeLock, writeJsonAtomic } from "./episode-io.mjs";
 import { loadVideoEnv } from "./nouveau-voice.mjs";
 import { resolveCue } from "./plan.mjs";
+import { gestureSoundAdvice } from "./sound-advice.mjs";
 import { mixEpisodeStems } from "./sfx-mix.mjs";
 
 const SAMPLE_RATE = 44_100;
@@ -162,12 +163,14 @@ export async function buildEpisodeSfx({
 		}
 	}
 
+	const warnings = gestureSoundAdvice({ timeline, words, sound }); // advice only: a gesture with no sound event in its shot
 	if (dry) {
 		return {
 			ok: true, dry: true, slug: paths.slug, totalClips: clipSpecs.size,
 			cachedCount: clipSpecs.size - missing.length,
 			toGenerate: missing.map((m) => ({ name: m.name, duration: m.duration, prompt: m.prompt })),
 			totalGenerateSec: Number(missing.reduce((a, b) => a + b.duration, 0).toFixed(2)),
+			...(warnings.length ? { warnings } : {}),
 		};
 	}
 
@@ -216,5 +219,5 @@ export async function buildEpisodeSfx({
 		};
 		writeJsonAtomic(paths.timelineFile, latest);
 	});
-	return { ok: true, slug: paths.slug, sfxWav: paths.sfxWav, ...(mix.musicWritten ? { musicWav: musicOut } : {}), eventCount: resolvedEvents.length, ambienceSegments: ambiences.length, generatedCount: generated.length, cachedCount: clipSpecs.size - missing.length, ...mix };
+	return { ok: true, slug: paths.slug, sfxWav: paths.sfxWav, ...(mix.musicWritten ? { musicWav: musicOut } : {}), eventCount: resolvedEvents.length, ambienceSegments: ambiences.length, generatedCount: generated.length, cachedCount: clipSpecs.size - missing.length, ...(warnings.length ? { warnings } : {}), ...mix };
 }

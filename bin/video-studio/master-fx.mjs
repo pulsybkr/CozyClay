@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { effectFilters } from "./fx-filters.mjs";
 import { compileFinish, FINISH_DEFAULT, FX_TYPES } from "./fx-spec.mjs";
 import { baseGradeFilter, GRADE_LOOKS } from "./fx-grades.mjs";
+import { layerSegmentFilters } from "./fx-layers.mjs";
 import { isGraphicSegment, overlayChains } from "./overlay-composite.mjs";
 import { BT709_ENCODE_ARGS, BT709_VF } from "./bt709.mjs";
 
@@ -36,7 +37,7 @@ function segmentItems(seg, timeline, fps) {
 			items.push({ type, side, a, b, dir: t.dir, color: t.color, strength: type === "flash" ? 1 : edgeStrength[type] ?? 1 });
 		}
 	}
-	for (const g of timeline.grades ?? []) {
+	for (const g of (timeline.grades ?? []).filter((row) => !row.layer)) { // a layer (fx-layers.mjs) is no colour grade
 		const lo = Math.max(g.startFrame, seg.startFrame), hi = Math.min(g.endFrame, seg.endFrame);
 		if (hi <= lo) continue;
 		grades.push({ look: GRADE_LOOKS[g.look]?.(g.strength ?? 1), a: (lo - seg.startFrame) / fps, b: (hi - seg.startFrame) / fps });
@@ -73,7 +74,8 @@ export function buildSegmentFilters(seg, timeline, { width, height, fps }) {
 		const base = baseGradeFilter(finish.grade);
 		if (base) vf.push(base);
 	}
-	vf.push(...fxf.cam, ...fxf.color, ...fxf.post, BT709_VF);
+	const layer = layerSegmentFilters(seg, timeline, { width, height, fps }); // CCTV picture, phone frame: after the effects, so a shake stays in the phone
+	vf.push(...fxf.cam, ...fxf.color, ...fxf.post, ...layer.color, ...(layer.frame ? [layer.frame] : []), BT709_VF);
 	return vf.join(",");
 }
 

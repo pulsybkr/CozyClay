@@ -5,11 +5,12 @@ import { float, marquee, rings, tag, toast } from "./overlay-marks.mjs";
 import { schematic } from "./overlay-schematic.mjs";
 import { screen } from "./overlay-screen.mjs";
 import { paper } from "./overlay-paper.mjs";
+import { hud } from "./overlay-hud.mjs";
 import { CAPTION_TOP, EDGE, placeFraction, readableScale, REF_FPS } from "./overlay-svg.mjs";
 
-const ELEMENTS = Object.freeze({ title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic, screen, paper });
-/** Full-frame sheets go under the small elements. */
-const layerOf = (ov) => (ov.type === "schematic" || ((ov.type === "screen" || ov.type === "paper") && ov.props?.full) ? 0 : 1);
+const ELEMENTS = Object.freeze({ title, chip, dial, gauge, tag, float, marquee, toast, rings, schematic, screen, paper, hud });
+/** Full-frame sheets and the layers over the picture (hud: fx-layers.mjs) go under the small elements. */
+const layerOf = (ov) => (ov.type === "hud" || ov.type === "schematic" || ((ov.type === "screen" || ov.type === "paper") && ov.props?.full) ? 0 : 1);
 
 /** The drawing space: the format at 1080 on its short side, whatever the video's pixel size. */
 export function drawingSpace(width, height) {

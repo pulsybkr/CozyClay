@@ -2,12 +2,12 @@
 // successful answer with a short `remind`: what not to forget at this step and the next tool. Both surfaces (the MCP
 // server and the Studio agent) wrap their tools with the helpers below; the text lives only here.
 const REMINDERS = {
-	video_plan: ["plan", "Faces (shots[].faces) on every spoken line; a close shot for each strong line; camera moves (zoom, push-in); an fx on the key moment. Next: video_cast."],
+	video_plan: ["plan", "Faces (shots[].faces) on every spoken line; a close shot for each strong line; camera moves (zoom, push-in); an fx on the key moment; one shot with both characters; a cutaway for a group reaction. Next: video_cast."],
 	video_cast: ["cast", "Check each portrait before going on; characters carry their cast name (subject). Next: video_sync_scene, then video_dress_set set by set."],
 	video_dress_set: ["set", "Walls on every seen side, enough objects, light exposure 1.2+, ambient 0.4+; floor top at y=0. Next: video_shot_scene then video_animate_shot."],
 	video_animate_shot: ["motion", "Hands on the named object, face toward the camera, vary poses (sit, lean, not always standing); no crossed arms. Next: video_check_shots."],
 	video_check_shots: ["checks", "Zero fixes left before rendering; look at video_storyboard across all cuts. Next: video_sfx, then video_render_clips."],
-	video_sfx: ["sound", "Hits duck under the voice; reuse cached clips; run video_mixcheck. Next: video_render_clips."],
+	video_sfx: ["sound", "A sound on every gesture that matters (read warnings); generate the ones the library lacks (a prompt in sound.clips); run video_mixcheck. Next: video_render_clips."],
 	video_render_clips: ["render", "All shots in one call; then video_subtitles, then video_master (check video_job_status)."],
 	video_master: ["render", "Watch the final cut: captions, levels, tail. Then video_journal."],
 };

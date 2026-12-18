@@ -58,8 +58,11 @@ const SEAT = { frames: 150, characters: [{ id: "a", at: [0, 0], heading: 0 }], p
 	const off = run({ ...SEAT, characters: [{ id: "a", at: [0, 0.9], heading: 0 }] }, { a: [[0, "sit", { on: "chair", over: 0 }]] });
 	const row = lines(off, /^- sit: hips end this far off the top of chair/), seat = off.rows.find(x => x.key.startsWith("seat:"));
 	assert.ok(row.length === 1 && seat.value > 10 && Math.abs(mmOf(row[0]) - seat.value) < 0.1, `hips off the seat are a row (${seat?.value.toFixed(1)} mm):\n${off.text}`);
-	// standing on the seat's footprint: the feet are inside it
-	const inside = run({ ...SEAT, characters: [{ id: "a", at: [0, -0.35], heading: 0 }] }, { a: [[0, "sit", { on: "chair", over: 0 }]] });
+	// standing on the seat's footprint: the feet step out of it first (seat-feet.js, lot M1), no row; feet the spec itself
+	// steps into it are inside it, and said
+	const stepped = run({ ...SEAT, characters: [{ id: "a", at: [0, -0.35], heading: 0 }] }, { a: [[0, "sit", { on: "chair", over: 0 }]] });
+	assert.equal(lines(stepped, /^- sit:/).length, 0, `standing on the seat, the feet step out of it:\n${stepped.text}`);
+	const inside = run(SEAT, { a: [[0, "sit", { on: "chair", over: 0, feet: { L: [0, -0.3], R: [0, -0.3] } }]] });
 	assert.ok(lines(inside, /^- sit: .*feet? stands? inside chair/).length === 1, `feet inside the seat are said:\n${inside.text}`);
 	console.log(`ok seat: a sit on the top is no row; hips ${seat.value.toFixed(0)} mm off the top and feet inside the seat are rows`);
 }

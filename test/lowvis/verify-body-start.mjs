@@ -146,7 +146,10 @@ const build = (a, scene = SCENE) => buildClip({ demo: "x", a }, structuredClone(
 	const far = build([[0, "sit", { on: "seat", over: 0 }]], { ...SCENE, characters: [{ id: "a", at: [0, 1.2], heading: 0 }] }).aux.seats[0];
 	assert.ok(far.off > 0.4, `1.2 m from the seat: the hips end ${far.off.toFixed(2)} m off its top`);
 	const inside = build([[0, "sit", { on: "seat", over: 0 }]], { ...SCENE, characters: [{ id: "a", at: [0, 0], heading: 0 }] }).aux.seats[0];
-	assert.equal(inside.feetIn, 2, "standing on the seat's spot: both feet inside it");
+	// standing on the seat's spot: the feet step out of it before the sit (seat-feet.js, lot M1: they stayed inside it,
+	// the shins in the seat's front), the hips on its top
+	assert.equal(inside.feetIn, 0, "standing on the seat's spot: both feet step out of it");
+	assert.ok(inside.off <= 0.01, `standing on the seat's spot: the hips end on its top (${inside.off.toFixed(3)} m off)`);
 	const big = { frames: 40, characters: [{ id: "a", at: [0, 2.4], heading: 0, scale: 2 }], props: [{ id: "seat", size: [0.9, 0.9, 0.9], at: [0, 0.45, 0] }] };
 	const unit = { frames: 40, characters: [{ id: "a", at: [0, 1.2], heading: 0 }], props: [{ id: "seat", size: [0.45, 0.45, 0.45], at: [0, 0.225, 0] }] };
 	const offBig = build([[0, "sit", { on: "seat", over: 0 }]], big).aux.seats[0].off, offUnit = build([[0, "sit", { on: "seat", over: 0 }]], unit).aux.seats[0].off;

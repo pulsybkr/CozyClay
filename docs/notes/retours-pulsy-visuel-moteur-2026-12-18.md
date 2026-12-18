@@ -131,3 +131,27 @@ Trois familles, donc trois lots moteur :
   planches avant/après.
 - **M4, contacts entre personnages** (main sur l'épaule, accolade, pousser, poignée de main) : vérifier
   d'abord ce que le travail du 13/12 sur les gestes à deux sait faire, puis compléter.
+
+## 8. Suivi des lots V3a, V3b et M1 (18/12)
+
+**Fait**
+- V3a, calques : looks de `grades` `viewfinder`, `live`, `cctv`, `phone_frame` (`bin/video-studio/fx-layers.mjs`,
+  `overlay-hud.mjs` nouveaux ; `fx-spec.mjs`, `master-fx.mjs`, `overlay-frame.mjs`, `overlay-composite.mjs`,
+  `overlay-episode.mjs`, `video-cues.mjs`, `mcp/video-studio.mjs`) ; test p115 ; description dans le manuel et le skill.
+- V3b, contrôles : plan à deux et plan de réaction (`group-advice.mjs`), gestes sans son (`sound-advice.mjs`, champ
+  `warnings` de `video_sfx` et `video_mixcheck`), table des remplacements dans le manuel ; test p116.
+- Bruitages : consigne « chaque geste qui compte a son son, un son absent se génère » (manuel, skill, rappel).
+- M1, traversées : pieds sortis du siège avant de s'asseoir (`src/lowvis/engine-simple/seat-feet.js` nouveau,
+  `spec-layers.js`), bassin qui ne descend plus sous les genoux posés (`posture.js`, `solve.js`, `size.js`), refus
+  `floor` et `seat` (`bin/video-studio/body-floor.mjs` nouveau, `motion-gate.mjs`) ; test p114 ; quatre tests
+  existants ré-épinglés (`verify-body-start`, `verify-prop-turn`, `verify-reach-studio`, p53).
+  Mesures : canapé 193 → 0 mm, banc 142 → 0, à genoux puis ramasser 69 → 0.
+  Un personnage assis dès la première image ne fait aucun pas (cas ajouté à p114 après contrôle).
+
+**Validation** (contrôleur) : 244 tests moteur et Video Studio, 236 passent, 8 échecs d'environnement connus ; après la
+retouche de M1, 150 relancés, 149 passent et `test/lowvis/verify-inside.mjs` dépasse 400 s en parallèle mais passe
+seul (225 s). `check-loc` 69/69, `check-knip` 40/40, `check-eslint` 294/294.
+
+**Limites** : allongé (`lie`) laisse les pieds jusqu'à 92 mm sous le sol, non corrigé et exclu du refus ; les calques
+ne se voient que dans le master ; rien n'a été rendu sur un vrai épisode ; `select-tests` choisit toute la suite
+(901 tests) dès que le moteur change : la CI la lancera en entier.

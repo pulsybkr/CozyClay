@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { requirePython } from "./preflight.mjs";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { resolveCue } from "./plan.mjs";
+import { gestureSoundAdvice } from "./sound-advice.mjs";
 
 const DEFAULT_GAIN = { event: 0.18, ambience: 0.06, music: 0.06 };
 const comma = (n) => String(n).replace(".", ",");
@@ -195,7 +196,8 @@ export function runEpisodeMixcheck({ slug, marginDb = 3.0, rootDir } = {}) {
 	const parsed = JSON.parse(stdout.trim());
 	const guidance = parsed.ok === false ? describeMixFailures({ flags: parsed.flags, marginDb: resolvedMargin, sound: episode?.sound ?? {}, timeline, words }) : null;
 	const fingerprints = stemFingerprints({ voice: paths.voiceWav, sfx: paths.sfxWav, music: musicWav });
-	const report = { slug: paths.slug, ...parsed, ...(guidance ?? {}), stemFingerprints: fingerprints };
+	const warnings = gestureSoundAdvice({ timeline, words, sound: episode?.sound ?? {} }); // advice only, never flips ok
+	const report = { slug: paths.slug, ...parsed, ...(guidance ?? {}), ...(warnings.length ? { warnings } : {}), stemFingerprints: fingerprints };
 	const reportFile = join(paths.outDir, "mixcheck.json");
 	writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
 	return { ...report, reportFile };

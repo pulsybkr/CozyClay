@@ -9,7 +9,7 @@ import { carriedFrames, carryState } from "./carry.js";
 import { partOf, seatUnder, standOnParts, topAt, topUnder } from "./parts.js";
 import { fly, launch, raised } from "./air.js";
 import { STEP, beyond, legTiming, settled, stepFeet } from "./legs.js";
-import { lineHold } from "./line.js";
+import { lineHold } from "./line.js"; import { seatFeet } from "./seat-feet.js";
 import { terrainOf } from "./terrain.js";
 import { FOOTED, levelAt, levelNow, seatAhead, standOnTops } from "./step-up.js";
 import { LINES } from "./line-point.js";
@@ -66,18 +66,18 @@ export function buildBody(c, acts, F, ctx) {
 			if (a.o.over != null && !(Number.isFinite(a.o.over) && a.o.over >= 0)) throw new Error(`engine-simple: ${c.id} ${a.verb} at frame ${a.f}: over wants a number of frames >= 0, got ${JSON.stringify(a.o.over)}`);
 			legWords(c, a);
 			const T = a.o.over == null ? N : Math.min(N, Math.round(a.o.over)), n0 = a.o.over == null ? N : Math.max(1, T), once = a.o.over != null && T === 0;
-			const rise = a.verb === "stand" && !!st.knelt, named = a.o.feet ? ["L", "R"].filter(k => a.o.feet[k]).length : 0; // from a kneel the feet step after it rises
-			const n = Math.max(1, n0 - named * STEP, Math.min(n0, 12)), first = legTiming(a.o, st, n); // the steps come first; the change keeps 12 frames (over's, if fewer), past over if it must
+			const rise = a.verb === "stand" && !!st.knelt, feet = a.o.feet ?? (a.verb === "sit" && prop && !st.lastB && !ctx.carrier ? seatFeet(st, prop, a.o.part) : null), named = feet ? ["L", "R"].filter(k => feet[k]).length : 0, set = named && !a.o.feet && !out.length; // set: sat from the clip's first frame, the feet are set out of the seat at once (no steps shown); from a kneel the feet step after it rises; seat-feet.js: standing feet over the seat step out of it first
+			const n = Math.max(1, n0 - (set ? 0 : named) * STEP, Math.min(n0, 12)), first = legTiming(a.o, st, n); // the steps come first; the change keeps 12 frames (over's, if fewer), past over if it must
 			if (rise && a.o.lead == null) first.lead = 1 - st.knelt.lead; // the knee that went down last comes up first
 			let pre, notes, legs = first; // feet set further than the legs reach in the posture step less far (legs.js beyond)
 			for (let k = 1, tries = 0; ; k *= 0.85, tries++) {
-				notes = []; pre = named && !rise ? stepFeet(st, a.o.feet, first.lead, k) : null;
+				notes = []; pre = named && !rise ? stepFeet(st, feet, first.lead, k) : null;
 				if (pre) legs = legTiming(a.o, pre.st, n); // the leg that leads the change: as the feet stand once they have stepped
-				r = posture(c, a, pre ? pre.st : st, n, prop, { ...ctx, note: e => notes.push(e), ...below }, legs);
+				r = posture(c, a, pre ? pre.st : st, n, prop, { ...ctx, note: e => notes.push(e), ...below, seatStep: pre && !a.o.feet ? (pre.st.p[0] - st.p[0]) * Math.sin(st.yaw) + (pre.st.p[1] - st.p[1]) * Math.cos(st.yaw) : 0 }, legs);
 				if (!pre || !r.st.lastB || beyond(r.st.lastB) <= 0 || tries >= 12) break;
 			}
 			notes.forEach(e => ctx.note?.(e));
-			const post = named && rise ? stepFeet(r.st, a.o.feet, legs.lead) : null, all = once ? [] : [...(pre?.frames ?? []), ...r.frames, ...(post?.frames ?? [])], end = Math.min(all.length, named ? N : T); // over 0: in it at once, the feet on their spots
+			const post = named && rise ? stepFeet(r.st, feet, legs.lead) : null, all = once ? [] : [...(set ? [] : pre?.frames ?? []), ...r.frames, ...(post?.frames ?? [])], end = Math.min(all.length, named && !set ? N : T); // over 0: in it at once, the feet on their spots
 			if (post) r.st = post.st;
 			r.frames = [...(all.length > N ? squeezed(all, N) : all.slice(0, end)), ...hold(r.st, N - end)];
 			ctx.legs?.({ f: a.f, f1: a.f + end, verb: a.verb, lead: legs.lead, lag: Math.round(legs.D * n), ...(named ? spots((pre ?? post).asked, r.st, frame) : { feet: null }), cut: all.length > N });
@@ -162,7 +162,8 @@ function posture(c, a, st, n, prop, ctx, legs) {
 		if (!prop && !Number.isFinite(a.o.height)) throw new Error(`engine-simple: ${c.id} sit at frame ${a.f}: wants {on: propId} or {height}`);
 		// a part to sit on (its centre is where the hips go back toward); with drawn parts the seat is the drawn top under the hips
 		const seat = prop && a.o.part != null ? partOf(prop.parts, a.o.part, prop.id, `${c.id} sit at frame ${a.f}`) : null, toward = seat ? ownToWorld(prop, seat.c) : prop?.c;
-		const d = prop ? Math.hypot(toward[0] - st.p[0], toward[2] - st.p[1]) : 0.33, back = Math.min(0.35, d);
+		const k = ctx.seatStep ?? 0, x0 = st.p[0] - Math.sin(st.yaw) * k, z0 = st.p[1] - Math.cos(st.yaw) * k; // seat-feet.js: the hips go where they went from before the feet stepped out of the seat
+		const d = prop ? Math.hypot(toward[0] - x0, toward[2] - z0) : 0.33, back = Math.min(0.35, d) + k;
 		const drawn = !Number.isFinite(a.o.height) && prop.parts ? drawnSeat(prop, seat, st, back, c.scale ?? 1, ctx.level ?? 0) : null;
 		const top = Number.isFinite(a.o.height) ? a.o.height : drawn ? drawn.y : prop.c[1] + prop.size[1] / 2;
 		const r = sit(st, n, { y: top - (ctx.level ?? 0), back }, legs), h = r.frames.at(-1)?.p;

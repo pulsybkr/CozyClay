@@ -2,6 +2,7 @@
 // each is validated and compiled into timeline.json (frames, seconds, clamped numbers). The filters come from master-fx.mjs.
 import { EFFECT_PRESETS } from "../../src/effects/effect-record.js";
 import { GRADE_LOOKS } from "./fx-grades.mjs";
+import { checkLayerOverlaps, isLayerLook, LAYER_LOOKS, layerRows } from "./fx-layers.mjs";
 
 /** type: [default length in frames or "seg" (to the end of the shot), default strength, min, max]. Strengths: shake/handheld/glitch in pixels
  * of a 1080-wide frame, zoom_punch/push_in/crash_zoom in percent of zoom, flash/vhs/impact in 0..1, slowmo/speed_ramp the lowest speed. */
@@ -129,11 +130,12 @@ function actRange(episode, id, total, ctx) {
 	return [start(acts[i]), end];
 }
 
+// A grade is a colour look (fx-grades.mjs) or a layer over the picture (fx-layers.mjs: viewfinder, live, cctv, phone_frame).
 function compileGrades(episode, ctx, total) {
 	const out = [];
 	for (const g of Array.isArray(episode.grades) ? episode.grades : []) {
 		const look = norm(g.look ?? g.type);
-		if (!Object.hasOwn(GRADE_LOOKS, look)) throw new Error(`Unknown grade look "${g.look}" (expected ${names(GRADE_LOOKS)}).`);
+		if (!Object.hasOwn(GRADE_LOOKS, look) && !isLayerLook(look)) throw new Error(`Unknown grade look "${g.look}" (expected ${names(GRADE_LOOKS)}; layers over the picture: ${LAYER_LOOKS.join(", ")}).`);
 		const strength = Number.isFinite(Number(g.strength)) ? clamp(Number(g.strength), 0, 1) : 1;
 		let ranges;
 		if (Array.isArray(g.shots) && g.shots.length) ranges = ctx.segments.filter((s) => g.shots.includes(s.shot)).map((s) => [s.startFrame, s.endFrame]);
@@ -141,11 +143,13 @@ function compileGrades(episode, ctx, total) {
 		else ranges = [[ctx.resolve(g.from ?? "start"), g.to === undefined ? total : ctx.resolve(g.to)]];
 		if (ranges.some((r) => !r)) throw new Error(`Grade "${look}": act "${g.act}" is not in episode.acts.`);
 		if (!ranges.length) throw new Error(`Grade "${look}": none of the shots ${JSON.stringify(g.shots)} is in the edit.`);
-		for (const [a, b] of ranges) {
-			if (b <= a) throw new Error(`Grade "${look}" ends (frame ${b}) before it starts (frame ${a}).`);
-			out.push({ id: `gr${String(out.length + 1).padStart(2, "0")}`, look, startFrame: a, endFrame: Math.min(b, total), strength, ...(g.act !== undefined ? { act: String(g.act) } : {}) });
+		for (const [a, b] of ranges) if (b <= a) throw new Error(`Grade "${look}" ends (frame ${b}) before it starts (frame ${a}).`);
+		const rows = isLayerLook(look) ? layerRows(g, look, ranges.map(([a, b]) => [a, Math.min(b, total)]), { segments: ctx.segments, fps: ctx.fps, lang: episode.lang || "fr" }) : ranges;
+		for (const [a, b, layer] of rows) {
+			out.push({ id: `gr${String(out.length + 1).padStart(2, "0")}`, look, startFrame: a, endFrame: Math.min(b, total), strength, ...(g.act !== undefined ? { act: String(g.act) } : {}), ...(layer ? { layer } : {}) });
 		}
 	}
+	checkLayerOverlaps(out);
 	return out;
 }
 

@@ -147,6 +147,7 @@ export const solve = (B, U = {}) => lowBalance(B, U, posed);
 function posed(B, U, back, later) {
 	const yawQ = qY(B.yaw), fwd = qRotate(yawQ, Z), H = U.hands ?? [];
 	const hips0 = add(B.p, qRotate(yawQ, U.hip ?? [0, 0, 0]));
+	const room = B.room == null ? Infinity : Math.max(0, hips0[1] - B.p[1] + B.room); // a sit or a kneel (posture.js): the assist's drop takes the hips no lower than its seat or its knees on the floor
 	const lean0 = B.lean + (U.lean ?? 0), twist = B.twist + (U.twist ?? 0);
 	const active = H.map(h => !!h && (!!h.from || !!h.to));
 	const aimed = H.map(h => h ? h.aimed ?? (h.from ? 1 - h.w : 0) + (h.to ? h.w : 0) : 0); // how much of the hand target is not the rest pose (aimed: a caller's own, balance.js)
@@ -227,14 +228,14 @@ function posed(B, U, back, later) {
 	let spent = false, short = 0, asked; const tried = new Map(); const frames = U.frames ?? 1; // frames: how many frames the assist may move on from the frame before (more than 1: the body as it will be by then, place.js)
 	// low: on a frame of a travel the writer's hip key alone (the stride's own way down changes within the stride and moves
 	// a body-keyed hand target with it: counted, the assist's posture followed the stride)
-	if (!U.noAssist && need(T) > 0) ({ spent, short, asked } = lowered({ at: (b, d) => { bend = b; drop = d; const kb = Object.is(b, -0) ? "-0" : b, kd = Object.is(d, -0) ? "-0" : d, byD = tried.get(kb) ?? tried.set(kb, new Map()).get(kb); return (T = byD.get(kd) ?? byD.set(kd, torso()).get(kd)); }, /* a hinge and drop tried before (to the bit): its torso again */ need, asked: kept, ends: kept ? null : [endOf("from"), endOf("to")], ahead: over.reduce((sum, d, i) => sum + (d && d * inFront(T.lead[i])), 0) / (over[0] + over[1]), bow: U.bow ?? 0, lean0, low: Math.max(0, B.reach?.set ? -(U.hip?.[1] ?? 0) : REST[J.Hips][1] - highOf({ ...B, p: hips0 })), cap: Math.min(0.58, Math.max(0, hips0[1] - 0.45)), most: U.assist ? [SIDES.every((S, i) => !counted[i] || H[i].w >= 1) ? U.assist.bend + DOWN[0] * frames : Infinity, U.assist.drop + DOWN[1] * frames] : null }));
+	if (!U.noAssist && need(T) > 0) ({ spent, short, asked } = lowered({ at: (b, d) => { bend = b; drop = d; const kb = Object.is(b, -0) ? "-0" : b, kd = Object.is(d, -0) ? "-0" : d, byD = tried.get(kb) ?? tried.set(kb, new Map()).get(kb); return (T = byD.get(kd) ?? byD.set(kd, torso()).get(kd)); }, /* a hinge and drop tried before (to the bit): its torso again */ need, asked: kept, ends: kept ? null : [endOf("from"), endOf("to")], ahead: over.reduce((sum, d, i) => sum + (d && d * inFront(T.lead[i])), 0) / (over[0] + over[1]), bow: U.bow ?? 0, lean0, low: Math.max(0, B.reach?.set ? -(U.hip?.[1] ?? 0) : REST[J.Hips][1] - highOf({ ...B, p: hips0 })), cap: Math.min(0.58, Math.max(0, hips0[1] - 0.45), room), most: U.assist ? [SIDES.every((S, i) => !counted[i] || H[i].w >= 1) ? U.assist.bend + DOWN[0] * frames : Infinity, U.assist.drop + DOWN[1] * frames] : null }));
 	// adds: what the hands' points ask of the assist on this frame (before what the frame before leaves of it); low: a hand target the standing body cannot reach (low-reach.js)
 	const adds = bend + drop / LEG_LEN, low = H.some((h, i) => active[i] && !h.lift && pastStanding(B, T.lead[i], i) > 0);
 	// straighten up gradually when the target comes back into reach; where a held place is let go (h.lift, n frames
 	// ago) the rate eases in over EASE frames and out again as the body comes up, so the let-go starts and ends without a step
 	if (U.assist && !U.noAssist) {
 		const n = Math.min(...H.map(h => h?.lift?.n ?? Infinity)), rate = (most, left) => (n === Infinity ? most : Math.min(most * Math.min(1, (n + 1) / EASE), Math.max(Math.sqrt(2 * most / EASE * Math.max(0, left)), most / EASE)));
-		bend = Math.max(bend, U.assist.bend - frames * rate(0.09, U.assist.bend - bend)); drop = Math.max(drop, U.assist.drop - frames * rate(0.035, U.assist.drop - drop)); bend = Math.min(bend, U.assist.bend + DOWN[0] * frames); T = torso();
+		bend = Math.max(bend, U.assist.bend - frames * rate(0.09, U.assist.bend - bend)); drop = Math.min(room, Math.max(drop, U.assist.drop - frames * rate(0.035, U.assist.drop - drop))); bend = Math.min(bend, U.assist.bend + DOWN[0] * frames); T = torso();
 	}
 	// where no hand's hold writes in what follows (below), a solve asked only for how far a hand is left out of reach
 	// (later "left": low-reach.js lowBalance) ends here

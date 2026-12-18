@@ -4,7 +4,8 @@
 // Defaults from captured people sitting down, standing up and squatting (63 phases, 24 samples a second): the second
 // knee passes half its bend 0.14 (lowering) and 0.10 (rising) of the change's frames after the first on average (median
 // 0.06 and 0.04), and the pelvis rolls 2.9 degrees more at its most over a change than over the posture held (means).
-// The default is at those means or under them; with nothing written the feet stay where they are.
+// The default is at those means or under them; with nothing written the feet stay where they are (but a sit on a prop
+// from feet over it: seat-feet.js steps them out of it first).
 import { ANKLE_HEIGHT, INDEX as J, OFFSET } from "../rig17.js";
 import { add, len, mixV, qRotate, qSlerp, rad, smooth, sub, clamp } from "./math.js";
 import { footPose, standB } from "./gait.js";

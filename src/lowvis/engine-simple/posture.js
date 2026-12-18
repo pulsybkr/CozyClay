@@ -14,6 +14,7 @@ function sitB(st, seat, g, gy, bend, h, dy = 0, roll = 0) {
 	B.p = [B.p[0] - sn * seat.back * g, mix(STAND_Y, seat.y + SEAT_UP, gy) + dy, B.p[2] - cs * seat.back * g];
 	B.q = qMul(qY(st.yaw), qMul(qZ(roll), qX(0.45 * bend))); B.lean = 0.55 * bend;
 	B.hands = [1, -1].map(s => mixV(hang(s), THIGH(s), h));
+	B.room = Math.max(0, B.p[1] - (seat.y + SEAT_UP)); // solve.js: the reach assist lowers the hips no further (into the seat)
 	return B;
 }
 
@@ -89,6 +90,7 @@ function kneelFrames(st, N, ground, legs) {
 		const r = Math.max(0, Math.min(ROLL_MOST, Math.atan((B0.p[1] - pK[1]) * (lead - e[1 - legs.lead]) / HIPW))), roll = (legs.lead === 0 ? -1 : 1) * r;
 		return { // the hips go down as the leading leg does (its side first), and forward as the two legs do on average
 			...B0, p: [mix(B0.p[0], pK[0], mid), mix(B0.p[1], pK[1], lead) + HIPW / 2 * Math.sin(r), mix(B0.p[2], pK[2], mid)], q: qMul(qY(st.yaw), qMul(qZ(roll), qX(0.4 * bend))), lean: 0.6 * bend,
+			room: Math.max(0, mix(B0.p[1], pK[1], lead) - pK[1]), // solve.js: the reach assist lowers the hips no lower than the kneel's (its knees on the floor)
 			feet: st.feet.map((f, j) => ({ ...footPose(f.g, 0, f.yaw, mix(from[j], up[j] ? 0 : PITCH, smooth(clamp((u - (j === legs.lead ? 0 : legs.D)) / (1 - legs.D)) / 0.85))), planted: true })),
 		};
 	});

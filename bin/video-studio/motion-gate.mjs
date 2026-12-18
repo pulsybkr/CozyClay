@@ -10,6 +10,7 @@ import { BODY as ENGINE_BODY } from "../../src/lowvis/engine-simple/spec-layers.
 import { heldInsideText, heldOn } from "../../src/lowvis/pi/inside-held.mjs";
 import { figureOf } from "../../src/lowvis/studio/figure.js";
 import { bodyRideRefusals } from "./body-ride.mjs";
+import { FLOOR_MM, floorSeatRefusals } from "./body-floor.mjs";
 import { clearMove, clearText, half, local, sitAdvised, world } from "./motion-inside.mjs";
 
 /** A hand aimed at an object that ends further than this from its target (mm) is refused. */
@@ -145,7 +146,7 @@ function latestAim(spec, who, frame, props, hips) {
 }
 
 /**
- * refusals({ rows, spec, scene, clip, missing, action, look }) -> [{ kind: "hand" | "inside" | "hinge" | "ride" | "missing", text, ... }]: why the motion
+ * refusals({ rows, spec, scene, clip, missing, action, look }) -> [{ kind: "hand" | "inside" | "hinge" | "ride" | "floor" | "seat" | "missing", text, ... }]: why the motion
  * is not installed, each with what to change. rows: the compile's measured rows (compile-tool.mjs result.rows); spec and
  * scene: as compiled (result.spec, result.scene); clip: the compiled clip; missing: the props the motion moves that the
  * set does not have (motion-objects.mjs shotTakes); look: the look the bodies are drawn in (figure.js figureOf).
@@ -219,9 +220,10 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 			text: `${r.prop} rides ${r.of}'s ${r.joint} (the ride at f${r.frame}): a ride keeps a fixed place in the hand's frame, which turns with the wrist, so the object floats off the visible hand. Put it in the hand instead: [${r.frame}, "hold", {prop: "${r.prop}", hand: "${side}"}] in ${r.of}'s actions (hand: "L", "R" or "both"; the object follows the hand and settles on the visible hand), and [<frame>, "release", {prop: "${r.prop}"}] to let go. A ride on the chest or the back (Spine2) stays allowed.` });
 	}
 	out.push(...bodyRideRefusals({ spec, scene, clip, look }));
+	out.push(...floorSeatRefusals({ clip, spec, scene, look, limit: BODY_INSIDE_MM })); // body-floor.mjs: knees, shins, a low body's feet under the floor; a body inside the prop it sits on
 	for (const id of missing) out.push({ kind: "missing", prop: id, text: `the spec moves ${id}, which is not an object of the set: add it to the set first (video_dress_set), then use the id video_shot_scene gives it. A prop added to the scene alone is never drawn.` });
 	return out;
 }
 
 /** The answer's text for refusals: what keeps the motion out and what to do. */
-export const refusalText = list => [`Not installed: ${list.length} problem${list.length === 1 ? "" : "s"} (a hand more than ${HAND_MISS_MM} mm off an object it aims at, a body more than ${BODY_INSIDE_MM} mm inside a prop [normal hand/forearm touch on a placed object accepted up to ${HAND_TOUCH_MM} mm], a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist, a moved prop the set lacks, a prop riding the body without touching it, a prop riding a hand).`, ...list.map(r => `- ${r.text}`), "Fix the spec and call again. accept: true installs it as it is: only for a case you mean."].join("\n");
+export const refusalText = list => [`Not installed: ${list.length} problem${list.length === 1 ? "" : "s"} (a hand more than ${HAND_MISS_MM} mm off an object it aims at, a body more than ${BODY_INSIDE_MM} mm inside a prop [normal hand/forearm touch on a placed object accepted up to ${HAND_TOUCH_MM} mm], a trunk bent more than ${TRUNK_HINGE_DEG}° by the reach assist, a knee, a shin or a low body's foot more than ${FLOOR_MM} mm under the floor, a body more than ${BODY_INSIDE_MM} mm inside the seat it sits on, a moved prop the set lacks, a prop riding the body without touching it, a prop riding a hand).`, ...list.map(r => `- ${r.text}`), "Fix the spec and call again. accept: true installs it as it is: only for a case you mean."].join("\n");

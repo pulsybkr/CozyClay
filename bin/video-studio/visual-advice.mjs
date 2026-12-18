@@ -1,7 +1,7 @@
 // Visual advice in video_plan's answer (lot V1, 18/12, never a refusal): the rules the manual only wrote were forgotten,
 // so each becomes a pace warning computed on the timeline, one line per kind with the shots it names and what to write.
 // Faces on a spoken line, a close shot on a line, a seated/low posture in a set with a seat, camera moves, one effect,
-// and wide-then-tight cuts in a short video. The posture is read from the shot's action text and, once the shot is
+// wide-then-tight cuts in a short video, then (group-advice.mjs) a pair never shown together and a group reaction with no cutaway. The posture is read from the shot's action text and, once the shot is
 // animated, from its motion spec (motions/<shot>.json): a text with no posture word reads as standing.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { faceSteps } from "./cast-skins.mjs";
 import { dialogueAdvice } from "./dialogue.mjs";
 import { moveKeyOf, normalizeSizeKey, plannedMove } from "./framing.mjs";
 import { isGraphicKind } from "./overlay-cues.mjs";
+import { reactionAdvice, twoShotAdvice } from "./group-advice.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
 
 /** More scene shots than this in a row, all standing, in a set with a seat, warn. */
@@ -124,6 +125,7 @@ export function visualAdvice(timeline, { words = [], dialogue = null, seats = ne
 	return [
 		...facesAdvice(scene, shots, words), ...closeAdvice(scene, shots, words), ...postureAdvice(scene, shots, seats, specs),
 		...cameraAdvice(scene), ...effectAdvice(timeline, scene, words, dialogue), ...splitAdvice(timeline, scene, shots),
+		...twoShotAdvice(scene, shots, words), ...reactionAdvice(scene, timeline?.segments ?? [], shots, words),
 	];
 }
 

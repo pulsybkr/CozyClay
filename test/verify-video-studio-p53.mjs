@@ -108,7 +108,7 @@ const assertBonesUnstretched = (sk, st, tag) => {
 		frames: 96,
 		characters: [{ id: "a", at: [0, 0], heading: 0 }],
 		props: [
-			{ id: "chair", at: [0, 0.23, -0.22], size: [0.46, 0.46, 0.46] },
+			{ id: "chair", at: [0, 0.23, -0.34], size: [0.46, 0.46, 0.46] }, // the feet 7 cm in front of it: feet within 5 cm step out first (seat-feet.js, lot M1)
 			{ id: "cup", at: [-0.14, 0.90, 0.32], size: [0.07, 0.10, 0.07], moves: true },
 		],
 	};

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isGraphicKind } from "./overlay-cues.mjs";
+import { layerOverlays } from "./fx-layers.mjs";
 import { PAL } from "./overlay-svg.mjs";
 import { execTimeoutMs } from "./process-guard.mjs";
 
@@ -14,6 +15,8 @@ export const isGraphicSegment = (seg) => isGraphicKind(seg?.kind);
 
 /** The overlays laid flat over the picture: a screen with `on` is drawn on its object in the 3D clip instead (screen-feed.mjs). */
 export const flatOverlays = (overlays) => (overlays ?? []).filter((ov) => !ov.on);
+/** What the on-screen layer draws: the flat overlays, then the readouts and phone bodies of the layer grades (fx-layers.mjs). */
+export const drawnOverlays = (timeline) => [...flatOverlays(timeline.overlays), ...layerOverlays(timeline.grades)];
 
 /** What the frames depend on: change any of it and they are drawn again. */
 export function overlayHash(overlays, { width, height, fps, mock = false }) {
@@ -27,7 +30,7 @@ export function graphicSegmentInput(seg, { width, height, fps }) {
 
 /** The rendered frames of this timeline's overlays (null when it has none); throws when they are missing or stale. */
 export function loadOverlayFrames(paths, timeline) {
-	const overlays = flatOverlays(timeline.overlays);
+	const overlays = drawnOverlays(timeline);
 	if (!overlays.length) return null;
 	const file = overlayManifestPath(paths);
 	if (!existsSync(file)) throw new Error(`Overlay frames missing for "${paths.slug}" (${overlays.length} overlays planned). Run video_render_clips first.`);
