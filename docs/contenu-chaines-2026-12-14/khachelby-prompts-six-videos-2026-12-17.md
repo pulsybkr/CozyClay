@@ -1,6 +1,6 @@
-# Khachelby : six vidéos, un prompt par vidéo (2026-12-17)
+# Khachelby : six vidéos prêtes, un prompt par vidéo (2026-12-17)
 
-Quatre vidéos ont leur texte et leur voix dans `:8005`, deux ont seulement leur texte (chaîne « Mes vidéos à traiter »). Chaque prompt marche avec agy, Claude Code ou Codex.
+Les six vidéos ont leur texte et leur voix dans `:8005`, chaîne « Mes vidéos à traiter ». Chaque prompt marche avec agy, Claude Code ou Codex.
 
 **Comment faire** : une vidéo = une nouvelle conversation. Copie tout le bloc gris, rien d'autre.
 
@@ -8,13 +8,7 @@ Quatre vidéos ont leur texte et leur voix dans `:8005`, deux ont seulement leur
 
 | Vidéo | Personnage | Voix |
 |---|---|---|
-| L'arrêt de bus | Narratrice | Léa |
-| L'arrêt de bus | Noé | Philippine |
-| L'arrêt de bus | Le grand frère | Hugo |
-| L'arrêt de bus | Le chauffeur | Marcel |
-| Le match | Narratrice | Léa |
-| Le match | Hugo | Hugo |
-| Le match | Le père | Dorian |
+
 
 Vitesse : 1,25, comme les quatre autres.
 
@@ -24,8 +18,8 @@ Vitesse : 1,25, comme les quatre autres.
 | 2 | Les lunettes | `custom_1797525336_bb86c6f4` | prête, 29,2 s |
 | 3 | L'alliance | `custom_1797525392_484a128f` | prête, 24,8 s |
 | 4 | La copie | `custom_1797525490_d0209dbe` | prête, 27,1 s |
-| 5 | L'arrêt de bus | `custom_1797525437_7a3c5b98` | **à faire** |
-| 6 | Le match | `custom_1797525563_b4af4b0f` | **à faire** |
+| 5 | L'arrêt de bus | `custom_1797525437_7a3c5b98` | prête, 27,4 s |
+| 6 | Le match | `custom_1797525563_b4af4b0f` | prête, 26,3 s |
 
 ## 1. Le gâteau
 
@@ -369,7 +363,7 @@ La phrase de Malik n'est pas lisible avant « Juste une phrase ».
 - À la fin, donne-moi le chemin du fichier et la liste de ce que tu n'as pas pu faire comme demandé.
 ````
 
-## 5. L'arrêt de bus (audio à faire avant)
+## 5. L'arrêt de bus
 
 - **Titre** : Chaque matin, son frère l'abandonne à l'arrêt de bus… 🚌
 - **Commentaire à épingler** : « Toi, ton frère ou ta sœur l'aurait fait ? »
@@ -383,12 +377,12 @@ AVANT DE COMMENCER
 - Ne modifie pas le code du dépôt et ne fais aucune commande git. N'écris pas de script pour remplacer un outil `video_*`.
 
 1. CRÉER L'ÉPISODE
-`video_create_episode { slug: "kh-bus", videoId: "custom_1797525437_7a3c5b98", title: "L'arrêt de bus", lang: "fr", aspect: "9:16", targetSec: 28 }`
+`video_create_episode { slug: "kh-bus", videoId: "custom_1797525437_7a3c5b98", title: "L'arrêt de bus", lang: "fr", aspect: "9:16", targetSec: 27 }`
 Vérifie que la réponse contient 11 répliques. La première : « Tous les matins, son grand frère l'abandonnait à l'arrêt de bus. » La dernière : « Elle marche plus. Montez, tous les deux. »
 
 2. REPRENDRE LA VOIX
 `video_voice { slug: "kh-bus" }`
-Pas de `tempo`, pas de `voice`, jamais de `force: true` : la vitesse est déjà réglée. La durée doit être entre 25 et 30 s. Si l'outil dit que la voix n'existe pas, ou s'il veut en générer une, arrête-toi et préviens-moi.
+Pas de `tempo`, pas de `voice`, jamais de `force: true` : la vitesse est déjà réglée. La durée doit être proche de 27 s. Si l'outil dit que la voix n'existe pas, ou s'il veut en générer une, arrête-toi et préviens-moi.
 
 3. L'HISTOIRE, RÉPLIQUE PAR RÉPLIQUE
 1. Narratrice : Tous les matins, son grand frère l'abandonnait à l'arrêt de bus.
@@ -456,7 +450,7 @@ Au début, ne montre jamais le grand frère en train de courir, et ne montre pas
 - À la fin, donne-moi le chemin du fichier et la liste de ce que tu n'as pas pu faire comme demandé.
 ````
 
-## 6. Le match (audio à faire avant)
+## 6. Le match
 
 - **Titre** : À chaque match, son père reste dans la voiture… ⚽
 - **Commentaire à épingler** : « Qui venait te voir, toi ? »
@@ -470,12 +464,12 @@ AVANT DE COMMENCER
 - Ne modifie pas le code du dépôt et ne fais aucune commande git. N'écris pas de script pour remplacer un outil `video_*`.
 
 1. CRÉER L'ÉPISODE
-`video_create_episode { slug: "kh-match", videoId: "custom_1797525563_b4af4b0f", title: "Le match", lang: "fr", aspect: "9:16", targetSec: 28 }`
+`video_create_episode { slug: "kh-match", videoId: "custom_1797525563_b4af4b0f", title: "Le match", lang: "fr", aspect: "9:16", targetSec: 26 }`
 Vérifie que la réponse contient 12 répliques. La première : « À chaque match, son père restait dans la voiture. » La dernière : « Viens. La deuxième mi-temps, tu la regardes. »
 
 2. REPRENDRE LA VOIX
 `video_voice { slug: "kh-match" }`
-Pas de `tempo`, pas de `voice`, jamais de `force: true` : la vitesse est déjà réglée. La durée doit être entre 25 et 30 s. Si l'outil dit que la voix n'existe pas, ou s'il veut en générer une, arrête-toi et préviens-moi.
+Pas de `tempo`, pas de `voice`, jamais de `force: true` : la vitesse est déjà réglée. La durée doit être proche de 26 s. Si l'outil dit que la voix n'existe pas, ou s'il veut en générer une, arrête-toi et préviens-moi.
 
 3. L'HISTOIRE, RÉPLIQUE PAR RÉPLIQUE
 1. Narratrice : À chaque match, son père restait dans la voiture.
