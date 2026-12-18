@@ -42,7 +42,7 @@ Les accroches jugées plus faibles :
 
 | Défaut | Vidéo | Origine probable |
 |---|---|---|
-| **Balises de voix affichées dans les sous-titres** (`</emphasis>` à 0:39, `</slow>` à 0:48) | le père plombier | **Bug CozyClay probable** : `bin/video-studio/subtitles.mjs` prend les mots de `words.json` tels quels et ne retire aucune balise |
+| **Balises de voix affichées dans les sous-titres** (`</emphasis>` à 0:39, `</slow>` à 0:48) | le père plombier | **Bug CozyClay déjà corrigé** : `stripAudioTags` retire `<…>` et `[…]` des mots depuis le commit `4c941b6e` (10/12, 23 h 11) ; la vidéo a été publiée le 10/12 à 13 h 37. Reste ouvert : les textes à l'écran ne sont pas nettoyés |
 | Texte à l'écran ≠ voix (« Montre du président » écrit, « maire » dit) | l'ex et le maire | Overlay écrit à la main |
 | Heure du téléphone incohérente (barre 14:20, écran 17:42) | l'ouragan | Overlay de téléphone |
 | « Une mère que je connais pas » au lieu de « une policière » | le magicien | Texte de la voix |
@@ -94,8 +94,8 @@ Ce que ça montre :
 
 ## 6. Ce que je propose
 
-1. **Corriger le bug des balises dans les sous-titres** : retirer toute balise `<…>` des mots avant
-   de fabriquer les sous-titres. C'est un bug, donc dans le cadre du gel.
+1. **Balises dans les sous-titres** : déjà corrigé le 10/12 au soir ; il reste à nettoyer de la
+   même façon les textes à l'écran (voir `docs/notes/ce-qu-il-faut-changer-ecriture-et-cozyclay-2026-12-18.md`).
 2. **Garder le modèle d'accroche** « confession + retournement dans la même phrase », et toujours
    l'écrire dans les deux premières secondes, même quand la scène commence sur un dialogue.
 3. **Choisir d'abord le sujet** : injustice ou honte en famille ou au travail, enjeu moral clair,
