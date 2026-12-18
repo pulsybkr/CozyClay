@@ -3,8 +3,8 @@
 // - floor: a part of a body under the floor (y 0) by more than FLOOR_MM: knees, shins or thighs on any frame, the feet
 //   on a frame where the body is low (a kneel, a crouch, a pick-up: its hips under LOW of their standing height). A
 //   standing foot's drawn sole may dip a little as a step ends (the inside measure's note, under 21 mm): video_check_shots
-//   notes those (feet-check.mjs), they are not refused here. Nor a lie (from the lie to the end of the change that leaves
-//   it): the engine's lying pose has its feet and shins in the floor, a defect of its own left to another lot.
+//   notes those (feet-check.mjs), they are not refused here. A lie is measured like the rest (the engine's lying pose
+//   rests on the floor since lot M2: posture.js lie).
 // - seat: a body inside the prop it sits on (the inside rows leave that pair out, src/lowvis/pi/inside.mjs) by more than
 //   the gate's body limit, from the sit to the end of the posture change that leaves it: shins and feet in the seat's
 //   front, thighs in its back. Measured against the prop's drawn parts, or its box when the sit names no height (the box
@@ -49,9 +49,8 @@ const bodyActs = (spec, who) => (Array.isArray(spec?.[who]) ? spec[who] : []).fi
 function floorCases(clip, spec, solids) {
 	const F = clip.frameCount, out = [];
 	for (const c of clip.characters ?? []) {
-		const standing = REST[J.Hips][1] * (c.scale ?? 1), byF = new Map(), acts = bodyActs(spec, c.id), lies = postureSpans(acts, F, "lie");
+		const standing = REST[J.Hips][1] * (c.scale ?? 1), byF = new Map(), acts = bodyActs(spec, c.id);
 		for (let f = 0; f < F; f++) {
-			if (lies.some(l => f >= l.a && f < l.b)) continue; // a lie is the engine's own pose, not measured here (its feet and shins lie in the floor: a later lot)
 			const low = c.pos[(f * JOINT_COUNT + J.Hips) * 3 + 1] < LOW * standing;
 			for (const { joint, pts } of corners(c, f, solids)) {
 				if (FEET.has(joint) && !low) continue;

@@ -35,6 +35,7 @@ import { runFiles } from "../../../bin/agent/motion-files.mjs";
 import { clipDiff, resentLines, spanText } from "./span.mjs";
 import { STILL } from "../engine-simple/prop-keys.js";
 import { resolveFloor } from "../engine-simple/floor-place.js";
+import { writtenOut } from "../engine-simple/grips.js"; // gestures between two bodies, grips and gives as built
 import { placedText, reportTaken } from "./placed.mjs";
 import { compile, offender } from "./offender.mjs";
 
@@ -118,7 +119,7 @@ export function createCompileTool({ name, outDir = runFiles(name, { prune: true 
 		const { world } = ready, built = compile(spec, world, name), out = { ...ready, built };
 		if (built.error) return out;
 		const { parsed, aux, valid } = built, F = parsed.frameCount, checks = checkClip(parsed, aux);
-		const asBuilt = resolveFloor(resolveParts(expandRepeats(spec, F).spec, world), world), rows = besideRest([...measure(parsed, aux, { stretch: valid.stretch, inside: { def: world, spec: asBuilt, look: figure, bodies: !!feature.tops }, spec: asBuilt }), ...(feature.balance ? balanceRows(parsed, aux, asBuilt, world) : []), ...armRows(parsed, asBuilt)]); // balance: a body at rest whose centre of mass lies outside its supports (balance.mjs); arm: an arm held out, still, empty-handed (arm-rows.mjs, advice)
+		const asBuilt = resolveFloor(resolveParts(expandRepeats(writtenOut(spec, world), F).spec, world), world), rows = besideRest([...measure(parsed, aux, { stretch: valid.stretch, inside: { def: world, spec: asBuilt, look: figure, bodies: !!feature.tops }, spec: asBuilt }), ...(feature.balance ? balanceRows(parsed, aux, asBuilt, world) : []), ...armRows(parsed, asBuilt)]); // balance: a body at rest whose centre of mass lies outside its supports (balance.mjs); arm: an arm held out, still, empty-handed (arm-rows.mjs, advice)
 		for (const r of rows) { const v = checkValue(r.key, checks); if (v !== undefined && Math.abs(v - r.value) > 1e-6) { r.value = v; r.frame = undefined; } } // checks.js is the reference
 		return { ...out, rows, asBuilt };
 	}

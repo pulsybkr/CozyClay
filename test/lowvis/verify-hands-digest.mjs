@@ -63,7 +63,7 @@ assert.ok(NOTES.includes(HAND_NOW), "the clip's notes say where a hand lies alon
 // were object a43c82ea..., duo b572757b..., push 05a23ffc..., chop 337f4fdc..., bowl a62f5262...
 const BEFORE = {
 	locomotion: "25adda4c12d033c444a8c5e6b6aa10a932681f7f69f65c0dda38a67d32b0359c", // was f816b718... before two legs of a chain met at the slower leg's mean speed (gait.js travel)
-	sit: "f3d848e6349284f559671dd57d62ecf74b1ca99b2c29b2749781b23fcd0ba85f", // was 4bcdb0fe... before its sit, stand and kneel had a leading leg and a pelvis roll (legs.js)
+	sit: "b50c3991e6792dc77b3ea1f88187708db125f3a96485c8ae08360e9ff80bc4d3", // was f3d848e6... before lie kept the feet, shins, arms and back above the floor (posture.js lie, 18/12: its lie on the mat; the six other demos are the same clips); was 4bcdb0fe... before its sit, stand and kneel had a leading leg and a pelvis roll (legs.js)
 	object: "2050882fa29e85c751bf27ff75df5e1ef89f8ec536828998b260f798ff7ebe07", // pinned again when aux.placed entries named who placed (who, held); clip and miss the same
 	// duo, chop and bowl pinned again with the counted walk (verify-counted-walk.mjs; their walks with steps or facing changed)
 	duo: "3ac579fcf315231a41344e4ea96a8efbbe26259b712c5c8c09d22c3ff105d1d8", // was 5847f33d... before a hand target on a surface became the palm's place (engine-simple/touch.js); was 0a1c7791..., then a4a10796... (the counted walk before its repairs), then 105d53d3... (before a burst was fitted to how far its feet trail the hips)

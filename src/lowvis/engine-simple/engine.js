@@ -118,6 +118,13 @@
 //     give {prop, to, hand?, toHand?, over?}   hands a held prop to character `to`: held out between the two over
 //       `over` frames (16), taken by to's hand (toHand, default R), let go 8 frames later; to brings it before itself.
 //       Nothing to write for to. Example: a: [[10, "hold", {prop: "phone", hand: "R", grip: "phone.ear"}]]
+//     touch {to, where: "shoulder"|"arm"|"hand"|"back", hand?, over?}   a hand (default R) on another character `to`:
+//       its shoulder or upper arm (the palm on it), its hand (the two hands meet between them) or its back (from its
+//       side); stays over frames (36), then rest. hug {to, over?}   both close in, arms around, palms on the back (over
+//       40), then let go and step back. handshake {to, over?}   right hands meet half way and shake.
+//       push {to: characterId, strength?: "light"|"hard"}   palms fast on the chest; to steps back (hard: further,
+//       staggering). A body too far walks there first instead of bending; nothing to write for to; release {to} ends a
+//       touch, hug or handshake early. Example: a: [[20, "touch", {to: "b", where: "shoulder"}]]
 //     release {prop, hand?, roll?}     this character lets go (hand: only that hand, of a hold or a carry; the other
 //                                      keeps the prop as it is: a pushed one (slide) slides on with that hand at its
 //                                      height and turn, the hand on its place on it); with no hand on it the prop stays

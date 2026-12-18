@@ -44,11 +44,13 @@ const ARMS = text => EXAMPLES(text).replace(/\n +"rest": the hand hangs by the b
 
 // the grips and the give lot M2 added after hold (engine.js, grips.js)
 const GRIPS = text => text.replace(/\n +hold \{prop, hand, grip\}[^]*?Nothing to write for to\. Example: [^\n]*/, "");
+// the gestures between two bodies lot M4 added after give (engine.js, pairs.js)
+const PAIRS = text => text.replace(/\n +touch \{to, where: [^]*?Example: a: \[\[20, "touch"[^\n]*/, "");
 
 /** The text of systemPrompt(variant, off, ...) as the manual of before had it. */
 export function manualBefore(text, variant = "base", off = []) {
 	const part = name => manualPart(name, variant, off), [line, rows] = part("line").split("\nIts rows (THE NUMBERS):");
-	let t = GRIPS(TRAVEL(FOLLOW(ALIVE(ARMS(LEVEL(SEAT(text))))))).replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
+	let t = PAIRS(GRIPS(TRAVEL(FOLLOW(ALIVE(ARMS(LEVEL(SEAT(text)))))))).replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
 		.replace(" mass: its kilograms (detail on use).", () => ` ${part("mass")}`).replace(ON_USE, "").replace(/(\n- jump between two frames: [^\n]*)/, (_, jump) => `${jump}${rows}`);
 	if (part("tilt")) t = t.replace(/\nIn pose: tilt: \[pitch, roll\][^\n]*\(detail on use\)\./, () => `\n${part("tilt")}`);
 	if (part("body")) t = t.replace(/ A character's scale is the size of its body, from [^\n]*?\(detail on use\)\./, () => ` ${part("body")}`);

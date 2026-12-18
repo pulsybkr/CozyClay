@@ -74,7 +74,8 @@ const BEFORE = {
 	// demo push sum 16378.90072069702 abs 16937.86911301625; carry it sum 1299.1545993132574 abs 2678.462190854703;
 	// push it sum 644.6375135840353 abs 1815.2169889187685
 	"demo locomotion": { n: 17136, sum: 28189.321505464068, abs: 28458.464917512254 }, // was sum 28145.690798960924 abs 28414.872381650166 before two legs of a chain met at the slower leg's mean speed (gait.js travel)
-	"demo sit": { n: 19590, sum: 16974.846905918093, abs: 17308.935221001095 }, // was sum 16988.250627292415 abs 17318.571651827428 before its sit, stand and kneel had a leading leg and a pelvis roll (legs.js)
+	// demo sit pinned again when lie kept the feet, the shins, the arms and the back above the floor (posture.js lie, 18/12: its lie on the mat changed); was sum 16974.846905918093 abs 17308.935221001095
+	"demo sit": { n: 19590, sum: 17021.29371939716, abs: 17355.38203448016 }, // was sum 16988.250627292415 abs 17318.571651827428 before its sit, stand and kneel had a leading leg and a pelvis roll (legs.js)
 	"demo object": { n: 40323, sum: 55081.45449537157, abs: 55307.13136749726 },
 	// duo, chop and bowl pinned again with the counted walk (verify-counted-walk.mjs); were sum 33296.306707722404,
 	// 8217.462717724167, 24537.719764461508 and abs 34465.81906765248, 8963.464780009705, 35987.17491706315; again with its

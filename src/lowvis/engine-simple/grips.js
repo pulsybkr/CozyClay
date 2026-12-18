@@ -19,6 +19,7 @@
 import { INDEX as J, REST } from "../rig17.js";
 import { X, Y, Z, add, dot, mul, norm, qConj, qFrame, qMul, qRotate, qY, rad, sub } from "./math.js";
 import { pointOf } from "./touch.js";
+import { withPairs } from "./pairs.js";
 
 const GRIPS = Object.freeze(["phone.front", "phone.ear", "phone.show", "phone.film", "paper.two_hands", "paper.read", "paper.give", "bag.hand", "bag.shoulder"]);
 const TWO = new Set(["phone.film", "paper.two_hands"]), FRONT = { phone: "phone.front", paper: "paper.read", bag: "bag.hand" };
@@ -180,9 +181,14 @@ function give(c, f, o, acts, n, props, chars, add2, where) {
 	return giver;
 }
 
-/** buildClip's grips (engine.js): build(spec) with the spec's grips and gives written out (a spec with neither: as it
- *  is), each character's phone.ear marks set on its clip character as calls (clip.js). */
+/** The spec as the engine builds it: its gestures between two bodies, grips and gives written out (none: the same object).
+ *  What the measures read in place of the written spec (pi/compile-tool.mjs: a give or a touch is no verb of buildUpper). */
+export function writtenOut(spec, def) { const p = withPairs(spec, def); return usesGrips(p) ? expandGrips(p, def).spec : p; }
+
+/** buildClip's grips (engine.js): build(spec) with the spec's gestures between two bodies (pairs.js), grips and gives
+ *  written out (a spec with none: as it is), each character's phone.ear marks set on its clip character as calls (clip.js). */
 export function withGrips(written, def, build) {
+	written = withPairs(written, def); // pairs.js: touch, hug, handshake, push {to: character} written out (none: as it is)
 	if (!usesGrips(written)) return build(written);
 	const { spec, calls } = expandGrips(written, def), built = build(spec);
 	for (const c of built.clip.characters) {

@@ -96,18 +96,22 @@ function kneelFrames(st, N, ground, legs) {
 	});
 }
 
-/** From the current posture, lie on the back with the pelvis over `at` [x, z], head toward heading `head` (rad). */
+/** From the current posture, lie on the back with the pelvis over `at` [x, z], head toward heading `head` (rad).
+ *  The feet come along the floor from where they stood to where the legs lie, a little raised on the way (a foot turning
+ *  from flat to toes up has its sole dip as it turns), the hips go down as the body turns over, and the lying body is the
+ *  one the rig's solids rest on: the pelvis LIE_HIPS over the floor and the chest raised by LIE_LEAN (the rig's chest sits
+ *  lower than its pelvis: flat, it would be in the floor), the arms stretched along the sides so no elbow goes down. */
+const LIE_HIPS = 0.125, LIE_LEAN = 0.25, LIE_FOOT = 0.05, LIE_HAND = s => [s * 0.28, -0.16, 0.02];
 export function lie(st, N, { at, head, floor }) {
-	const B0 = st.lastB ?? standB(st), q1 = qMul(qY(head + Math.PI), qX(-Math.PI / 2)), p1 = [at[0], floor + 0.115, at[1]];
-	const inv = qConj(B0.q), feet0 = B0.feet.map(f => ({ a: qRotate(inv, sub(f.a, B0.p)), q: qMul(inv, f.q) }));
-	const feet1 = [J.LeftFoot, J.RightFoot].map(j => sub(REST[j], REST[J.Hips]));
+	const B0 = st.lastB ?? standB(st), q1 = qMul(qY(head + Math.PI), qX(-Math.PI / 2)), p1 = [at[0], floor + LIE_HIPS, at[1]];
+	const feet1 = [J.LeftFoot, J.RightFoot].map(j => add(p1, qRotate(q1, sub(REST[j], REST[J.Hips]))));
 	const frames = Array.from({ length: N }, (_, i) => {
 		const u = (i + 1) / N, e = smooth(u), q = qSlerp(B0.q, q1, e), bump = Math.sin(Math.PI * u);
-		const p = [mix(B0.p[0], p1[0], e), mix(B0.p[1], p1[1], smooth(u / 0.7)), mix(B0.p[2], p1[2], e)];
+		const p = [mix(B0.p[0], p1[0], e), mix(B0.p[1], p1[1], e), mix(B0.p[2], p1[2], e)];
 		return {
-			p, q, yaw: B0.yaw, lean: 0.3 * bump, twist: 0,
-			feet: feet0.map((f, k) => ({ a: add(p, qRotate(q, mixV(f.a, feet1[k], e))), q: qMul(q, qSlerp(f.q, [0, 0, 0, 1], e)), planted: false, floor: mix(0, floor, e) })),
-			hands: [1, -1].map(s => add(mixV(hang(s), [s * 0.26, -0.1, 0], e), [0, 0.15 * bump, 0.25 * bump])),
+			p, q, yaw: B0.yaw, lean: 0.3 * bump + LIE_LEAN * e, twist: 0,
+			feet: B0.feet.map((f, k) => ({ a: add(mixV(f.a, feet1[k], e), [0, LIE_FOOT * bump, 0]), q: qSlerp(f.q, q1, e), planted: false, floor: mix(0, floor, e) })),
+			hands: [1, -1].map(s => add(mixV(hang(s), LIE_HAND(s), e), [0, 0.15 * bump, 0.25 * bump])),
 		};
 	});
 	return { frames, st: { ...st, p: at, lastB: frames.at(-1), knelt: undefined, owed: undefined } };

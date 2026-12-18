@@ -7,6 +7,7 @@ import { createSceneObject } from "../../src/scene-objects.js";
 import { floorSlabMinY } from "../../src/floor-slab.js";
 import { roomBox } from "./room-bounds.mjs";
 import { BASEBOARD_PREFIX, isWallLike } from "./set-quality.mjs";
+import { isPrimitive, primitiveScale } from "./primitive-size.mjs";
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const clamp = (value, low, high, fallback) => Math.min(high, Math.max(low, num(value, fallback)));
@@ -88,7 +89,7 @@ export function addRugs(scene, rugs) {
 }
 
 /** Changes the look or the place of objects already in the set: each { id (or name), material, finish, color, x, y, z,
- * rot } (unknown names and malformed colours are ignored; material or finish null goes back to plain). Returns
+ * rot, and for a primitive size: [w, h, d] in metres or scaleX..} (unknown names and malformed colours are ignored; material or finish null goes back to plain). Returns
  * [{ id, material, moved }]. */
 export function restyleObjects(scene, updates) {
 	if (!Array.isArray(updates) || !updates.length) return [];
@@ -106,7 +107,9 @@ export function restyleObjects(scene, updates) {
 		// a piece moved where it stands (the motion checks' "move the table aside", with no editor connected)
 		const moved = ["x", "y", "z", "rot"].filter((k) => Number.isFinite(spec[k]));
 		for (const k of moved) obj[k] = spec[k];
-		changed.push({ id: obj.id, ...(obj.material ? { material: obj.material } : {}), ...(moved.length ? { moved } : {}) });
+		const scale = isPrimitive(obj) ? primitiveScale(spec, obj.renderer) : null; // a primitive resized where it stands (primitive-size.mjs)
+		if (scale) Object.assign(obj, scale);
+		changed.push({ id: obj.id, ...(obj.material ? { material: obj.material } : {}), ...(moved.length ? { moved } : {}), ...(scale ? { resized: [obj.scaleX, obj.scaleY, obj.scaleZ] } : {}) });
 	}
 	return changed;
 }

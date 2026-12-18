@@ -174,7 +174,7 @@ function posture(c, a, st, n, prop, ctx, legs) {
 	if (a.verb === "kneel") return kneel(st, n, ctx.ground, legs);
 	if (!prop && !Array.isArray(a.o.at)) throw new Error(`engine-simple: ${c.id} lie at frame ${a.f}: wants {on: propId} or {at: [x, z]}`);
 	const head = rad(a.o.head ?? c.heading), at = prop ? [prop.c[0] + Math.sin(head) * 0.1, prop.c[2] + Math.cos(head) * 0.1] : a.o.at;
-	return lie(st, n, { at, head, floor: ctx.ground(at[0], at[1]) });
+	return lie(st, n, { at, head, floor: Math.max(ctx.ground(at[0], at[1]), prop ? (prop.parts ? topOn(prop, at) : prop.c[1] + prop.size[1] / 2) - (ctx.level ?? 0) : 0) }); // on a bed or a couch: its top, which ctx.ground leaves out above a step's height (the body lay through it, 18/12)
 }
 
 /** s: the size of the body (size.js): the pad between a wrist and what it holds grows with the hand. */

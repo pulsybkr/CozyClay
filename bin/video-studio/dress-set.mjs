@@ -16,6 +16,7 @@ import { placementFacts } from "./placement-facts.mjs";
 import { floorInfo, recalibrateFloorSlabs } from "./floor-height.mjs";
 import { guardPracticalLight } from "./light-guard.mjs";
 import { addBaseboards, addRugs, restyleObjects } from "./set-trim.mjs";
+import { primitiveScale, unreadKeys } from "./primitive-size.mjs";
 import { addMarks } from "./set-marks.mjs";
 import { addBreaks } from "./set-breaks.mjs";
 import { addAfters } from "./set-afters.mjs";
@@ -86,7 +87,7 @@ function addPrimitives(scene, primitives, notes = []) {
 	const added = [];
 	for (const spec of primitives) {
 		if (!spec || typeof spec !== "object") continue;
-		const rawKind = String(spec.kind || "cube").toLowerCase();
+		const named = String(spec.kind || spec.shape || spec.type || "cube").toLowerCase(), rawKind = named === "box" ? "cube" : named === "ball" ? "sphere" : named; // shape / type are read as kind (kh-match, 18/12: shape: "sphere" left a cube for the ball)
 		const kind = PRIMITIVE_KINDS.has(rawKind) ? rawKind : "cube";
 		const obj = createSceneObject(kind, scene.objects, { x: Number(spec.x) || 0, z: Number(spec.z) || 0, rot: Number(spec.rot) || 0 });
 		if (!obj) continue;
@@ -100,9 +101,8 @@ function addPrimitives(scene, primitives, notes = []) {
 		if (spec.y != null && Number.isFinite(Number(spec.y))) obj.y = Number(spec.y);
 		if (spec.rotX != null && Number.isFinite(Number(spec.rotX))) obj.rotX = Number(spec.rotX);
 		if (spec.rotZ != null && Number.isFinite(Number(spec.rotZ))) obj.rotZ = Number(spec.rotZ);
-		if (spec.scaleX != null && Number.isFinite(Number(spec.scaleX))) obj.scaleX = Math.max(0.01, Number(spec.scaleX));
-		if (spec.scaleY != null && Number.isFinite(Number(spec.scaleY))) obj.scaleY = Math.max(0.01, Number(spec.scaleY));
-		if (spec.scaleZ != null && Number.isFinite(Number(spec.scaleZ))) obj.scaleZ = Math.max(0.01, Number(spec.scaleZ));
+		Object.assign(obj, primitiveScale(spec, kind) ?? {}); // primitive-size.mjs: size, w/h/d, scale and scaleX.. are all read
+		notes.push(...unreadKeys(spec, `primitives[] "${spec.id ?? spec.name ?? kind}"`));
 		if (typeof spec.color === "string" && /^#[0-9a-fA-F]{6}$/.test(spec.color)) obj.color = spec.color;
 		if (typeof spec.material === "string" && MATERIAL_PRESETS.includes(spec.material)) obj.material = spec.material;
 		if (typeof spec.finish === "string" && MATERIAL_FINISHES.includes(spec.finish)) obj.finish = spec.finish;
