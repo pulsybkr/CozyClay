@@ -28,6 +28,7 @@ import { withDrawnParts } from "../video-studio/motion-shapes.mjs";
 import { openHeadlessStudio } from "../video-studio/headless-studio.mjs";
 import { measureViews, viewFillIssues } from "../video-studio/view-fill.mjs";
 import { roomIssues } from "../video-studio/room-bounds.mjs";
+import { horizonIssues } from "../video-studio/horizon-check.mjs";
 import { isFocusShot } from "../video-studio/shot-kind.mjs";
 import { stillOutput, stillTarget } from "../video-studio/stills.mjs";
 import { saveEpisodeFromLiveStudio } from "./video-studio-live-bridge.mjs";
@@ -97,7 +98,9 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 			const props = propIssues(timeline, [scene], { set: String(scene.id).replace(/^set-/, "") });
 			const open = isOpenAir(scene, { open: declaredOpenAir(timeline.sets?.[String(scene.id).replace(/^set-/, "")]) });
 			const aspect = timeline?.aspect === "16:9" ? 16 / 9 : 9 / 16;
-			const room = open ? [] : roomIssues(scene, rows, { open, aspect });
+			// an open-air set: each wide shot's horizon, from its own camera (horizon-check.mjs); a closed one: cameras outside its walls
+			const horizon = open ? horizonIssues(scene, rows.map((row) => ({ row, shot: planned.get(row.id) })), { aspect }) : { fix: [], notes: [] };
+			const room = open ? horizon.fix : roomIssues(scene, rows, { open, aspect });
 			if (decor === true) return checkDecor({ scene, rows, planned, output, capture, paths, props: [...props, ...room], open, timeline });
 
 			const manifestPath = join(paths.stillsDir, "manifest.json");
@@ -130,6 +133,7 @@ export function createVideoCheckTool({ fn, rootDir, live }) {
 		fix.push(...face.fix, ...action.fix, ...presence.fix, ...primitiveFocusIssues(timeline, [scene], { set: setId }).fix, ...props, ...room);
 		// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs), presence (presence-check.mjs), foot contact (feet-check.mjs) and stale compiled shots (stale-shots.mjs): notes
 		notes.push(
+			...horizon.notes,
 			...face.notes,
 			...action.notes,
 			...axisIssues(timeline, [scene], { set: setId }).notes,

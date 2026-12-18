@@ -18,7 +18,9 @@ const SHELL_SHARE = 0.6; // share of one set's primitives found at the same plac
 const PRIMITIVES = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "plane"]);
 /** The id of a baseboard video_dress_set laid along a wall (set-trim.mjs): trim, never counted as a prop. */
 export const BASEBOARD_PREFIX = "baseboard-";
-const isTrim = (object) => String(object.id ?? "").startsWith(BASEBOARD_PREFIX);
+/** The id of a far piece of an open-air set's backdrop (set-backdrop.mjs): scenery, never counted as a prop. */
+export const BACKDROP_PREFIX = "backdrop-";
+const isTrim = (object) => String(object.id ?? "").startsWith(BASEBOARD_PREFIX) || String(object.id ?? "").startsWith(BACKDROP_PREFIX);
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const round1 = (value) => Math.round(num(value) * 10) / 10;
@@ -154,9 +156,9 @@ export function assessSet(scene, otherScenes = [], { open = null, acting = true,
 	const walls = objects.reduce((n, o) => n + (o.hidden ? 0 : isWallLike(o) ? 1 : isSculptShell(o) ? 4 : 0), 0);
 	const openAir = isOpenAir(scene, { open, interior: isInterior(scene), wallCount: walls });
 	const interior = !openAir && (isInterior(scene) || (walls >= 3 && !isOutdoorHdr(scene?.stage?.lighting?.hdr)));
-	const issues = [];
-	if (objects.length < MIN_SET_OBJECTS) {
-		issues.push(`seulement ${objects.length} objets : il en faut au moins ${MIN_SET_OBJECTS} (meubles, accessoires, détails du lieu) pour qu'aucun plan ne montre du vide`);
+	const issues = [], counted = objects.filter((o) => !String(o.id ?? "").startsWith(BACKDROP_PREFIX)).length; // a backdrop's pieces are scenery, not the place's things
+	if (counted < MIN_SET_OBJECTS) {
+		issues.push(`seulement ${counted} objets : il en faut au moins ${MIN_SET_OBJECTS} (meubles, accessoires, détails du lieu) pour qu'aucun plan ne montre du vide`);
 	}
 	const dens = densityCheck(scene, interior, { aspect });
 	issues.push(...dens.issues);

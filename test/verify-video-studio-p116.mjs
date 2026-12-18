@@ -74,11 +74,11 @@ const cu = (id, subject, more = {}) => shot(id, subject, { size: "CU", ...more }
 	assert.deepEqual(gestureSoundAdvice({ timeline: tl([{ id: "B1", kind: "broll", focus: "porte", action: "slam" }]), sound: {} }), [], "a B-roll plays no gesture");
 }
 
-// 4. Worst case of the visual warnings stays at eight lines, one per kind.
+// 4. Worst case of the visual warnings stays at nine lines (eight + the vehicle line of p121), one per kind.
 {
 	const shots = [1, 2, 3, 4, 5, 6, 7].map((i) => shot(`S${i}`, i % 2 ? "Malik" : "Lea", { set: "salon", move: "static", says: { Malik: "Oh" }, faces: {} }));
 	const out = visualAdvice(tl(shots, { fx: [], dur: [2, 3.8, 2, 2, 2, 2, 2] }), { seats: new Set(["salon"]) });
-	assert.ok(out.length <= 8, out.join("\n"));
+	assert.ok(out.length <= 9, out.join("\n"));
 	assert.equal(new Set(out.map((w) => w.split(":")[0])).size, out.length, "one line per kind");
 }
 

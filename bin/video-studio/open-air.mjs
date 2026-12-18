@@ -18,7 +18,8 @@ const NIGHT_LAMPS = 2;
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const PRIMITIVES = new Set(["cube", "sphere", "capsule", "cylinder", "cone", "plane"]);
-const heightOf = (o) => num(o.scaleY, 1) * (PRIMITIVES.has(o.renderer) ? 1 : 1.2);
+// an imported model carries its height in metres (library-assets.mjs): its scale alone read every model as 1.2 m (kh-match, 18/12)
+const heightOf = (o) => (Number.isFinite(Number(o.height)) && !PRIMITIVES.has(o.renderer) ? num(o.height) * num(o.scaleY, 1) : num(o.scaleY, 1) * (PRIMITIVES.has(o.renderer) ? 1 : 1.2));
 const isFlat = (o) => (o.renderer === "plane" || (PRIMITIVES.has(o.renderer) && num(o.scaleY, 1) <= 0.6)) && Math.max(num(o.scaleX, 1), num(o.scaleZ, 1)) >= 10;
 
 const isOutdoorHdr = (id) => typeof id === "string" && id !== "" && id !== "builtin:studio-softbox";
@@ -94,13 +95,14 @@ export function openAirIssues(scene) {
 	const watchedPoints = watched(scene), cx = watchedPoints.length ? watchedPoints.reduce((s, p) => s + p.x, 0) / watchedPoints.length : 0, cz = watchedPoints.length ? watchedPoints.reduce((s, p) => s + p.z, 0) / watchedPoints.length : 0;
 	const backdrop = objects.filter((o) => !o.hidden && o.renderer !== "light" && !isFlat(o) && heightOf(o) >= 2 && Math.hypot(num(o.x) - cx, num(o.z) - cz) >= 20).length;
 	const mapHorizon = isOutdoorHdr(lighting.hdr) && lighting.hdrBackground !== false;
-	if (ground && ground.short < 80 && num(lighting.fog) < MIN_FOG && backdrop < FAR_BACKDROP) {
-		issues.push(`l'horizon reste ouvert : le sol finit net contre le ciel ; ajoute de la brume (stage.set lighting.fog 0,15 à 0,3) ou ferme le fond, 20 à 70 m derrière les plans, avec des bâtiments, des arbres, des haies ou des collines (au moins ${FAR_BACKDROP}, de hauteurs et d'écarts différents)`);
+	const night = lighting.preset === "night" || lighting.preset === "dusk" || lighting.hdr === "builtin:night-street";
+	// by day a haze alone no longer closes the horizon, unless an HDR sky draws one (kh-match, 18/12: a hazy parking, bare sky behind every shot); each camera's own horizon: horizon-check.mjs
+	if (ground && ground.short < 80 && (!(night || mapHorizon) || num(lighting.fog) < MIN_FOG) && backdrop < FAR_BACKDROP) {
+		issues.push(`l'horizon reste ouvert : le sol finit net contre le ciel ; ferme le fond, 20 à 70 m derrière les plans, de tous les côtés que regardent les caméras, avec des bâtiments, des arbres, des gradins ou des collines (au moins ${FAR_BACKDROP}, de hauteurs et d'écarts différents) : video_dress_set { backdrop: { kind } } le fait en un appel ; de jour la brume seule ne suffit pas`);
 	} else if (ground && !mapHorizon && backdrop === 0 && num(lighting.fog) < 0.2) {
 		issues.push("rien au loin : le ciel est nu jusqu'au sol ; pose au fond une ligne de bâtiments, d'arbres ou de collines, ou ajoute de la brume, pour donner une profondeur");
 	}
 
-	const night = lighting.preset === "night" || lighting.preset === "dusk" || lighting.hdr === "builtin:night-street";
 	const lamps = objects.filter((o) => o.renderer === "light" && o.light?.type !== "directional").length;
 	if (night && lamps < NIGHT_LAMPS) issues.push(`lieu de nuit ou de crépuscule avec ${lamps} lumière(s) pratique(s) : ajoute ${NIGHT_LAMPS} à 3 sources aux endroits que les plans regardent (lampadaires, fenêtres allumées, enseigne : point-light, shadow: true, glow sur l'ampoule)`);
 	return issues;

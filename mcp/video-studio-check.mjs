@@ -23,6 +23,7 @@ import { primitiveFocusIssues } from "../bin/video-studio/primitive-focus.mjs";
 import { feetIssues } from "../bin/video-studio/feet-check.mjs";
 import { staleShotIssues } from "../bin/video-studio/stale-shots.mjs";
 import { roomIssues } from "../bin/video-studio/room-bounds.mjs";
+import { horizonIssues } from "../bin/video-studio/horizon-check.mjs";
 import { withDrawnParts } from "../bin/video-studio/motion-shapes.mjs";
 import { generateCast, markCastUnavailable, plannedNames, readCast } from "../bin/video-studio/cast.mjs";
 import { applyCastSkins } from "../bin/video-studio/cast-skins.mjs";
@@ -61,13 +62,15 @@ async function checkSet({ entry, paths, manifest, slug, decor, timeline, assets 
 	// a prop an action takes or carries and that no object of the set is named after (action-props.mjs), said at both checks
 	// two shots in a row of this set filming the same two characters, or a shot / reverse shot, from both sides of the line between them (axis-check.mjs): a note
 	const aspect = timeline?.aspect === "16:9" ? 16 / 9 : 9 / 16;
-	const room = entry.open ? [] : roomIssues(entry.scene, entry.scene.shotDocument?.shots ?? [], { open: entry.open, aspect });
+	// an open-air set: each wide shot's horizon, from its own camera (horizon-check.mjs); a closed one: cameras outside its walls
+	const horizon = entry.open ? horizonIssues(entry.scene, entry.shots, { aspect }) : { fix: [], notes: [] };
+	const room = entry.open ? horizon.fix : roomIssues(entry.scene, entry.scene.shotDocument?.shots ?? [], { open: entry.open, aspect });
 	const axis = decor ? { notes: [] } : axisIssues(timeline, [entry.scene], { set: entry.setId });
 	const presence = decor ? { fix: [], notes: [] } : presenceIssues(timeline, [entry.scene], { set: entry.setId });
 	const feet = decor ? { notes: [] } : feetIssues(entry.scene, shotItems);
 	const stale = decor ? { notes: [] } : staleShotIssues(entry.scene, shotItems);
 	const fix = [...verdict.fix, ...face.fix, ...action.fix, ...presence.fix, ...(decor ? [] : primitiveFocusIssues(timeline, [entry.scene], { set: entry.setId }).fix), ...propIssues(timeline, [entry.scene], { set: entry.setId }), ...room, ...stills];
-	const notes = [...verdict.notes, ...face.notes, ...action.notes, ...axis.notes, ...presence.notes, ...feet.notes, ...stale.notes];
+	const notes = [...verdict.notes, ...horizon.notes, ...face.notes, ...action.notes, ...axis.notes, ...presence.notes, ...feet.notes, ...stale.notes];
 	const file = checksFile(paths, decor ? `${entry.scene.id}.decor` : entry.scene.id);
 	const record = { at: new Date().toISOString(), sceneId: entry.scene.id, shots: frames.map((f) => f.id), judged: verdict.judged, unjudged: verdict.unjudged, ...(decor ? {} : { model: verdict.model }), verdicts: verdict.verdicts, fix, notes };
 	mkdirSync(join(paths.outDir, "checks"), { recursive: true });

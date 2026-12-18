@@ -22,6 +22,8 @@ import { addBreaks } from "./set-breaks.mjs";
 import { addAfters } from "./set-afters.mjs";
 import { toProtocolId } from "./protocol-id.mjs";
 import { addLibraryAssets } from "./library-assets.mjs";
+import { addBackdrop } from "./set-backdrop.mjs";
+import { setHorizonIssues } from "./horizon-check.mjs";
 
 const PRIMITIVE_KINDS = new Set(OBJECT_LIBRARY.map((e) => e.kind));
 const LIGHT_KINDS = new Set(["point-light", "spot-light", "directional-light"]);
@@ -137,7 +139,7 @@ function addPracticalLights(scene, lights) {
 
 export async function dressEpisodeSet({
 	slug, set, lighting = null, characters = null, primitives = null, lights = null,
-	libraryAssets = null, removeIds = null, clearObjects = false, refitCameras = true, baseboards = null, rugs = null, marks = null, updates = null, breaks = null, afters = null,
+	libraryAssets = null, removeIds = null, clearObjects = false, refitCameras = true, baseboards = null, rugs = null, marks = null, updates = null, breaks = null, afters = null, backdrop = null,
 	rootDir, env = process.env, client = null,
 } = {}) {
 	const { episode, paths } = readEpisode(slug, { rootDir });
@@ -176,7 +178,8 @@ export async function dressEpisodeSet({
 	const recalibratedFloors = recalibrateFloorSlabs(scene);
 	const addedTrim = [...addBaseboards(scene, baseboards), ...addRugs(scene, rugs)]; // after the floor's height is final
 	const { added: addedMarks, warnings: markWarnings } = addMarks(scene, marks); // flat marks last: a mark sits on the floor at its final height
-	lightWarnings.push(...idNotes, ...libraryWarnings, ...markWarnings, ...stateAfters.flatMap((r) => r.warnings));
+	const { added: addedBackdrop, notes: backdropNotes } = addBackdrop(scene, backdrop); // set-backdrop.mjs: far scenery round an open-air set
+	lightWarnings.push(...idNotes, ...backdropNotes, ...libraryWarnings, ...markWarnings, ...stateAfters.flatMap((r) => r.warnings));
 
 	const nextDoc = createProjectDocument({
 		scenesDocument: project.scenesDocument, workspaceLayout: project.workspaceLayout,
@@ -199,7 +202,9 @@ export async function dressEpisodeSet({
 	const aspect = episode.aspect === "16:9" ? 16 / 9 : 9 / 16;
 	const quality = assessSet(activeScene, scenes, { open, aspect, place: `${setMeta?.name ?? ""} ${setMeta?.environment ?? ""}` });
 	const room = roomIssues(activeScene, activeScene.shotDocument?.shots ?? [], { open, aspect });
-	const issues = [...quality.issues, ...room];
+	// an open-air set: what closes the horizon of each wide shot, from its own camera (horizon-check.mjs)
+	const horizon = quality.openAir && existsSync(paths.timelineFile) ? setHorizonIssues(activeScene, JSON.parse(readFileSync(paths.timelineFile, "utf8")).shots ?? [], { aspect }).fix : [];
+	const issues = [...quality.issues, ...room, ...horizon];
 	const placement = placementFacts(activeScene); // measured facts (a body in a piece of furniture, outside the walls...), nothing is blocked; absent when the set reads clean
 	const floor = floorInfo(activeScene);
 	return {
@@ -207,7 +212,7 @@ export async function dressEpisodeSet({
 		lighting: activeScene.stage.lighting?.preset ?? "studio",
 		characterCount: activeScene.stage.characters.length, objectCount: activeScene.objects.length,
 		floorTopY: floor.topY, ...(recalibratedFloors.length ? { recalibratedFloors } : {}),
-		addedPrimitives, addedLights, addedLibrary, ...(restyled.length ? { restyled } : {}), ...(addedTrim.length ? { addedTrim } : {}), ...(addedMarks.length ? { addedMarks } : {}), ...(addedAfters.length ? { afters: addedAfters, next: `Write shots[].changes [{ object: from, becomes: name, at }] on the shot of the action (from and name of afters: ${addedAfters.map((a) => `"${a.from}" -> "${a.name}"`).join(", ")}).` } : {}), ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
+		addedPrimitives, addedLights, addedLibrary, ...(restyled.length ? { restyled } : {}), ...(addedTrim.length ? { addedTrim } : {}), ...(addedMarks.length ? { addedMarks } : {}), ...(addedBackdrop.length ? { backdrop: { pieces: addedBackdrop.length, sides: [...new Set(addedBackdrop.map((b) => `${b.kind} ${b.side}`))] } } : {}), ...(addedAfters.length ? { afters: addedAfters, next: `Write shots[].changes [{ object: from, becomes: name, at }] on the shot of the action (from and name of afters: ${addedAfters.map((a) => `"${a.from}" -> "${a.name}"`).join(", ")}).` } : {}), ...(lightWarnings.length ? { warnings: lightWarnings } : {}), ...(placement.length ? { placement } : {}),
 		quality: {
 			interior: quality.interior,
 			...(quality.area != null ? { area: Math.round(quality.area * 10) / 10, propCount: quality.propCount, density: Math.round(quality.density * 100) / 100 } : {}),

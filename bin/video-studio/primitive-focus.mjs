@@ -14,7 +14,7 @@
 import { findChangeObject } from "./shot-changes.mjs";
 import { resolveFocus } from "./focus.mjs";
 import { isFocusShot } from "./shot-kind.mjs";
-import { isWallLike } from "./set-quality.mjs";
+import { BACKDROP_PREFIX, isWallLike } from "./set-quality.mjs";
 
 const MAX_GROUP = 3; // a focus naming more objects than this is a place (a room, a street), not a thing
 const NEAR = 0.25; // metres from a focusAt point to the object that stands for it
@@ -25,7 +25,7 @@ const sceneOf = (scenes, timeline, set) => scenes.find((sc) => sc.id === `set-${
 
 /** True for a piece of the set's shell: wall, floor, ceiling, a big flat slab, or a glass pane (it reads through its sheen). */
 function isStructure(o) {
-	if (isWallLike(o) || STRUCTURE.test(fold(`${o.name} ${o.id}`)) || String(o.material) === "glass") return true;
+	if (isWallLike(o) || String(o.id ?? "").startsWith(BACKDROP_PREFIX) || STRUCTURE.test(fold(`${o.name} ${o.id}`)) || String(o.material) === "glass") return true;
 	const flat = Math.min(num(o.scaleX, 1), num(o.scaleY, 1), num(o.scaleZ, 1));
 	return flat <= 0.15 && Math.max(num(o.scaleX, 1), num(o.scaleZ, 1)) >= 4;
 }

@@ -1,7 +1,7 @@
 // Visual advice in video_plan's answer (lot V1, 18/12, never a refusal): the rules the manual only wrote were forgotten,
 // so each becomes a pace warning computed on the timeline, one line per kind with the shots it names and what to write.
 // Faces on a spoken line, a close shot on a line, a seated/low posture in a set with a seat, camera moves, one effect,
-// wide-then-tight cuts in a short video, then (group-advice.mjs) a pair never shown together and a group reaction with no cutaway. The posture is read from the shot's action text and, once the shot is
+// wide-then-tight cuts in a short video, then (group-advice.mjs) a pair never shown together, a group reaction with no cutaway and a character inside a vehicle (vehicle-advice.mjs). The posture is read from the shot's action text and, once the shot is
 // animated, from its motion spec (motions/<shot>.json): a text with no posture word reads as standing.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { moveKeyOf, normalizeSizeKey, plannedMove } from "./framing.mjs";
 import { isGraphicKind } from "./overlay-cues.mjs";
 import { reactionAdvice, twoShotAdvice } from "./group-advice.mjs";
 import { isCharacterShot } from "./shot-kind.mjs";
+import { vehicleAdvice } from "./vehicle-advice.mjs";
 
 /** More scene shots than this in a row, all standing, in a set with a seat, warn. */
 export const STANDING_RUN = 5;
@@ -119,13 +120,14 @@ function splitAdvice(timeline, scene, shots) {
  * The visual warnings of a planned timeline: at most one line per kind. words: words.json (dialogue words carry who and
  * kind), dialogue: episode.dialogue, seats: the set names with a seat, specs: Map shot id -> motion spec (animated shots).
  */
-export function visualAdvice(timeline, { words = [], dialogue = null, seats = new Set(), specs = new Map() } = {}) {
+export function visualAdvice(timeline, { words = [], dialogue = null, seats = new Set(), specs = new Map(), setTexts = new Map() } = {}) {
 	const shots = new Map((timeline?.shots ?? []).map((s) => [s.id, s]));
 	const scene = (timeline?.segments ?? []).filter((seg) => !isGraphicKind(seg.kind) && shots.has(seg.shot) && isCharacterShot(shots.get(seg.shot)));
 	return [
 		...facesAdvice(scene, shots, words), ...closeAdvice(scene, shots, words), ...postureAdvice(scene, shots, seats, specs),
 		...cameraAdvice(scene), ...effectAdvice(timeline, scene, words, dialogue), ...splitAdvice(timeline, scene, shots),
 		...twoShotAdvice(scene, shots, words), ...reactionAdvice(scene, timeline?.segments ?? [], shots, words),
+		...vehicleAdvice(scene, shots, setTexts),
 	];
 }
 
@@ -155,5 +157,6 @@ function motionSpecs(dir, shots) {
 /** All of video_plan's advice on the cast: the dialogue hints (dialogue.mjs) then the visual warnings. */
 export function planAdvice(timeline, words, episode, paths) {
 	const seats = seatSets(episode?.sets, paths?.projectFile), specs = paths?.dir ? motionSpecs(paths.dir, timeline.shots) : new Map();
-	return [...dialogueAdvice(timeline, words, episode?.dialogue), ...visualAdvice(timeline, { words, dialogue: episode?.dialogue, seats, specs })];
+	const setTexts = new Map(Object.entries(episode?.sets ?? {}).map(([key, set]) => [key, [set?.name, set?.environment].join(" ")]));
+	return [...dialogueAdvice(timeline, words, episode?.dialogue), ...visualAdvice(timeline, { words, dialogue: episode?.dialogue, seats, specs, setTexts })];
 }
