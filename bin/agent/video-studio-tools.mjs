@@ -212,12 +212,12 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 
 		fn(
 			"video_storyboard",
-			"Compose captioned out/storyboard.jpg contact sheet and attach it inline for visual review.",
-			{ slug: { type: "string" }, mode: { type: "string", enum: ["segments", "shots"] }, cols: { type: "integer" } },
+			"Compose captioned out/storyboard.jpg contact sheet and attach a page of it inline for visual review (40 tiles per page: page 1 by default; the answer says \"page N/M\", pass page to see the others). Graphics shots show their overlay text.",
+			{ slug: { type: "string" }, mode: { type: "string", enum: ["segments", "shots"] }, cols: { type: "integer" }, page: { type: "integer", description: "page of the sheet to attach (default 1)" } },
 			["slug"],
-			async ({ slug, mode, cols }) => {
-				const res = buildEpisodeStoryboard({ slug, rootDir, mode: mode ?? "segments", cols: cols ?? null });
-				const dataUrl = `data:image/jpeg;base64,${readFileSync(res.storyboardFile).toString("base64")}`;
+			async ({ slug, mode, cols, page }) => {
+				const res = buildEpisodeStoryboard({ slug, rootDir, mode: mode ?? "segments", cols: cols ?? null, page: page ?? 1 });
+				const dataUrl = `data:image/jpeg;base64,${readFileSync(res.pageFile).toString("base64")}`;
 				return { ...res, dataUrls: [dataUrl] };
 			},
 		),

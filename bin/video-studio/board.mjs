@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { ensureEpisodeDirs, readEpisode } from "./episode.mjs";
 import { isGraphicSegment } from "./overlay-composite.mjs";
 import { requirePython } from "./preflight.mjs";
+import { graphicText } from "./board-text.mjs";
 
 const PAGE_TILES = 40;
 const STORYBOARD_PY = `
@@ -65,7 +66,10 @@ for idx, t in enumerate(tiles):
         sheet.paste(im, (x0, y0))
     elif t.get("graphic"):
         draw.rectangle([x0, y0, x0 + tile_w, y0 + tile_h], fill=(30, 36, 52))
-        draw.text((x0 + 16, y0 + tile_h // 2 - 10), t["graphic"], fill=(170, 200, 255), font=f_meta)
+        draw.text((x0 + 16, y0 + 44), t["graphic"], fill=(170, 200, 255), font=f_meta)
+        gw = max(12, (tile_w - 32) // 8)
+        for li, line in enumerate(textwrap.wrap(t.get("graphicText") or "", width=gw)[:9]):
+            draw.text((x0 + 16, y0 + 70 + li * 20), line, fill=(238, 242, 248), font=f_cap)
     else:
         draw.rectangle([x0, y0, x0 + tile_w, y0 + tile_h], fill=(42, 30, 34))
         draw.text((x0 + 16, y0 + tile_h // 2 - 10), f"MISSING STILL: {t['shot']}", fill=(255, 150, 150), font=f_meta)
@@ -93,7 +97,7 @@ sheet.save(cfg["outPath"], "JPEG", quality=90)
 print(json.dumps({"width": sheet_w, "height": sheet_h, "tiles": len(tiles), "rows": rows, "cols": cols}))
 `;
 
-export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols = null } = {}) {
+export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols = null, page = 1 } = {}) {
 	const { paths } = readEpisode(slug, { rootDir });
 	ensureEpisodeDirs(paths);
 	if (!existsSync(paths.timelineFile)) {
@@ -124,7 +128,7 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 			const graphic = isGraphicSegment(seg);
 			return {
 				shot: seg.shot,
-				...(graphic ? { graphic: `GRAPHIQUE · ${seg.kind}` } : {}),
+				...(graphic ? { graphic: `GRAPHIQUE · ${seg.kind}`, graphicText: graphicText(seg, timeline.overlays) } : {}),
 				stillPath: join(paths.stillsDir, `${seg.shot}.png`),
 				leftBadge: `${seg.id} · ${seg.shot}${flags ? ` [${flags}]` : ""}`,
 				rightBadge: `${seg.startSec.toFixed(1)}–${seg.endSec.toFixed(1)}s`,
@@ -141,6 +145,8 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 	// a long episode's sheet is cut into pages of PAGE_TILES tiles (300 tiles in one image would be 30000 px tall, unreadable)
 	const pageFile = (n) => (n === 0 ? paths.storyboardFile : paths.storyboardFile.replace(/\.jpg$/, `-p${n + 1}.jpg`));
 	const pageCount = Math.ceil(tiles.length / PAGE_TILES);
+	const pageNo = Number.isInteger(Number(page)) && Number(page) >= 1 ? Number(page) : 1;
+	if (pageNo > pageCount) throw new Error(`Storyboard page ${pageNo} does not exist: "${paths.slug}" has ${pageCount} page(s) of ${PAGE_TILES} tiles.`);
 	requirePython(["Pillow"], { step: "storyboard" });
 	const sheets = Array.from({ length: pageCount }, (_, n) => execFileSync("python3", ["-c", STORYBOARD_PY], {
 		input: JSON.stringify({
@@ -165,6 +171,10 @@ export function buildEpisodeStoryboard({ slug, rootDir, mode = "segments", cols 
 		ok: true,
 		slug: paths.slug,
 		storyboardFile: paths.storyboardFile,
+		page: pageNo,
+		pageCount,
+		pageFile: pageFile(pageNo - 1),
+		pageNote: `page ${pageNo}/${pageCount}${pageCount > 1 && pageNo < pageCount ? ` (call again with page: ${pageNo + 1} to see the next ${PAGE_TILES} tiles)` : ""}`,
 		...(pageCount > 1 ? { pages: Array.from({ length: pageCount }, (_, n) => pageFile(n)) } : {}),
 		mode,
 		...dims,

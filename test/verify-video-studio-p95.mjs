@@ -67,6 +67,24 @@ try {
 	const agent = finish.find((t) => t.name === "video_render_clips");
 	episode("agent", [S("S1", "a")]);
 	assert.equal((await agent.handler({ slug: "agent" })).code, "CHECKS_OPEN");
+	// 8. a character left a block mannequin after video_cast: refused, skipChecks + reason lets it through, skinned passes
+	const dressed = episode("figures", [S("S1", "a")]);
+	motion(dressed, "S1"); check(dressed, "set-a", []);
+	const project = (characters) => writeFileSync(dressed.projectFile, JSON.stringify({ scenes: { scenes: [{ id: "set-a", stage: { characters } }] } }));
+	project([{ id: "c1", subject: "Rein-patron" }, { id: "c2", subject: "Léo", skin: { rigImport: { assetId: "x" } } }, { id: "c3", hidden: true }]);
+	assert.equal(renderGate({ slug: "figures", rootDir }), null, "no cast made: nothing to wait for");
+	mkdirSync(join(dressed.dir, "cast"), { recursive: true });
+	writeFileSync(join(dressed.dir, "cast", "cast.json"), JSON.stringify({ schema: "cozyclay.cast.v1", members: { "Léo": { key: "leo" } } }));
+	r = await call({ slug: "figures" });
+	assert.equal(r.code, "CHECKS_OPEN"); assert.equal(r.mannequins.count, 1); assert.deepEqual(r.mannequins.scenes[0].characters, ["Rein-patron"]);
+	assert.match(r.note, /mannequin de blocs/);
+	r = await call({ slug: "figures", skipChecks: true });
+	assert.equal(r.code, "CHECKS_OPEN", "skipChecks without a reason is refused");
+	r = await call({ slug: "figures", skipChecks: true, reason: "figurant de fond voulu en blocs" });
+	assert.equal(r.ok, true);
+	assert.ok(readJournal({ rootDir, slug: "figures" }).some((e) => e.why === "figurant de fond voulu en blocs" && /mannequin/.test(e.decision)), "journaled");
+	project([{ id: "c1", subject: "Rein-patron", skin: { rigImport: { assetId: "y" } } }]);
+	assert.equal(renderGate({ slug: "figures", rootDir }), null, "every character skinned: passes");
 	console.log("verify-video-studio-p95: OK");
 } finally {
 	rmSync(rootDir, { recursive: true, force: true });

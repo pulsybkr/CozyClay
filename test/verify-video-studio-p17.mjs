@@ -210,6 +210,14 @@ try {
 	assert.ok(asked.includes("POST /api/characters"));
 	const quiet = await call("video_cast", { slug, characters: [{ name: "Léo", recipe: { gender: "male" } }], attachPortraits: false });
 	assert.ok(quiet.content.every((block) => block.type === "text"), "attachPortraits: false: no picture");
+	// a recipe whose outfit has no top and no one-piece is refused before the service is asked (bare torso, 15/12)
+	const sentBefore = asked.filter((c) => c === "POST /api/characters").length;
+	const bare = answer(await call("video_cast", { slug, characters: [{ name: "Léo", recipe: { gender: "male", outfit: { bottoms: "b1", shoes: "s1" } } }], attachPortraits: false }));
+	assert.equal(bare.ok, false);
+	assert.match(bare.members[0].error, /ni haut ni robe/);
+	assert.equal(asked.filter((c) => c === "POST /api/characters").length, sentBefore, "the service was not called for it");
+	const dressed = answer(await call("video_cast", { slug, characters: [{ name: "Léo", recipe: { gender: "male", outfit: { tops: "tops-1", bottoms: "b1" } } }], attachPortraits: false }));
+	assert.equal(dressed.ok, true, "a recipe with a top passes");
 	const applied = answer(await call("video_cast", { slug, apply: true }));
 	assert.equal(applied.applied.changed, false, "apply again: nothing left to put on");
 

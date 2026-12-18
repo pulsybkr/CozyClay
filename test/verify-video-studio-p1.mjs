@@ -43,7 +43,7 @@ try {
 	assert.throws(() => normalizeAspect("4:3"), /Unsupported aspect/);
 	assert.equal(DEFAULT_FPS, 24);
 	assert.equal(DEFAULT_LEAD_FRAMES, 2);
-	assert.equal(DEFAULT_TAIL_SEC, 0.8);
+	assert.equal(DEFAULT_TAIL_SEC, 1.5);
 	assert.ok(defaultEpisodesRoot(tmpRoot).endsWith("/episodes"));
 
 	assert.equal(stripAudioTags("[whispers] Et si la gravité [excited] disparaissait ?"), "Et si la gravité disparaissait ?");

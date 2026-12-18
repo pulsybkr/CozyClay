@@ -8,7 +8,7 @@ import { lengthProfile } from "./length.mjs";
 import { longPaceWarnings } from "./pace-long.mjs";
 import { resolveWordCue, wordsBetween } from "./plan-words.mjs";
 import { kindFields } from "./shot-kind.mjs";
-import { isGraphicKind, resolveOverlays } from "./overlay-cues.mjs";
+import { isGraphicKind, overlayDirectionWarnings, resolveOverlays } from "./overlay-cues.mjs";
 import { planProps } from "./action-props.mjs";
 import { planChanges, resolveChanges } from "./shot-changes.mjs";
 import { resolveScreenOn } from "./screen-on.mjs";
@@ -266,7 +266,7 @@ export function planEpisode({ slug, rootDir, cinematic } = {}) {
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
 	};
 	directTimeline(timeline, cinematic === undefined ? episode : { ...episode, cinematic }, words);
-	(timeline.pace = auditPace(segments, { fps, profile, acts })).warnings.push(...fxPlan.warnings, ...dialogueAdvice(timeline, words, episode.dialogue));
+	(timeline.pace = auditPace(segments, { fps, profile, acts })).warnings.push(...fxPlan.warnings, ...overlayDirectionWarnings(overlays, episode.lang || "fr"), ...dialogueAdvice(timeline, words, episode.dialogue));
 	Object.assign(timeline, planStaging({ episode, segments, fx: fxPlan.fx, fps, paths }));
 
 	if (cinematic !== undefined) writeJsonAtomic(paths.episodeFile, { ...episode, cinematic });

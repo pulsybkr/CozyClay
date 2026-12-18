@@ -10,6 +10,7 @@ import { BODY as ENGINE_BODY } from "../../src/lowvis/engine-simple/spec-layers.
 import { heldInsideText, heldOn } from "../../src/lowvis/pi/inside-held.mjs";
 import { figureOf } from "../../src/lowvis/studio/figure.js";
 import { bodyRideRefusals } from "./body-ride.mjs";
+import { clearMove, clearText, half, local, sitAdvised, world } from "./motion-inside.mjs";
 
 /** A hand aimed at an object that ends further than this from its target (mm) is refused. */
 export const HAND_MISS_MM = 150;
@@ -49,10 +50,6 @@ const handRides = spec => Object.entries(spec ?? {}).flatMap(([prop, acts]) => (
 	.filter(a => Array.isArray(a) && a[1] === "ride" && HAND_JOINTS.has(a[2]?.joint) && typeof a[2]?.of === "string")
 	.map(([frame, , o]) => ({ prop, of: o.of, joint: o.joint, frame })));
 
-/** A world point in a prop's own frame (from its centre; turn about Y in degrees, engine-simple/spec-layers.js). */
-const local = (p, w) => { const a = (p.turn ?? 0) / DEG, cs = Math.cos(a), sn = Math.sin(a), d = [w[0] - p.at[0], w[1] - p.at[1], w[2] - p.at[2]]; return [d[0] * cs - d[2] * sn, d[1], d[0] * sn + d[2] * cs]; };
-const world = (p, v) => { const a = (p.turn ?? 0) / DEG, cs = Math.cos(a), sn = Math.sin(a); return [p.at[0] + v[0] * cs + v[2] * sn, p.at[1] + v[1], p.at[2] - v[0] * sn + v[2] * cs]; };
-const half = p => (p.shape === "sphere" ? [p.size[0], p.size[0], p.size[0]] : p.size).map(v => v / 2);
 /** The point of a prop's box nearest w, and how far w is from it. */
 function nearest(p, w) {
 	const l = local(p, w), h = half(p), c = l.map((v, k) => Math.max(-h[k], Math.min(h[k], v)));
@@ -178,21 +175,25 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 		const corners = p ? [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => world(p, [a * half(p)[0], 0, b * half(p)[2]])) : [];
 		const span = k => `${r2(Math.min(...corners.map(c => c[k])))}..${r2(Math.max(...corners.map(c => c[k])))}`;
 		const boxSpan = p ? `: its box spans x ${span(0)}, z ${span(2)}` : "";
+		// where to stand the body out of the box (motion-inside.mjs): from its hips on the worst frame, moved from its scene at
+		const body = bodies.get(row.who), sceneAt = (scene.characters ?? []).find(c => c.id === row.who)?.at;
+		const hips = body ? hipsAt(body, row.frame) : Array.isArray(sceneAt) ? [sceneAt[0], 0, sceneAt[1]] : null;
+		const clear = p && hips && hold?.who !== row.who ? clearMove(p, hips, row.value, sceneAt) : null, clearWords = clear ? clearText(row.who, row.prop, clear) : "";
 		let text;
 		if (hold?.who === row.who) text = heldInsideText(row, hold, spec);
-		else if (isSeatProp(row.prop, p)) {
+		else if (isSeatProp(row.prop, p) || sitAdvised(row, p, spec, deepestPart(row))) {
 			// drawn with a top lower than its box's (a seat under a back): sit {on} finds it; drawn as one box: height says it
 			const seat = p?.parts?.some(q => q.at[1] + q.size[1] / 2 < half(p)[1] - 0.1), top = p ? ` (${r2(p.at[1] + half(p)[1])} m)` : "";
-			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${boxSpan}.`;
+			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). To sit on it: [<frame>, "sit", {on: "${row.prop}"}]${seat ? " (it sits on the drawn seat)" : `, with height: <the seat's height, m> when the seat is lower than its top${top}`}: a body is not measured against the prop it sits on. Otherwise stand ${row.who} clear of it${boxSpan}.${clearWords}`;
 		} else if (isSmallProp(row.prop, p)) {
 			const advice = isHangingProp(row.prop, p)
 				? `Move ${row.prop} higher or aside (video_dress_set), or keep ${row.who} clear of it${boxSpan}.`
 				: `Move ${row.prop} aside or further away (video_dress_set), hold it in a hand ([<frame>, "hold", {prop: "${row.prop}", hand: "R"}]), or keep ${row.who} clear of it${boxSpan}.`;
-			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). ${advice}`;
+			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). ${advice}${clearWords}`;
 		} else {
-			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). Move ${row.prop} aside or stand ${row.who} clear of it${boxSpan} (or adjust the gesture above it).`;
+			text = `${row.who}'s body is ${mm} mm inside ${row.prop} (${row.note ?? `at f${row.frame}`}). Move ${row.prop} aside or stand ${row.who} clear of it${boxSpan} (or adjust the gesture above it).${clearWords}`;
 		}
-		out.push({ kind: "inside", who: row.who, prop: row.prop, mm, frame: row.frame, ...(hold?.who === row.who ? { held: hold.hand } : {}), text });
+		out.push({ kind: "inside", who: row.who, prop: row.prop, mm, frame: row.frame, ...(hold?.who === row.who ? { held: hold.hand } : {}), ...(clear ? { clear } : {}), text });
 	}
 	for (const row of rows) {
 		if (!row.key.startsWith("assist:") || !row.who) continue;

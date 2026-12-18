@@ -24,7 +24,7 @@ import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./mot
 import { refusals, refusalText } from "./motion-gate.mjs";
 import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
 import { applyKept, carryRides, keptFromBefore } from "./motion-keep.mjs";
-import { frameInstalledShot, stageShot, withCast } from "./directed-motion.mjs"; import { keepRefused } from "./motion-refused.mjs";
+import { frameInstalledShot, stageShot, withCast } from "./directed-motion.mjs"; import { keepRefused, refusalKey, repeatedRefusal } from "./motion-refused.mjs";
 import { reframeHint } from "./frame-shots.mjs";
 import { staleShotIssues } from "./stale-shots.mjs";
 import { characterVisTrack, presenceSummary } from "./presence.mjs";
@@ -229,6 +229,7 @@ export async function animateEpisodeShot({
 	const figure = figureOf(), drawn = shapesFor(lowvisScene, info.scene, ids.shapes), camera = shotCameraFor(shotRow, sampleFraming, aspect);
 	const held = carryHolds(directed.spec, info.heldFromBefore, lowvisScene), worn = carryRides(held.spec, info.keptFromBefore), compiled = worn.spec; // motion-carry.mjs, motion-keep.mjs
 	const kept = { ...(directed.notes?.length ? { blockingNotes: directed.notes } : {}), ...(held.carried ? { carried: held.carried, carriedText: held.carriedText } : {}), ...(worn.worn ? { worn: worn.worn } : {}) };
+	const inputKey = refusalKey({ spec: compiled, scene: lowvisScene, shapes: drawn.shapes, bodies, action: info.action }), again = accept ? null : repeatedRefusal(runDir, inputKey); if (again) return { ok: false, shotId, set: info.set, ...again, ...kept }; // motion-refused.mjs: the same input as a kept refusal
 	const useRemote = remote !== null ? Boolean(remote) : remoteRender(env); // Modal CPU by default, like stills / clips / master; COZYCLAY_RENDER=local keeps it here
 	let result, modalMeta = null;
 	if (useRemote) {
@@ -242,7 +243,7 @@ export async function animateEpisodeShot({
 		const compileTool = createCompileTool({ name: `${paths.slug}-${shotId}`, outDir: runDir, clipFile, variant: MOTION_VARIANT, figure, shapes: drawn.shapes, bodies, camera });
 		result = await compileTool.call({ scene: lowvisScene, spec: compiled });
 	}
-	const keep = (status, text) => ({ refusedFile: keepRefused(runDir, { shotId, status, text, spec, scene: sceneOverride, compiled: { spec: compiled, scene: lowvisScene } }) }); // motion-refused.mjs: the whole spec, which the journal summarises
+	const keep = (status, text, refused) => ({ refusedFile: keepRefused(runDir, { shotId, status, text, key: inputKey, checksText: result.text ?? "", ...(refused ? { refused } : {}), spec, scene: sceneOverride, compiled: { spec: compiled, scene: lowvisScene } }) }); // motion-refused.mjs: the whole spec, which the journal summarises
 	if (result.status !== "ok") { const text = result.text ?? result.error ?? "lowvis compile rejected"; return { ok: false, shotId, set: info.set, status: result.status, text, ...kept, ...(modalMeta ?? {}), ...keep(result.status, text) }; }
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
@@ -250,7 +251,7 @@ export async function animateEpisodeShot({
 	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing, action: info.action });
 	const shotSheetFile = result.files?.find((f) => f.endsWith("-shot.png")) ?? null;
 	if (refused.length && !accept) {
-		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), ...keep("refused", refusalText(refused)), ...kept, checksText: result.text ?? "", ...(shotSheetFile ? { shotSheetFile } : {}), ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };
+		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), ...keep("refused", refusalText(refused), refused), ...kept, checksText: result.text ?? "", ...(shotSheetFile ? { shotSheetFile } : {}), ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };
 	}
 
 	const recordPath = join(mDir, `${shotId}.json`);

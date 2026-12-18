@@ -215,21 +215,22 @@ export function videoStudioTools({ tool, text }) {
 			{
 				title: "Compose captioned storyboard contact sheet (storyboard.jpg)",
 				description:
-					"Assemble episodes/<slug>/out/storyboard.jpg from rendered shot stills and timeline.json with segment badges, timings, framing notes, FX flags, and spoken captions. Pass attachImage: true to return the JPEG inline for visual review.",
+					"Assemble episodes/<slug>/out/storyboard.jpg from rendered shot stills and timeline.json with segment badges, timings, framing notes, FX flags, and spoken captions. A long episode is cut into pages of 40 tiles (page 1/N is attached by default, pass page to see another one; the answer says \"page N/M\"). Graphics shots show the overlay text. Pass attachImage: true to return the JPEG inline for visual review.",
 				inputSchema: {
 					slug: z.string().min(1).max(64),
 					mode: z.enum(["segments", "shots"]).optional().describe("segments (default: full cut order) or shots (unique 3D shots)"),
 					cols: z.number().int().min(1).max(8).optional(),
-					attachImage: z.boolean().optional().describe("true attaches storyboard.jpg inline as an MCP image"),
+					page: z.number().int().min(1).optional().describe("Page of the sheet to attach (default 1; the answer gives pageCount)"),
+					attachImage: z.boolean().optional().describe("true attaches the asked page of the storyboard inline as an MCP image"),
 					rootDir: z.string().optional(),
 				},
 			},
-			async ({ slug, mode, cols, attachImage, rootDir }) => {
+			async ({ slug, mode, cols, page, attachImage, rootDir }) => {
 				try {
-					const res = buildEpisodeStoryboard({ slug, rootDir, mode: mode ?? "segments", cols: cols ?? null });
+					const res = buildEpisodeStoryboard({ slug, rootDir, mode: mode ?? "segments", cols: cols ?? null, page: page ?? 1 });
 					const content = [{ type: "text", text: JSON.stringify(res, null, 2) }];
 					if (attachImage === true) {
-						content.push({ type: "image", data: readFileSync(res.storyboardFile).toString("base64"), mimeType: "image/jpeg" });
+						content.push({ type: "image", data: readFileSync(res.pageFile).toString("base64"), mimeType: "image/jpeg" });
 					}
 					return { content };
 				} catch (error) { return errResult("video_storyboard", error); }

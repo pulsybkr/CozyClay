@@ -142,6 +142,14 @@ try {
 		assert.ok(Math.abs(dB(after, before)) < 0.5, `${f} Hz comes back after the voice: ${dB(after, before).toFixed(2)} dB`);
 	}
 
+	// 4b. A default-gain hit (0.18) under the voice drops by 6 dB, so it clears the voice by video_mixcheck's 3 dB margin.
+	const hitClip = writeWav(join(tmpRoot, "duck-hit.wav"), sine(500, 6, 0.9));
+	const hitSfx = join(tmpRoot, "duck-hit-sfx.wav");
+	mixEpisodeStems({ ...base, durationSec: 5, clipFiles: { hit: { path: hitClip } }, ambiences: [],
+		events: [{ clip: "hit", gain: 0.18, align: "onset", frame: 0, untilFrame: 120 }], voice: { path: voicePath, vol: 1 }, sfxOut: hitSfx, musicOut: join(tmpRoot, "m.wav") });
+	const hitMix = readWav(hitSfx), hitBefore = amp(hitMix, 500, 0.8, 0.1), hitDuring = amp(hitMix, 500, 2.0, 0.1);
+	assert.ok(dB(hitDuring, hitBefore) < -5.5 && dB(hitDuring, hitBefore) > -7, `a hit drops 6 dB under the voice: ${dB(hitDuring, hitBefore).toFixed(2)} dB`);
+
 	// 5. The finish step asks for music, a sound count that follows the length, and the hand-made gain ranges.
 	for (const [sec, lo, hi] of [[60, 15, 20], [240, 60, 80]]) {
 		const text = finishMessage({ slug: "x", durationSec: sec });

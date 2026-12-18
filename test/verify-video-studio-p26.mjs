@@ -137,7 +137,9 @@ try {
 	const mcp = await byName.get("video_animate_shot").handler({ slug, shotId: "S2", rootDir: tmpRoot, scene: far, spec: reachSpec });
 	assert.equal(mcp.isError, true);
 	const answer = JSON.parse(mcp.content[0].text);
-	assert.match(answer.text, /^Not installed: /);
+	// the same spec and scene as the refusal above: answered from the kept refusal, without compiling (motion-refused.mjs)
+	assert.equal(answer.repeated, true);
+	assert.match(answer.text, /^Same spec and scene as the refusal kept at .*\nThe refusal:\nNot installed: /s);
 	assert.match(answer.checksText, /hand off its target: \d+(\.\d+)? mm/);
 	assert.match(answer.checksText, /why: on that frame the target is \d+ mm beyond the arm's reach/);
 	const manual = (await byName.get("motion_manual").handler({})).content[0].text;

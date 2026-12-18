@@ -19,7 +19,7 @@ const READABLE_KEYS = new Set([
 	"teamA", "teamB", "channel", "map", "query", "cta", "price", "handle", "tag",
 ]);
 
-function visitReadableStrings(props, fn) {
+export function visitReadableStrings(props, fn) {
 	if (!props || typeof props !== "object") return;
 	const addStr = (v) => {
 		if (typeof v !== "string") return;

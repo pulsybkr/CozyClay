@@ -17,7 +17,7 @@ const ASPECT_SIZES = Object.freeze({
 
 export const DEFAULT_FPS = 24;
 export const DEFAULT_LEAD_FRAMES = 2;
-export const DEFAULT_TAIL_SEC = 0.8;
+export const DEFAULT_TAIL_SEC = 1.5; // s held after the last word: 0.8 s read as a cut on the last syllable (vidIQ, 7 videos of 36, 18/12)
 
 const isInside = (target, base) => {
 	if (!target || !base) return false;

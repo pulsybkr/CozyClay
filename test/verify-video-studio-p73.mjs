@@ -84,9 +84,22 @@ try {
 	assert.equal(blocked.ok, false);
 	assert.equal(blocked.reason, "job_running");
 
+	// 3b. waitS: the server waits for the end (or the delay) before answering, and says when to come back
+	assert.equal(typeof running.retryAfterS, "number", "a running job carries retryAfterS");
+	const w0 = Date.now();
+	const waited = await status({ waitS: 1 });
+	assert.ok(Date.now() - w0 >= 900, `waitS: 1 waited ${Date.now() - w0} ms`);
+	assert.equal(waited.job.status, "running");
+	assert.ok(waited.retryAfterS > 0 && waited.waitedS >= 1, "retryAfterS and waitedS after a wait");
+	assert.ok(waited.etaS > 0, "etaS from the progress (1 of 3)");
+	setTimeout(() => control.open(), 150);
+	const w1 = Date.now();
+	const ended = await status({ waitS: 10 });
+	assert.equal(ended.job.status, "done", "waitS answers as soon as the job ends");
+	assert.ok(Date.now() - w1 < 3000, `ended after ${Date.now() - w1} ms, not the 10 s`);
+	assert.equal(ended.retryAfterS, undefined, "no retryAfterS once finished");
+
 	// 4. running -> done, with the synchronous call's full answer; the journal line has the job's real duration
-	await sleep(120);
-	control.open();
 	const done = await until((b) => b.job?.status === "done");
 	assert.equal(done.job.result.engine, "modal");
 	assert.deepEqual(done.job.result.clips.map((c) => c.shot), ["S1", "S2"]);

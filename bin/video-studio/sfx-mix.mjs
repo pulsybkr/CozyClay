@@ -16,7 +16,7 @@ SET_XFADE = 0.4      # s, crossfade between two sets' beds, centred on the cut
 MUSIC_FADE = 0.25    # s, music fade in/out at its edges
 CEIL = 10 ** (-1.0 / 20)   # limiter ceiling, -1 dBFS
 LIM_AHEAD, LIM_HOLD = 0.005, 0.05   # s: attack/look-ahead half-width, hold before release
-DUCK_BED_DB, DUCK_HIT_DB = -6.0, -3.0   # under the voice: ambiences and music, then hits
+DUCK_BED_DB, DUCK_HIT_DB = -6.0, -6.0   # under the voice: ambiences and music, then hits (6 dB: video_mixcheck wants 3 dB of clearance, 3 dB left every default mix on the limit)
 DUCK_ATT, DUCK_REL, DUCK_HOLD = 0.03, 0.25, 0.15   # s
 
 def decode(path, norm=True):

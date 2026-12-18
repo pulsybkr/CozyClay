@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HEART_SVG, countReadableChars, minReadDurationSec, safeSlice } from "../bin/video-studio/overlay-brands.mjs";
-import { isGraphicKind, resolveOverlays } from "../bin/video-studio/overlay-cues.mjs";
+import { isGraphicKind, overlayDirectionWarnings, resolveOverlays } from "../bin/video-studio/overlay-cues.mjs";
 import { describeFrame, frameSvg } from "../bin/video-studio/overlay-frame.mjs";
 import { paperSurfaceSvg } from "../bin/video-studio/overlay-paper.mjs";
 import { screenSurfaceSvg } from "../bin/video-studio/overlay-screen.mjs";
@@ -133,9 +133,9 @@ const resolve = (entries, extra = {}) => resolveOverlays(entries, words, { ...ba
 		assert.equal(lw, 1600, "16:9 landscape shows full 1600px monitor width");
 		assert.equal(lh, 1000);
 
-		const [monLeft] = resolve([{ type: "screen", at: "f:0", dur: 3, full: true, device: "monitor", view: "game", focus: "left" }]);
-		const [monRight] = resolve([{ type: "screen", at: "f:0", dur: 3, full: true, device: "monitor", view: "game", focus: "right" }]);
-		const [monBottom] = resolve([{ type: "screen", at: "f:0", dur: 3, full: true, device: "tv", view: "news", focus: "bottom" }]);
+		const [monLeft] = resolve([{ type: "screen", at: "f:0", dur: 3, full: true, device: "monitor", view: "game", score: "3 — 1", focus: "left" }]);
+		const [monRight] = resolve([{ type: "screen", at: "f:0", dur: 3, full: true, device: "monitor", view: "game", score: "3 — 1", focus: "right" }]);
+		const [monBottom] = resolve([{ type: "screen", at: "f:0", dur: 3, full: true, device: "tv", view: "news", headline: "Alerte", focus: "bottom" }]);
 		assert.equal(nestedVb(frameSvg([monLeft], 20, { width: 1080, height: 1920, fps: 24 }))[0], 0);
 		const [rx, , rw] = nestedVb(frameSvg([monRight], 20, { width: 1080, height: 1920, fps: 24 }));
 		assert.equal(rx + rw, 1600);
@@ -180,6 +180,26 @@ const resolve = (entries, extra = {}) => resolveOverlays(entries, words, { ...ba
 	for (const file of ["bin/video-studio/overlay-composite.mjs", "bin/video-studio/overlay-episode.mjs"]) {
 		assert.ok(!readFileSync(file, "utf8").includes("video_overlays"), `${file} must not cite nonexistent video_overlays`);
 	}
+}
+
+// 3.6: a screen or paper with no readable text is refused (naming the fields), a switched-off tv is not; voice tags never reach the
+// screen; a text that reads like a direction to the film crew is advised (not refused).
+{
+	assert.throws(() => resolve([{ type: "screen", at: "f:0", dur: 3, device: "phone", view: "page", app: "Uber" }]), /no readable text.*title, text, body/);
+	assert.throws(() => resolve([{ type: "paper", at: "f:0", dur: 3, style: "note" }]), /no readable text/);
+	assert.doesNotThrow(() => resolve([{ type: "screen", at: "f:0", dur: 3, device: "tv", view: "off" }]));
+	const [tagged] = resolve([{ type: "screen", at: "f:0", dur: 3, device: "phone", view: "page", title: "[excited] Bravo", lines: ["[whispers] chut", "ok"], items: [{ text: "<emphasis>oui</emphasis> non" }] }]);
+	assert.equal(tagged.props.title, "Bravo"); assert.deepEqual(tagged.props.lines, ["chut", "ok"]); assert.equal(tagged.props.items[0].text, "oui non");
+	const [dial] = resolve([{ type: "dial", at: "f:0", dur: 3, value: 41, suffix: " jours" }]);
+	assert.equal(dial.props.suffix, " jours", "a suffix keeps its leading space");
+	const ovs = resolve([
+		{ type: "screen", at: "f:0", dur: 4, device: "phone", view: "page", title: "Close-up on the phone showing the message" },
+		{ type: "paper", at: "f:0", dur: 4, style: "note", text: "Écris-moi sur WhatsApp" },
+		{ type: "screen", at: "f:0", dur: 4, device: "phone", view: "page", title: "Show the overlay" },
+	]);
+	const advice = overlayDirectionWarnings(ovs, "fr");
+	assert.equal(advice.length, 2); assert.match(advice[0], /ov01.*consigne de réalisation/); assert.match(advice[1], /ov03/);
+	assert.equal(overlayDirectionWarnings(ovs.slice(1, 2), "fr").length, 0, "a French line is not flagged");
 }
 
 console.log("verify-video-studio-p54: ok");

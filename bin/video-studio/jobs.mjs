@@ -110,20 +110,51 @@ export function startJob({ kind, slug, rootDir, run, now = Date.now }) {
 }
 
 const NEXT = {
-	running: "Travail en cours : rappelle video_job_status { slug } dans 30 s environ. Ne relance pas l'outil et ne découpe pas le travail en lots.",
+	running: "Travail en cours : rappelle video_job_status { slug, waitS: 120 } (le serveur attend la fin ou 120 s, un seul appel suffit souvent), ou sans waitS dans 30 s environ. Ne relance pas l'outil et ne découpe pas le travail en lots.",
 	done: "Terminé : job.result est la réponse complète de l'outil (la même qu'un appel direct).",
 	failed: "Échec : lis job.error, corrige la cause, puis relance l'outil (les plans déjà rendus reviennent du cache).",
 };
 
+/** Longest wait one video_job_status call may ask for (an MCP client may cut a call after ~180 s). */
+const MAX_WAIT_S = 120;
+const POLL_MS = 1000;
+
+/** Seconds to leave before the next call without waitS: sooner at the start, rarer once the job is long. */
+const retryAfter = (elapsedS) => (elapsedS < 60 ? 20 : elapsedS < 300 ? 30 : 45);
+
+/** Time left, only when the job reports its progress (done of total) and some time has passed. */
+function etaS(job) {
+	const { done, total } = job.progress ?? {};
+	if (!(done > 0) || !(total > done) || !(job.elapsedS > 0)) return null;
+	return Math.max(1, Math.round((job.elapsedS / done) * (total - done)));
+}
+
 /** video_job_status's answer: the asked job (default: the running one, else the newest) with what to do next. */
-export function jobStatus({ slug, rootDir, jobId = null, now = Date.now() }) {
+function jobStatus({ slug, rootDir, jobId = null, now = Date.now() }) {
 	const jobs = readJobs({ slug, rootDir, now });
 	const job = jobId ? jobs.find((j) => j.id === jobId) : (jobs.find((j) => j.status === "running") ?? jobs[0]);
 	if (!job) {
 		return { ok: false, slug, reason: "no_job", note: jobId ? `Aucun travail « ${jobId} » pour l'épisode « ${slug} ».` : `Aucun travail en tâche de fond pour l'épisode « ${slug} ».` };
 	}
-	return { ok: true, slug, job, next: NEXT[job.status] ?? NEXT.running };
+	if (job.status !== "running") return { ok: true, slug, job, next: NEXT[job.status] ?? NEXT.running };
+	const eta = etaS(job);
+	return { ok: true, slug, job, retryAfterS: retryAfter(job.elapsedS), ...(eta ? { etaS: eta } : {}), next: NEXT.running };
+}
+
+/**
+ * Same answer, after waiting up to `waitS` (0 to MAX_WAIT_S) for the job to end: the state file is read every second
+ * (the event loop stays free for other requests). Answers at once when the job is not running; `signal` cuts the wait.
+ */
+export async function jobStatusWaiting({ waitS = 0, signal = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), ...args }) {
+	const limit = Math.min(MAX_WAIT_S, Math.max(0, Number(waitS) || 0)) * 1000;
+	const start = Date.now();
+	let answer = jobStatus({ ...args, now: Date.now() });
+	while (answer.job?.status === "running" && Date.now() - start + POLL_MS <= limit && !signal?.aborted) {
+		await sleep(POLL_MS);
+		answer = jobStatus({ ...args, now: Date.now() });
+	}
+	return limit > 0 && answer.ok ? { ...answer, waitedS: Math.round((Date.now() - start) / 1000) } : answer;
 }
 
 /** What a launching call tells the agent to do while the job runs. */
-export const JOB_NEXT = "Le travail tourne en tâche de fond : appelle video_job_status { slug } toutes les 30 s environ jusqu'à status done (job.result) ou failed (job.error). Ne relance pas l'outil et ne découpe pas en petits lots.";
+export const JOB_NEXT = "Le travail tourne en tâche de fond : appelle video_job_status { slug, waitS: 120 } (le serveur attend la fin, ou 120 s, avant de répondre) jusqu'à status done (job.result) ou failed (job.error). Ne relance pas l'outil et ne découpe pas en petits lots.";

@@ -52,6 +52,19 @@ export function plannedNames(timeline) {
 
 const loader = new GLTFLoader().register((parser) => { parser.loadTexture = async () => null; return { name: "cozyclay-no-textures" }; });
 
+/**
+ * A recipe whose outfit is given without a top, a one-piece or a clothing set makes a figure with a bare torso (two episodes, 15/12).
+ * No outfit at all is left to the service's default outfit, which has a top; a default top id is not guessed here (ids come from the
+ * service's catalogue, video_cast browse), so the recipe is refused and its author fills the field.
+ */
+function outfitMissing(recipe) {
+	const outfit = recipe?.outfit;
+	if (outfit === undefined || outfit === null) return null;
+	const has = (key) => (typeof outfit?.[key] === "string" ? outfit[key].trim() !== "" : outfit?.[key] != null && typeof outfit[key] === "object");
+	if (has("tops") || has("onepiece") || has("clothingSets")) return null;
+	return "la tenue (recipe.outfit) n'a ni haut ni robe : le personnage aurait le torse nu. Donne outfit.tops (un id de video_cast browse [\"tops\"]) ou outfit.onepiece (une robe), ou retire outfit pour la tenue par défaut.";
+}
+
 /** The skin fields and asset id of a .vrm (its skeleton read without its pictures). */
 async function skinOfFile(bytes, name) {
 	const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -85,6 +98,8 @@ export async function generateCast({ slug, rootDir, characters, env = process.en
 		for (let next = queue.shift(); next; next = queue.shift()) {
 			const name = String(next.name ?? "").trim(), key = castKey(name);
 			if (!key || !next.recipe || typeof next.recipe !== "object") { results.push({ name, ok: false, error: "name et recipe sont requis" }); continue; }
+			const bare = outfitMissing(next.recipe);
+			if (bare) { results.push({ name, ok: false, error: bare }); continue; }
 			try {
 				// the Studio character's scale already gives the stature (the motion is made for it): the figure stays at 100 %
 				const recipe = { ...next.recipe, proportions: { ...(next.recipe.proportions ?? {}), heightScale: 100 } };
