@@ -4,13 +4,7 @@ Les six vidéos ont leur texte et leur voix dans `:8005`, chaîne « Mes vidéos
 
 **Comment faire** : une vidéo = une nouvelle conversation. Copie tout le bloc gris, rien d'autre.
 
-**Le bus et le match n'ont pas encore leur audio.** Leur projet et leur texte sont prêts, mais ne lance pas leur prompt avant d'avoir fait la voix. Attention aux voix proposées par `:8005` : il a donné une voix d'homme adulte à Noé, 6 ans. Les bonnes voix :
-
-| Vidéo | Personnage | Voix |
-|---|---|---|
-
-
-Vitesse : 1,25, comme les quatre autres.
+Voix : Léa pour la narratrice, une voix par personnage, vitesse 1,25 pour les six.
 
 | Ordre | Vidéo | Identifiant `:8005` | Voix |
 |---:|---|---|---|
