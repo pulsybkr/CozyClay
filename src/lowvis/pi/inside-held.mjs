@@ -28,22 +28,24 @@ export function holdingArms(aux, id, f, c) {
  *  only for such a part) or less than HELD_DEEPEST. */
 export const heldOff = (arms, joint, depth) => !!arms && UPPER.has(joint) && depth() <= HELD_DEEPEST;
 
-/** The objects a spec has in a hand on frame f: Map(prop -> { who, hand: "L" | "R" | "both", from: the hold's frame }),
- *  from each object's last hold or carry at or before f with no release of it (of its one hand, from two) or let-go of
+/** The objects a spec has in a hand on frame f: Map(prop -> { who, hand: "L" | "R" | "both", from: the hold's frame,
+ *  grip? }), from each object's last hold, carry or give (its receiver, from the take) at or before f with no release of it (of its one hand, from two) or let-go of
  *  a place of it (its frame plus its over, 12 when none is written: spec-layers.js) in between. */
 export function heldOn(spec, f = Infinity) {
 	const events = [], frame = a => Number(a[0]);
 	for (const who of Object.keys(spec ?? {})) for (const a of Array.isArray(spec[who]) ? spec[who] : []) {
 		const [, verb, o] = Array.isArray(a) ? a : [], at = Array.isArray(a) ? frame(a) : NaN;
 		if (!Number.isFinite(at) || typeof o?.prop !== "string") continue;
-		if (verb === "hold" || verb === "carry") events.push({ f: at, prop: o.prop, who, hand: verb === "carry" ? "both" : o.hand === "L" || o.hand === "both" ? o.hand : "R" });
+		if ((verb === "hold" || verb === "carry") && o.grip === "bag.shoulder") events.push({ f: at, prop: o.prop, lets: null }); // on the shoulder: no hand (grips.js)
+		else if (verb === "hold" || verb === "carry") events.push({ f: at, prop: o.prop, who, hand: verb === "carry" && o.grip === undefined ? "both" : o.hand === "L" || o.hand === "both" ? o.hand : o.grip === "paper.two_hands" || o.grip === "phone.film" ? "both" : "R", ...(o.grip !== undefined ? { grip: o.grip } : {}) });
+		else if (verb === "give" && typeof o.to === "string") events.push({ f: at + (Number.isFinite(Number(o.over)) ? Math.max(4, Math.round(Number(o.over))) : 16) + 4, prop: o.prop, who: o.to, hand: o.toHand === "L" ? "L" : "R" }); // the receiver's take (grips.js give)
 		else if (verb === "release") events.push({ f: at, prop: o.prop, lets: o.hand === "L" || o.hand === "R" ? o.hand : null });
 		else if (verb === "place") events.push({ f: at + (Number.isFinite(Number(o.over)) ? Number(o.over) : 12), prop: o.prop, lets: null });
 	}
 	const held = new Map();
 	for (const e of events.filter(e => e.f <= f).sort((x, y) => x.f - y.f)) {
 		const was = held.get(e.prop);
-		if (e.who) held.set(e.prop, { who: e.who, hand: e.hand, from: e.f });
+		if (e.who) held.set(e.prop, { who: e.who, hand: e.hand, from: e.f, ...(e.grip ? { grip: e.grip } : {}) });
 		else if (was && e.lets && was.hand === "both") held.set(e.prop, { ...was, hand: e.lets === "L" ? "R" : "L" });
 		else held.delete(e.prop);
 	}

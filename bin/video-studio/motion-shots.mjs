@@ -21,7 +21,7 @@ import { syncEpisodeScene } from "./sync-scene.mjs";
 import { sampleFraming } from "./clip-frames.mjs";
 import { shapesFor, withDrawnParts } from "./motion-shapes.mjs";
 import { holdGaps, sceneHandChannels, sceneObjectTracks, shotTakes } from "./motion-objects.mjs";
-import { refusals, refusalText } from "./motion-gate.mjs";
+import { gripReport, refusals, refusalText } from "./motion-gate.mjs";
 import { carryHolds, heldFromBefore } from "./motion-carry.mjs";
 import { applyKept, carryRides, keptFromBefore } from "./motion-keep.mjs";
 import { frameInstalledShot, stageShot, withCast } from "./directed-motion.mjs"; import { keepRefused, refusalKey, repeatedRefusal } from "./motion-refused.mjs";
@@ -248,7 +248,7 @@ export async function animateEpisodeShot({
 
 	const clip = JSON.parse(readFileSync(clipFile, "utf8"));
 	const { tracks, missing } = await shotTakes(clip, ids, lookBody(figure), result.spec, result.scene ?? lowvisScene);
-	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing, action: info.action });
+	const refused = refusals({ rows: result.rows, spec: result.spec, scene: result.scene, clip, missing, action: info.action }); Object.assign(kept, gripReport({ rows: result.rows, spec: result.spec, scene: result.scene, clip })); // motion-grip-gate.mjs: notes, in both answers
 	const shotSheetFile = result.files?.find((f) => f.endsWith("-shot.png")) ?? null;
 	if (refused.length && !accept) {
 		return { ok: false, shotId, set: info.set, status: "refused", installed: false, refused, text: refusalText(refused), ...keep("refused", refusalText(refused), refused), ...kept, checksText: result.text ?? "", ...(shotSheetFile ? { shotSheetFile } : {}), ...(drawn.boxed.length ? { boxed: boxedText(drawn.boxed) } : {}) };

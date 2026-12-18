@@ -39,7 +39,7 @@ import { placedText, reportTaken } from "./placed.mjs";
 import { compile, offender } from "./offender.mjs";
 
 const MAX_LOOK = 12, SHEET = 8, SMALL_FIGURE = 105; // px: under this the default sheet gets a close row
-const MOVERS = new Set(["carry", "hold", "release", "place"]);
+const MOVERS = new Set(["carry", "hold", "release", "place", "give"]);
 const NO_ASSIST = "the body does not bend or lower itself toward a hand target: a target out of arm's reach stays out of reach until the spec lowers or leans the body";
 const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const fromText = v => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } };

@@ -109,6 +109,15 @@
 //       keeps it from where its own action (the hold, or a later pose of that hand) puts it (hands that pull apart). A
 //       hand that arrives short of its place pulls the prop to it on that frame, told as its own row, and then takes
 //       it on to where it holds it
+//     hold {prop, hand, grip}   a ready-made grip, read from the prop's size however it lies in the set (thinnest side =
+//       its screen or face, longest = its height): "phone.front" (looked at), "phone.ear" (a call), "phone.show" (held
+//       out, screen forward; to: id turns it toward that character), "phone.film" (both hands, landscape),
+//       "paper.read" (one hand), "paper.two_hands", "paper.give", "bag.hand" (by its top, along the leg),
+//       "bag.shoulder" (no hand: it hangs at the hip). The hand takes it as a hold does, seats it and brings it there
+//       over 12 frames; a later pose of that hand moves it keeping its turn; release lets go. carry {prop, grip} = that hold.
+//     give {prop, to, hand?, toHand?, over?}   hands a held prop to character `to`: held out between the two over
+//       `over` frames (16), taken by to's hand (toHand, default R), let go 8 frames later; to brings it before itself.
+//       Nothing to write for to. Example: a: [[10, "hold", {prop: "phone", hand: "R", grip: "phone.ear"}]]
 //     release {prop, hand?, roll?}     this character lets go (hand: only that hand, of a hold or a carry; the other
 //                                      keeps the prop as it is: a pushed one (slide) slides on with that hand at its
 //                                      height and turn, the hand on its place on it); with no hand on it the prop stays
@@ -222,7 +231,7 @@ import { aimOf, elbowsOf, ownPoint, ownReach } from "./own-body.js";
 import { carriersOf, moveRiders, propKey, ridesOf } from "./ride.js";
 import { afterFirstPass, afterSecondPass, onPlaces, onPoint, otherPoint, otherReach, placed, shareEvent, startFrame } from "./share.js";
 import { reachEntry } from "./reach.js"; import { alive, handFree, markIdle } from "./alive.js"; import { follow as followThrough, markFree } from "./follow.js"; // the alive layer: breath, weight shift, drift of free hands and head in a hold; the follow layer: the shoulder leads, the hand arrives last, a quick free gesture overshoots and settles
-import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js"; import { withAutoSteps } from "./auto-step.js"; import { noteFirst, regrip } from "./first-grip.js";
+import { inHand, settleHold } from "./take.js"; import { holdPalms, holdRamps, markHolds, planHolds, turnsOf } from "./hand-hold.js"; import { withAutoSteps } from "./auto-step.js"; import { withGrips } from "./grips.js"; import { noteFirst, regrip } from "./first-grip.js";
 import { placeTarget, placeWhy } from "./place.js"; import { balance, carryNear, liftKey, liftOff, liftU, massNotes, massOf } from "./load.js";
 import { flowAdd, handsMoved, heldSwing, startHand, startScalar, swungBefore, travelSpans } from "./flow.js";
 import { LINES, isLine, lineLines, lineMiddle, lineProblems, linesOut, makeLines, solveLines, splitLines } from "./line.js"; import { handTouch, keepPlace, keyTouch, meetPoints, toBody, touchLog, touchNotes, touchReach } from "./hand-touch.js";
@@ -235,7 +244,7 @@ const HAND = [J.LeftHand, J.RightHand], UPLEG = [J.LeftUpLeg, J.RightUpLeg];
  *  aux.reach[characterId][frame] = [L hand, R hand, L foot, R foot], each null or { key, d }: d metres between the limb
  *  and the target the action of frame `key` gave it, on the frames after that action's blend has ended. A spec with a
  *  body on a prop that moves is built again with that body carried (carry.js; aux.carried where the two do not settle). */
-export function buildClip(written, def = DEMOS[written.demo]) { def = splitLines(def); written = withAutoSteps(written, def); return keepSteps(() => carriedBuild(written, def, (w, d, car) => planHolds(() => buildOnce(w, d, car)), bodyCarriers(written, def))); } // planHolds: hand-hold.js; keepSteps: line-memo.js
+export function buildClip(written, def = DEMOS[written.demo]) { def = splitLines(def); return withGrips(written, def, spec => { spec = withAutoSteps(spec, def); return keepSteps(() => carriedBuild(spec, def, (w, d, car) => planHolds(() => buildOnce(w, d, car)), bodyCarriers(spec, def))); }); } // withGrips: grips.js (a spec with no grip or give as it is); planHolds: hand-hold.js; keepSteps: line-memo.js
 function buildOnce(written, def, carrier) {
 	const repeat = expandRepeats(written, def.frames), spec = resolveFloor(resolveParts(repeat.spec, def), def); // a place on a drawn part as the prop's own (parts.js), a floor target on a prop as [x, z] (floor-place.js)
 	const F = def.frames, clip = createClip({ demo: spec.demo, engine: "simple", frameCount: F });
@@ -415,7 +424,7 @@ function buildOnce(written, def, carrier) {
 			if (e.at && e.holder == null) placed(aux.placed, p, c, e, f, placeWhy(p, c, e.at)); // also where other hands still hold it (place.js: why)
 			if (shareEvent(p, c, e, f, byId)) continue;
 			p.holder = e.holder; p.hand = e.hand ?? null; p.slide = !!e.slide; if (e.holder) p.takenAt = f; p.point = e.hand != null ? e.point?.[e.hand] ?? "palm" : "wrist"; // the point of the hand that holds it alone (a carry: the wrists, a pad off its sides)
-			if (e.hand != null) { p.gq = null; c.gripHand = e.hand; } // the hand takes it as it lies (take.js)
+			if (e.hand != null) { p.gq = null; p.seat = e.seat ?? null; c.gripHand = e.hand; } // the hand takes it as it lies (take.js), and a grip's seat moves it in the hand from there (grip-hold.js)
 			if (e.roll) { p.vel = sub(p.h1, p.h2); p.fly = null; aux.releases.push({ prop: e.prop, f }); }
 			else if (e.holder) {
 				const h = handLine(byId[e.holder].world ?? solveSized(c.body[f], {}, c.s)); noteFirst(p, f, !!byId[e.holder].world); // noteFirst: first-grip.js

@@ -155,3 +155,23 @@ seul (225 s). `check-loc` 69/69, `check-knip` 40/40, `check-eslint` 294/294.
 **Limites** : allongé (`lie`) laisse les pieds jusqu'à 92 mm sous le sol, non corrigé et exclu du refus ; les calques
 ne se voient que dans le master ; rien n'a été rendu sur un vrai épisode ; `select-tests` choisit toute la suite
 (901 tests) dès que le moteur change : la CI la lancera en entier.
+
+## 9. Suivi du lot M2, prises d'objets (18/12)
+
+**Fait** : champ `grip` sur `hold` (`phone.front`, `phone.ear`, `phone.show`, `phone.film`, `paper.two_hands`,
+`paper.read`, `paper.give`, `bag.hand`, `bag.shoulder`), verbe `give { prop, to }`, appel à l'oreille des figures
+VRM par marque et vrais axes de l'objet, six notes de prise (`bin/video-studio/motion-grip-gate.mjs`), consignes
+dans le manuel, le rappel et le skill. Fichiers moteur : `src/lowvis/engine-simple/grips.js`, `grip-hold.js`
+(nouveaux), `engine.js`, `take.js`, `share.js`, `spec-layers.js`, `action-shapes.js`, `src/lowvis/clip.js`,
+`src/figure-drink.js`, `src/lowvis/pi/inside-held.mjs`, `compile-tool.mjs`. Test p117.
+
+**Mesures** (agent, p117) : téléphone devant soi 51° → 2° ; à l'oreille 58-84° → 5°, hors de la tête ; feuille à
+deux mains à plat → levée à 41°, face au regard ; sac porté 586 mm → 0 mm de la main. Une spec sans `grip` donne
+le même clip (empreinte).
+
+**Validation** (contrôleur) : 245 tests moteur et Video Studio, 237 passent, 8 échecs d'environnement connus.
+`check-loc` 69/69, `check-knip` 40/40, `check-eslint` 294/294.
+
+**Limites** : la main entre d'environ 3 cm dans la feuille, les doigts de 5 cm dans le haut du sac ; un don entre
+deux personnages trop éloignés reste mauvais (note seulement) ; les notes de prise ne sont pas des refus
+(14 plans touchés sur 379 du corpus local) ; `engine.js` est à 250 lignes ; rien n'est jugé sur des figures habillées.

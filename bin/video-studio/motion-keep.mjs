@@ -15,6 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { heldOn } from "../../src/lowvis/pi/inside-held.mjs";
 import { qConj, qMul, qRotate } from "../../src/lowvis/rig17.js";
+import { expandGrips } from "../../src/lowvis/engine-simple/grips.js";
 import { castKey } from "./cast.mjs";
 import { characterInSet, resolveSetPresence } from "./presence.mjs";
 
@@ -24,6 +25,7 @@ const rounded = (v) => v.map(round);
 const actsOf = (spec, id) => (Array.isArray(spec?.[id]) ? spec[id] : []).filter((a) => Array.isArray(a) && Number.isFinite(Number(a[0])));
 const named = (spec, prop) => Object.hasOwn(spec, prop) || Object.keys(spec).some((id) => actsOf(spec, id).some(([, verb, o]) => HANDLES.has(verb) && o?.prop === prop));
 const last = (a, size, f) => Array.from(a).slice(f * size, f * size + size);
+const worn = (spec, scene) => { try { return expandGrips(spec, scene).spec; } catch { return spec; } }; // a bag.shoulder grip is a ride (grips.js)
 
 /** A rotation as { axis, deg } (null: none worth writing). */
 function axisDeg(q) {
@@ -65,7 +67,7 @@ export function keptFromBefore({ timeline, shotId, motionsDir, scene }) {
 	for (const prop of clip.props ?? []) {
 		const sp = (scene.props ?? []).find((p) => p.id === prop.id), shown = !prop.shown || prop.shown[Math.min(end, prop.shown.length - 1)] !== 0;
 		if (!sp || !shown || held.has(prop.id) || st?.objectVis?.get(castKey(prop.id)) === 0 || !prop.pos?.length) continue;
-		const at = rounded(last(prop.pos, 3, prop.pos.length === 3 ? 0 : end)), key = actsOf(spec, prop.id).filter(([, verb]) => verb === "ride").at(-1)?.[2];
+		const at = rounded(last(prop.pos, 3, prop.pos.length === 3 ? 0 : end)), key = actsOf(worn(spec, scene), prop.id).filter(([, verb]) => verb === "ride").at(-1)?.[2];
 		const by = Array.isArray(prop.by) ? prop.by[Math.min(end, prop.by.length - 1)] ?? [] : [];
 		const ride = key?.joint !== undefined && by.includes(key.of) && here.has(key.of) && present(key.of) ? rideAt(clip, prop, key, end) : null;
 		if (ride) list.push({ prop: prop.id, kind: "ride", from: before.id, joint: key.joint, of: key.of, ...ride });

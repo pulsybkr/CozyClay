@@ -63,5 +63,5 @@ const HINTS = [[/^(head|look|gaze|eyes?|stare|watch|face)/i, 'a head or a gaze i
 /** The hint told with engine-simple's unknown-verb error (spec-layers.js buildUpper); body: its body verbs. */
 export function verbHint(verb, body) {
 	const hit = HINTS.find(([re]) => re.test(String(verb)));
-	return `${hit ? hit[1] + "; " : ""}the verbs are ${[...body].join(", ")} (body) and pose, hold, carry, release, place (hands); a prop moves under its own id (move, tip, ride, hide, show, level)`;
+	return `${hit ? hit[1] + "; " : ""}the verbs are ${[...body].join(", ")} (body) and pose, hold, carry, release, place, give (hands); a prop moves under its own id (move, tip, ride, hide, show, level)`;
 }

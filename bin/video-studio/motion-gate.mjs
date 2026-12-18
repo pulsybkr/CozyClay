@@ -12,6 +12,7 @@ import { figureOf } from "../../src/lowvis/studio/figure.js";
 import { bodyRideRefusals } from "./body-ride.mjs";
 import { FLOOR_MM, floorSeatRefusals } from "./body-floor.mjs";
 import { clearMove, clearText, half, local, sitAdvised, world } from "./motion-inside.mjs";
+export { gripReport } from "./motion-grip-gate.mjs"; // notes on phones, sheets and bags held (never a refusal), the jump at a take (reach:<who>:<i>:took) among them
 
 /** A hand aimed at an object that ends further than this from its target (mm) is refused. */
 export const HAND_MISS_MM = 150;
@@ -155,7 +156,7 @@ export function refusals({ rows = [], spec = {}, scene = {}, clip = null, missin
 	const props = new Map((scene.props ?? []).filter(p => Array.isArray(p.size) && Array.isArray(p.at) && !p.hollow).map(p => [p.id, p]));
 	const bodies = new Map((clip?.characters ?? []).map(c => [c.id, c])), out = [];
 	for (const row of rows) {
-		const hand = /^reach:(.+):([01])$/.exec(row.key);
+		const hand = /^reach:(.+):([01])$/.exec(row.key); // a take's jump (reach:<who>:<i>:took) is a note of motion-grip-gate.mjs, not a refusal
 		if (!hand) continue;
 		const who = hand[1], side = hand[2] === "1" ? "R" : "L", body = bodies.get(who), s = body?.scale ?? 1;
 		for (const inst of row.inst ?? []) {

@@ -11,6 +11,7 @@ import { PAD } from "./prop-frame.js";
 import { solveSized } from "./size.js";
 import { ARM_LEN } from "./solve.js";
 import { distTo, meetPoint, pointOf, propShapes, towardOn } from "./touch.js";
+import { seatAt } from "./grip-hold.js";
 
 const HAND = [J.LeftHand, J.RightHand], ARM = [J.LeftArm, J.RightArm];
 /** A point l in prop p's own frame brought to within pad of its box: the nearest point at most pad off its surface. */
@@ -54,7 +55,7 @@ export function settleHold(e, c, f, p) {
 }
 
 /** Prop p held in one hand alone (p.hand) by character c, after c's pose of this pass on frame f: fixed in the hand as
- *  it lay there on the first pass that has it (p.gq: its turn in the hand, p.grip: its centre from the wrist in the
+ *  it lay there on the first pass that has it (a grip's seat, p.seat: moved from there to the seat, grip-hold.js) (p.gq: its turn in the hand, p.grip: its centre from the wrist in the
  *  hand's frame), the wrist on its box grown by a wrist's pad. A wrist off that box pulls the prop to it on that frame:
  *  the hand's took (how far) and tookWhy, as share.js gives them a hand that takes hold of a shared prop. */
 export function inHand(p, c, f) {
@@ -64,7 +65,9 @@ export function inHand(p, c, f) {
 		p.gq = qMul(qConj(hq), p.q); p.grip = sub(mul(pointOf(HAND[i], kind).off, c.s), qRotate(p.gq, g));
 		const beyond = len(sub(add(p.c, qRotate(p.q, g)), pose.pos[ARM[i]])) - ARM_LEN * c.s;
 		p.took = { f, d: len(sub(l, g)), why: { slow: c.solved.slow[i], beyond, near: true, point: kind } };
+		p.lay = p.seat ? { q: p.gq, at: g, f0: f, palm: mul(pointOf(HAND[i], "palm").off, c.s) } : null; // a grip's seat (grip-hold.js): from how it lies in the hand now
 	}
+	if (p.lay) { const k = seatAt(p.lay, p.seat, f); p.gq = k.q; p.grip = sub(p.lay.palm, qRotate(k.q, k.at)); }
 	if (p.took.f === f) Object.assign(c.U.hands[i], { took: p.took.d, tookWhy: p.took.why, prop: p.id, key: c.U.hands[i].by ?? c.U.hands[i].key }); // the hold's own frame
 	p.q = qMul(hq, p.gq); p.c = add(hp, qRotate(hq, p.grip));
 }

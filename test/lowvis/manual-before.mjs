@@ -42,10 +42,13 @@ const FOLLOW = text => text.replace(/\n +A free gesture is not a slide of every 
 const TRAVEL = text => text.replace(/\n +A body that walks, runs or turns on foot[^]*?the clip of before\./, "");
 const ARMS = text => EXAMPLES(text).replace(/\n +"rest": the hand hangs by the body[^]*?\(the arm row tells one held over 1 s\)/, "").replace(/\n +a hand a release or a place leaves holding nothing[^]*?its elbow has a target/, "").replace(/\n- arm held out \(advice only\)[^\n]*/, "");
 
+// the grips and the give lot M2 added after hold (engine.js, grips.js)
+const GRIPS = text => text.replace(/\n +hold \{prop, hand, grip\}[^]*?Nothing to write for to\. Example: [^\n]*/, "");
+
 /** The text of systemPrompt(variant, off, ...) as the manual of before had it. */
 export function manualBefore(text, variant = "base", off = []) {
 	const part = name => manualPart(name, variant, off), [line, rows] = part("line").split("\nIts rows (THE NUMBERS):");
-	let t = TRAVEL(FOLLOW(ALIVE(ARMS(LEVEL(SEAT(text)))))).replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
+	let t = GRIPS(TRAVEL(FOLLOW(ALIVE(ARMS(LEVEL(SEAT(text))))))).replace(FLOW_NOW, () => FLOW_WAS).replace(LAUNCH, () => `    ${part("launch")}`).replace(LINES, () => `  Lines: a scene prop { id, line: { length, thick }, at, turn? } (no size) is a line: a rope, cable, strap. The engine\n${line.replace(/^Lines: the engine\n/, "")}`)
 		.replace(" mass: its kilograms (detail on use).", () => ` ${part("mass")}`).replace(ON_USE, "").replace(/(\n- jump between two frames: [^\n]*)/, (_, jump) => `${jump}${rows}`);
 	if (part("tilt")) t = t.replace(/\nIn pose: tilt: \[pitch, roll\][^\n]*\(detail on use\)\./, () => `\n${part("tilt")}`);
 	if (part("body")) t = t.replace(/ A character's scale is the size of its body, from [^\n]*?\(detail on use\)\./, () => ` ${part("body")}`);

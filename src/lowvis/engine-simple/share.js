@@ -16,6 +16,7 @@ import { jointFrame, moveRiders } from "./ride.js";
 import { ARM_LEN } from "./solve.js";
 import { LINES, linePoint } from "./line-point.js";
 import { distTo, meetPoint, nearestOn, pointOf, propShapes, towardOn } from "./touch.js";
+import { pairFace, seatAt } from "./grip-hold.js";
 
 const HAND = [J.LeftHand, J.RightHand], ARM = [J.LeftArm, J.RightArm], SIDE = ["L", "R"];
 const END = [J.LeftHand, J.RightHand, J.LeftFoot, J.RightFoot, J.LeftForeArm, J.RightForeArm]; // the joint of each reach slot
@@ -73,8 +74,8 @@ export function shareEvent(p, c, e, f, byId) {
 	const hands = e.hands ?? [e.hand];
 	if (!e.share && !p.grips && !(p.holder && (p.holder !== c.id || (p.hand != null && p.hand !== e.hand)))) { free(p); return false; }
 	p.grips = (p.grips ?? alone(false)).filter(g => g.c !== c || !hands.includes(g.i)); // these hands take hold again, the others hold on
-	for (const i of hands) p.grips.push({ c, i, key: e.key ?? f, since: f, ask: e.at?.[i] ?? null, g: null, point: e.point?.[i] ?? "palm" }); // point: the point of the hand its place is for (touch.js)
-	p.takenAt = f;
+	for (const i of hands) p.grips.push({ c, i, key: e.key ?? f, since: f, ask: e.at?.[i] ?? null, g: null, point: e.point?.[i] ?? "palm", ...(e.seat ? { seat: e.seat } : {}) }); // point: the point of the hand its place is for (touch.js); seat: a grip's (grip-hold.js)
+	p.takenAt = f; p.face = e.face ? { ...e.face, c } : null; // a two-hand grip's face (grip-hold.js pairFace)
 	return held(p);
 }
 /** A place's entry of aux.placed, one per prop and frame its hands let go on: how far the prop is from the place's
@@ -121,9 +122,10 @@ export function afterFirstPass(props, chars, f) {
 		if (p.slide) ; // pushed by the hand left of a push: it keeps its turn and height and slides with the hand
 		else if (p.grips.length === 1) { // one hand: the prop is fixed in it as it was when this hand came to hold it alone
 			const g = p.grips[0], hq = g.c.poseNow.quat[HAND[g.i]];
-			if (fresh) { p.gripTurn = qMul(qConj(g.hq ?? hq), p.q); g.c.gripHand = g.i; }
+			if (fresh || (g.seat && !g.lay && g.since === f)) { p.gripTurn = qMul(qConj(g.hq ?? hq), p.q); g.c.gripHand = g.i; if (g.seat) g.lay = { q: p.gripTurn, at: g.g, f0: f }; }
+			if (g.lay) ({ q: p.gripTurn, at: g.g } = seatAt(g.lay, g.seat, f)); // a grip's seat: from how it lay in the hand (grip-hold.js)
 			p.q = qMul(hq, p.gripTurn); g.c.gripTurn[g.i] = p.gripTurn;
-		} else p.q = heldTurn(p.q, p.grips.map(g => g.g), p.grips.map(hand), spin(p.grips));
+		} else p.q = pairFace(p, heldTurn(p.q, p.grips.map(g => g.g), p.grips.map(hand), spin(p.grips)), p.grips.map(g => g.g), p.grips.map(hand)); // pairFace: a two-hand grip's face toward the eyes (grip-hold.js)
 		for (const g of p.grips) g.hq = null;
 		const gc = mean(p.grips.map(g => g.g)), hc = mean(p.grips.map(hand));
 		p.c = sub(hc, qRotate(p.q, gc));

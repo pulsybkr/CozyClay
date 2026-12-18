@@ -243,7 +243,7 @@ function holdKeys(id, f, k, o, keys, events) {
 		list.push(...(blend ? [blend, keep] : [keep]));
 		wait.hands.push({ i, place, list, blend, keep });
 	}
-	events.push({ f, prop: o.prop, holder: id, key: f, wait, point: meets, ...(o.at === undefined && hands.length === 1 ? { hand: hands[0] } : { hands, at, share: true }) });
+	events.push({ f, prop: o.prop, holder: id, key: f, wait, point: meets, ...(o.seat ? { seat: o.seat } : {}), ...(o.face ? { face: o.face } : {}), ...(o.at === undefined && hands.length === 1 ? { hand: hands[0] } : { hands, at, share: true }) });
 }
 
 /** The spec with its repeat actions written out. [f, "repeat", { len, times }] in the list of an id copies the other

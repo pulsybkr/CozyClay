@@ -32,9 +32,9 @@ function lastHandPoint(spec, who, side) {
 }
 
 /**
- * heldFromBefore({ timeline, shotId, motionsDir, characters }) -> { heldFromBefore: [{ prop, who, hand, from, at? }],
+ * heldFromBefore({ timeline, shotId, motionsDir, characters }) -> { heldFromBefore: [{ prop, who, hand, from, grip?, at? }],
  * heldText } or {}: the objects in a hand at the end of the shot before shotId in the edit of the same set that has an
- * installed motion (from: its id; at: { <side>: the point of the body frame its last pose sent that hand to }), for the
+ * installed motion (from: its id; grip: its hold's grip, held again with it; at: { <side>: the point of the body frame its last pose sent that hand to }), for the
  * holders among characters (the ids of the shot's scene).
  */
 export function heldFromBefore({ timeline, shotId, motionsDir, characters = [] }) {
@@ -46,9 +46,9 @@ export function heldFromBefore({ timeline, shotId, motionsDir, characters = [] }
 	const holderPresent = who => !st?.explicit || characterInSet(byId.get(who) ?? { id: who, name: who }, st.presentKeys);
 	const propGone = prop => st?.objectVis?.get(castKey(prop)) === 0;
 	const spec = JSON.parse(readFileSync(join(motionsDir, `${before.id}.json`), "utf8")).spec ?? {};
-	const list = [...heldOn(spec)].filter(([prop, h]) => here.has(h.who) && holderPresent(h.who) && !propGone(prop)).map(([prop, { who, hand }]) => {
-		const at = Object.fromEntries(SIDES[hand].map(side => [side, lastHandPoint(spec, who, side)]).filter(([, v]) => v));
-		return { prop, who, hand, from: before.id, ...(Object.keys(at).length ? { at } : {}) };
+	const list = [...heldOn(spec)].filter(([prop, h]) => here.has(h.who) && holderPresent(h.who) && !propGone(prop)).map(([prop, { who, hand, grip }]) => {
+		const at = grip ? {} : Object.fromEntries(SIDES[hand].map(side => [side, lastHandPoint(spec, who, side)]).filter(([, v]) => v)); // a grip puts the hand where it holds (grips.js)
+		return { prop, who, hand, from: before.id, ...(grip ? { grip } : {}), ...(Object.keys(at).length ? { at } : {}) };
 	});
 	if (!list.length) return {};
 	return { heldFromBefore: list, heldText: `In hand from the shot before: ${list.map(h => `${h.prop} in ${h.who}'s ${handWord(h.hand)} at the end of ${h.from}`).join("; ")}. A spec that does not name it keeps it there from frame 0 without repeating the hold (video_animate_shot adds it, the hand starting where that shot left it); [<frame>, "release", {prop}] lets go.` };
@@ -71,7 +71,7 @@ export function carryHolds(spec, held = [], scene = {}) {
 		if (!here.has(h.who) || !actsOf(spec, h.who).length || names(spec, h.prop)) continue;
 		const acts = actsOf(spec, h.who), pose = Object.fromEntries(Object.entries(h.at ?? {}).filter(([side]) => !posedAtOnce(acts, side)));
 		const posed = Object.keys(pose).length > 0;
-		out[h.who] = [[0, "hold", { prop: h.prop, hand: h.hand, over: 0 }], ...(posed ? [[0, "pose", { ...pose, over: 0 }]] : []), ...out[h.who]];
+		out[h.who] = [[0, "hold", { prop: h.prop, hand: h.hand, over: 0, ...(h.grip ? { grip: h.grip } : {}) }], ...(posed ? [[0, "pose", { ...pose, over: 0 }]] : []), ...out[h.who]];
 		carried.push({ prop: h.prop, who: h.who, hand: h.hand, from: h.from, pose: posed });
 	}
 	if (!carried.length) return { spec };
