@@ -15,7 +15,7 @@ import { resolveScreenOn } from "./screen-on.mjs";
 import { planPresence } from "./presence.mjs";
 import { directTimeline, directionMarkdown } from "./cinematic.mjs";
 import { planStaging } from "./plan-staging.mjs";
-import { dialogueAdvice } from "./dialogue.mjs";
+import { planAdvice } from "./visual-advice.mjs"; // the dialogue hints and the visual warnings (dialogue.mjs, visual-advice.mjs)
 
 /** Resolve a word/time/frame/shot cue string (or numeric seconds) into a frame index. */
 export function resolveCue(cue, words = [], { fps = DEFAULT_FPS, prevFrame = 0, lead = 0, shotStarts = {}, afterFrame } = {}) {
@@ -266,7 +266,7 @@ export function planEpisode({ slug, rootDir, cinematic } = {}) {
 		audio: { voicePath: existsSync(paths.voiceWav) ? paths.voiceWav : null, voiceDurationSec: Number(voiceDurationSec.toFixed(3)), wordCount: words.length },
 	};
 	directTimeline(timeline, cinematic === undefined ? episode : { ...episode, cinematic }, words);
-	(timeline.pace = auditPace(segments, { fps, profile, acts })).warnings.push(...fxPlan.warnings, ...overlayDirectionWarnings(overlays, episode.lang || "fr"), ...dialogueAdvice(timeline, words, episode.dialogue));
+	(timeline.pace = auditPace(segments, { fps, profile, acts })).warnings.push(...fxPlan.warnings, ...overlayDirectionWarnings(overlays, episode.lang || "fr"), ...planAdvice(timeline, words, episode, paths));
 	Object.assign(timeline, planStaging({ episode, segments, fx: fxPlan.fx, fps, paths }));
 
 	if (cinematic !== undefined) writeJsonAtomic(paths.episodeFile, { ...episode, cinematic });

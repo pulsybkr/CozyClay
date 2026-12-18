@@ -24,7 +24,7 @@ const DECOR = `Decor: close each interior tightly around the played zone and wha
 const SET_SIZE = `Set size & density: size an interior from the played zone + what the widest shot sees + 1.5 to 2.5 m of backdrop (keeping ~1.1 m behind cameras so backdrop props stay in frame; ballpark: hallway 8–10 m long, living room 4 × 5 m, classroom 7 × 7 m) — never push walls further back "just in case". Wide shots and B-roll stay allowed: room size is computed from the widest shot, never from characters alone. Target at least ${MIN_SET_DENSITY} non-structural objects per m² of seen floor (excluding walls, floor, ceiling and lights) — tighten the room first, furnish second ("resserre d'abord, meuble ensuite"). Dress height too (2–4 items above 1.80 m on seen walls: posters, signs, clock, neon, high shelf), add 3–5 lived-in details (bag, cup, jacket, papers), and avoid more than 3 identical models side by side.`;
 
 const LENGTH = `Length. Short (the default, 15-60 s): one set per place the story really visits (usually 2 to 4); the same room seen from another angle stays one set. Long (targetSec over 120 s, or format "long" alone = ${LONG.targetSec / 60} minutes): the script in acts on the seven-beat What If formula (about ${spokenWordsPerSec()} spoken words a second with no speed asked, acts of 60-90 s), planned act by act with video_plan { merge: true, acts: [{ id, title, beat, fromShot }], sets, shots, edit }; a place revisited in a later act is the same set, built once (8 to 20 sets for a whole long video).
-Pace: shots of 1.5-3.5 s; at least ${SHORT.openingMinCutsPerMin} cuts a minute over the first ${SHORT.openingSec} s of a short, ${LONG.openingMinCutsPerMin} over the first ${LONG.openingSec} s of a long one (then a median near ${LONG.medianTargetSec} s); a shot held past ${SHORT.holdWarnSec} s (short) or ${LONG.holdWarnSec} s (long) warns unless something visible happens in it. Never two consecutive segments with the same set, size and view. Read pace in video_plan's answer and fix its warnings.`;
+Pace: shots of 1.5-3.5 s, and down to 0.5 s for a flash cut (a reaction face, an insert on the key object, an impact; never a shot that carries a text to read); at least ${SHORT.openingMinCutsPerMin} cuts a minute over the first ${SHORT.openingSec} s of a short, ${LONG.openingMinCutsPerMin} over the first ${LONG.openingSec} s of a long one (then a median near ${LONG.medianTargetSec} s); a shot held past ${SHORT.holdWarnSec} s (short) or ${LONG.holdWarnSec} s (long) warns unless something visible happens in it. Never two consecutive segments with the same set, size and view. Read pace in video_plan's answer and fix its warnings.`;
 
 // The opening hook catalogue and the shot variety rule, from plan-staging.mjs (what video_plan advises on).
 const HOOK = `The first 2 s are the hook: choose the one that fits this story, never the same by habit, and declare it in video_plan { hook: "<type>" } (or { type, note }), recorded in timeline.json. Hooks: ${Object.entries(HOOKS).map(([id, what]) => `${id} (${what})`).join("; ")}. The close-up with an impact is one option among them. video_plan's advice notes a hook type one of the folder's last ${HOOK_HISTORY} episodes already opened on; it never refuses. No title card before 3 s.`;
@@ -99,8 +99,19 @@ const MCP = [
 /** The pointer each surface's entry tools carry in their description (video_create_episode; video_direct on the agent). */
 export const READ_VIDEO_MANUAL_FIRST = "For any video or episode request, call video_manual first.";
 
-/** The manual for one surface: "agent" (the Studio agent's tools) or "mcp" (the MCP server's). */
-export function videoManual({ surface = "agent" } = {}) {
+// Manual steps (lot V2): a step asks again for the lines of the manual it is about to carry out, taken from the same texts.
+export const MANUAL_STEPS = Object.freeze({
+	plan: ["2.", "a)", "b)", "b2)"], cast: ["c)"], set: ["d)", "e)", "f)"], motion: ["g)", "h)"], checks: ["i)"], sound: ["j)"], render: ["k)"],
+});
+const STEPS_LINE = `You can ask again for one step when you reach it: video_manual { step: ${Object.keys(MANUAL_STEPS).map((s) => `"${s}"`).join(" | ")} }.`;
+
+/** The manual for one surface: "agent" (the Studio agent's tools) or "mcp" (the MCP server's). With a step: only its lines (an unknown step lists the steps). */
+export function videoManual({ surface = "agent", step } = {}) {
 	if (surface !== "agent" && surface !== "mcp") throw new Error(`videoManual: unknown surface "${surface}" (agent or mcp).`);
-	return (surface === "mcp" ? MCP : AGENT).join("\n");
+	const lines = surface === "mcp" ? MCP : AGENT;
+	if (step === undefined || step === null || step === "") return [STEPS_LINE, ...lines].join("\n");
+	const prefixes = MANUAL_STEPS[step];
+	if (!prefixes) return `Unknown manual step "${step}". Steps: ${Object.keys(MANUAL_STEPS).join(", ")}. Without step, video_manual gives the whole manual.`;
+	const head = lines[0].replace(/\. Read it once.*$/, "");
+	return [`${head}, step ${step} (video_manual with no step gives the whole manual):`, ...lines.filter((l) => prefixes.some((p) => l.startsWith(`${p} `)))].join("\n");
 }

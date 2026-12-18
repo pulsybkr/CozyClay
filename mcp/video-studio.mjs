@@ -10,6 +10,7 @@ import { planEpisode } from "../bin/video-studio/plan.mjs";
 import { syncEpisodeScene } from "../bin/video-studio/sync-scene.mjs";
 import { renderEpisodeStills } from "../bin/video-studio/stills.mjs";
 import { buildEpisodeStoryboard } from "../bin/video-studio/board.mjs";
+import { remindingTool } from "../bin/video-studio/reminders.mjs";
 import { READ_VIDEO_MANUAL_FIRST, videoManual } from "../bin/video-studio/manual.mjs";
 import { VIDEO_MOTION_TOOL_ANNOTATIONS, videoMotionTools } from "./video-studio-motion.mjs";
 import { VIDEO_AUDIO_TOOL_ANNOTATIONS, videoAudioTools } from "./video-studio-audio.mjs";
@@ -36,7 +37,8 @@ export const VIDEO_STUDIO_LIVE_TOOLS = [];
 
 const errResult = (name, error) => ({ content: [{ type: "text", text: `${name} failed${error.code ? ` (${error.code})` : ""}: ${error.message}` }], isError: true });
 
-export function videoStudioTools({ tool, text }) {
+export function videoStudioTools({ tool: rawTool, text }) {
+	const tool = remindingTool(rawTool);
 	return [
 		tool(
 			"video_create_episode",
@@ -246,10 +248,11 @@ export function videoStudioTools({ tool, text }) {
 				title: "Video Studio manual",
 				description:
 					"Read the Video Studio manual: call it first, once, for any video, Short or episode request, before any other video_* tool. " +
-					"It gives the steps of this server's video tools and their order, set dressing, light, motion, cameras, the checks, sound levels and export.",
-				inputSchema: {},
+					"It gives the steps of this server's video tools and their order, set dressing, light, motion, cameras, the checks, sound levels and export. " +
+					"Pass step (plan | cast | set | motion | checks | sound | render) to read again only the part for the step you are at.",
+				inputSchema: { step: z.string().optional().describe("One step of the manual: plan, cast, set, motion, checks, sound or render. Omit for the whole manual") },
 			},
-			async () => text(videoManual({ surface: "mcp" })),
+			async ({ step } = {}) => text(videoManual({ surface: "mcp", step })),
 		),
 		...videoCheckTools({ tool, text }),
 		...videoJournalTools({ tool, text }),

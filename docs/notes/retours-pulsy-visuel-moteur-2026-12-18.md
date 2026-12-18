@@ -60,3 +60,74 @@ puis V5 et V4 (les défauts les plus visibles), puis V6 et V7.
 - Pour V5, V4 et V6 : deux ou trois exemples précis (épisode et plan) où tu as vu les bras en X, une
   mauvaise prise de téléphone ou de papier, une bouche qui ne suit pas. Sinon je les cherche sur les
   planches des épisodes audités.
+
+## 5. Exemples et compléments donnés par Pulsy (18/12)
+
+- **Bras croisés** : kh-copie, Malik au début (S2 à S4).
+- **Pieds qui traversent le sol** : kh-copie, quand Malik ramasse la copie (S5). Le contrôle des pieds
+  existe (plus de 2 cm sous le sol = note) : à vérifier pourquoi il n'a pas bloqué une pose à genoux.
+- **Répliques sans plan rapproché** : kh-copie, les plans où Malik ou la prof parlent.
+- **Pas de plan à deux** : kh-alliance, quand la fille entre dans le garage, aucun plan ne montre le
+  père et la fille ensemble. Nouveau contrôle à ajouter : une entrée ou un échange entre deux
+  personnages a au moins un plan qui les montre tous les deux.
+- **Plans de réaction** : quand la classe rit, des plans sur les autres élèves ou sur un élève précis
+  qui rit. Règle : une réaction de groupe dite par la voix a son plan de coupe.
+- **Bruitages** : l'agent ne génère presque jamais de son avec ElevenLabs. Pulsy a beaucoup de
+  crédits : l'agent ne doit pas hésiter. (Mes prompts du 18/12 interdisaient toute génération : à
+  retirer pour les bruitages.)
+- **Objets qui flottent** : quand une action ne sait pas se faire, l'objet flotte à côté (téléphone).
+  Appeler avec le téléphone à l'oreille est à traiter.
+- **Interactions entre personnages** : toucher, pousser, accolade… à faire.
+- **Méthode demandée** : inventaire des actions les plus fréquentes sur les projets déjà faits
+  (en cours : `actions` par épisode), puis Pulsy dit lesquelles sont bien gérées et lesquelles revoir.
+
+## 6. Suivi des lots V1 et V2 (18/12)
+
+**Fait**
+- V1, contrôles visuels : `bin/video-studio/visual-advice.mjs` (nouveau), branché dans `plan.mjs` ;
+  six avertissements dans `pace.warnings` de `video_plan` (Faces, Close-ups, Posture, Camera, Effects,
+  Short video) ; test `test/verify-video-studio-p112.mjs` ; `p8` adapté (son épisode « sans
+  avertissement » était tout en plans fixes).
+- V2, manuel par étape et rappels : `bin/video-studio/reminders.mjs` (nouveau), `manual.mjs`,
+  `bin/agent/video-manual-tool.mjs`, `bin/agent/video-studio-tools.mjs`, `mcp/video-studio.mjs`, skill ;
+  test `test/verify-video-studio-p113.mjs`.
+- Plancher de durée d'un plan : 1,2 s → 0,5 s (`bin/video-studio/director-gate.mjs`), consigne « flash
+  cut » dans le manuel et le skill ; cas ajouté à p112 (échoue avec l'ancien plancher).
+- Bug trouvé au contrôle : `video_job_status { waitS: 1 }` pouvait répondre sans attendre
+  (`bin/video-studio/jobs.mjs`, la dernière tranche d'attente était perdue) ; corrigé, p73 passe 6 fois
+  sur 6 en parallèle.
+
+**Validation** (contrôleur) : 91 tests Video Studio choisis, 82 passent + p73 après correctif ; 8 échecs
+d'environnement connus (p2, p3, p5, p6, p11, p50, p55, p69). `check-loc` 69/69, `check-knip` 40/40,
+`check-eslint` 294/294.
+
+**Non fait** : le contrôle « deux personnages qui se parlent sans se regarder » (le regard n'existe
+qu'après l'animation) ; le plan à deux et le plan de réaction (demandés après le lancement du lot).
+Non testé sur un vrai épisode.
+
+## 7. Avis de Pulsy sur les actions (18/12) et lots moteur proposés
+
+| Action | Avis de Pulsy | Type de défaut |
+|---|---|---|
+| Assis | traverse parfois la chaise, le canapé, le banc | traversée |
+| Tête (regarder, tourner, hocher) | raide, robotique | raideur |
+| Marcher, tendre, poser, prendre, pointer | raide, robotique | raideur |
+| Téléphone | pas naturel ; traverse parfois la main ; mal orienté à l'oreille | prise |
+| Porter une boîte | correct | — |
+| Sac et autres objets | l'objet flotte parfois à côté du personnage | prise |
+| Se pencher, à genoux | raide ; à genoux traverse parfois le sol | raideur, traversée |
+| Boire, manger, mains au visage | trop rare pour juger | — |
+| Toucher, accolade, pousser | le moteur ne semble pas savoir faire | manque |
+
+Trois familles, donc trois lots moteur :
+- **M1, traversées** (assis dans le siège, genoux et pieds dans le sol, téléphone dans la main) : ce sont
+  des erreurs mesurables. Corriger la pose (hauteur du bassin sur le siège, appui des genoux) et refuser
+  ce qui traverse encore. Le plus sûr et le plus visible.
+- **M2, prises d'objets** : prises toutes faites pour le téléphone (devant soi, à l'oreille, tendu, en
+  train de filmer), le papier et le sac, avec l'orientation de l'objet fixée à la main ; refus d'un objet
+  « tenu » qui est à plus de quelques centimètres de la main (fin des objets flottants).
+- **M3, raideur** (tête, marche, gestes) : adoucir les départs et arrivées des gestes, faire suivre la tête
+  et le buste, petit décalage entre épaule, coude et poignet. Le plus gros, à juger à l'œil sur des
+  planches avant/après.
+- **M4, contacts entre personnages** (main sur l'épaule, accolade, pousser, poignée de main) : vérifier
+  d'abord ce que le travail du 13/12 sur les gestes à deux sait faire, puis compléter.

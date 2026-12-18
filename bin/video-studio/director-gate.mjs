@@ -87,7 +87,7 @@ function cameraIssues(shots) {
 }
 
 // A cut lands where a sentence ends (the eye follows the voice), and no shot is too short to read.
-const MIN_SHOT_FRAMES = 29; // 1,2 s at 24 fps
+const MIN_SHOT_SEC = 0.5; // a flash cut (a reaction, an insert, an impact) may go down to half a second (Pulsy, 18/12; it was 1,2 s)
 const SENTENCE_END = /[.!?…»:]["»)\s]*$/;
 
 function cutIssues(timeline) {
@@ -99,7 +99,7 @@ function cutIssues(timeline) {
 			issues.push(`la coupe ${seg.shot} → ${next.shot} tombe au milieu d'une phrase (« …${tail} | ${head}… ») : place edit.at de ${next.shot} au début d'une phrase`);
 		}
 		const frames = seg.endFrame - seg.startFrame;
-		if (frames < MIN_SHOT_FRAMES) issues.push(`${seg.shot} ne dure que ${(frames / fps).toFixed(1).replace(".", ",")} s (« ${String(seg.subtitleText ?? "").trim()} ») : au moins 1,2 s ; fusionne-le avec le plan voisin ou déplace sa coupe`);
+		if (frames < Math.round(MIN_SHOT_SEC * fps)) issues.push(`${seg.shot} ne dure que ${(frames / fps).toFixed(1).replace(".", ",")} s (« ${String(seg.subtitleText ?? "").trim()} ») : au moins 0,5 s ; fusionne-le avec le plan voisin ou déplace sa coupe`);
 	});
 	return issues;
 }

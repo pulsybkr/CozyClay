@@ -20,7 +20,7 @@ import { createVideoDirectorTool } from "./video-director-tool.mjs";
 import { createVideoCheckTool } from "./video-check-tool.mjs";
 import { createVideoFrameTool } from "./video-frame-tool.mjs";
 import { createVideoCastTool } from "./video-cast-tool.mjs";
-import { createVideoManualTool } from "./video-manual-tool.mjs";
+import { createVideoManualTool, remindingAgentTools } from "./video-manual-tool.mjs";
 import { createVideoJournalTools } from "./video-journal-tools.mjs";
 import { journalScoped } from "./video-journal.mjs";
 import { READ_VIDEO_MANUAL_FIRST } from "../video-studio/manual.mjs";
@@ -43,7 +43,7 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 	// A tool that edits the episode file and then reopens it in the Studio first takes what the Studio holds (motion takes,
 	// sculpts, cameras made live): otherwise that reopening would replace the live work with the older file (keepStudioWork).
 	const keepLiveWork = (slug, replace = null) => (liveHub?.command && workspaceHandle ? keepStudioWork({ slug, rootDir, ...live, replace }) : null);
-	return [
+	return remindingAgentTools([
 		fn(
 			"video_create_episode",
 			`Create a 3D animated video episode (9:16 Short or 16:9). Pass videoId to import the narration script, title, and language from the local :8005 server, or pass script beats directly. ${READ_VIDEO_MANUAL_FIRST}`,
@@ -262,5 +262,5 @@ export function createVideoStudioAgentTools({ rootDir, liveHub = null, workspace
 		createVideoCastTool({ fn, rootDir }),
 		createVideoManualTool({ fn }),
 		...createVideoJournalTools({ fn, rootDir }),
-	];
+	]);
 }

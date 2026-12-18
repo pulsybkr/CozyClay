@@ -149,8 +149,8 @@ export async function jobStatusWaiting({ waitS = 0, signal = null, sleep = (ms) 
 	const limit = Math.min(MAX_WAIT_S, Math.max(0, Number(waitS) || 0)) * 1000;
 	const start = Date.now();
 	let answer = jobStatus({ ...args, now: Date.now() });
-	while (answer.job?.status === "running" && Date.now() - start + POLL_MS <= limit && !signal?.aborted) {
-		await sleep(POLL_MS);
+	for (let left = limit; answer.job?.status === "running" && left > 0 && !signal?.aborted; left = limit - (Date.now() - start)) {
+		await sleep(Math.min(POLL_MS, left)); // the last slice is the time left: a file read that took 1 ms no longer ends a 1 s wait at once
 		answer = jobStatus({ ...args, now: Date.now() });
 	}
 	return limit > 0 && answer.ok ? { ...answer, waitedS: Math.round((Date.now() - start) / 1000) } : answer;

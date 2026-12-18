@@ -73,7 +73,9 @@ try {
 	const long = longEpisode("long6");
 	await generateEpisodeVoice({ slug: "long6", rootDir: tmpRoot, mock: true });
 	const withPlan = readEpisode("long6", { rootDir: tmpRoot }).episode;
-	Object.assign(withPlan, { sets: long.sets, shots: long.shots, edit: long.edit, acts: long.acts });
+	// a camera move on every other shot and an effect on the hook: well made, so no visual warning either (visual-advice.mjs)
+	const moving = long.shots.map((s, i) => (i % 2 ? { ...s, move: "push" } : s));
+	Object.assign(withPlan, { sets: long.sets, shots: moving, edit: long.edit, acts: long.acts, fx: [{ at: long.shots[0].id, type: "impact" }] });
 	writeEpisode("long6", withPlan, { rootDir: tmpRoot });
 	const started = Date.now();
 	const { timeline, paths } = planEpisode({ slug: "long6", rootDir: tmpRoot });
